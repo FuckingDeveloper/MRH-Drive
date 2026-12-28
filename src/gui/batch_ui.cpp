@@ -137,6 +137,7 @@ void batchProgress(UiController &ui, const WorkerStatus &s) {
     snprintf(total, sizeof(total), "%u", s.batchTotal);
     textf(title, sizeof(title), T_BATCH_DONE, installed, total);
     ui.showResult(title, s.state == W_FAILED ? why : "");
+    ui.resultInstalled = s.state == W_INSTALLED; // closes by itself, as one install's
 }
 
 int batchReviewPress(UiController &ui, Key key) {

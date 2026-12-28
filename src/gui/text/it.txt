@@ -440,3 +440,6 @@ usb_phone_reconnect = Se non si connette, scollega e ricollega
 usb_phone_busy = USB occupata o non disponibile
 usb_phone_release = Chiudi l'app che usa USB, poi ricollega il cavo
 connection_mode_set = Connessione impostata su {1}
+pair_wifi_off_usb = Il Wi-Fi dell'auto non si è avviato. Attivalo in iDrive o abbina il telefono via USB
+pair_wifi_off = Il Wi-Fi dell'auto non si è avviato. Attivalo nelle impostazioni di iDrive
+pair_usb_not_here = Questa unità multimediale non consente l'abbinamento via USB

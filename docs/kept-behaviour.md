@@ -47,3 +47,8 @@ gone; the last release's own tests run against every change (docs/manager-releas
 | Keeps the manager open when the worker answers something the menu cannot read | 0.46.0 to 0.47.1 | `tests/test_manager_gui.py: test_gui_keeps_a_worker_whose_answer_it_cannot_read`, `tests/test_session.cpp: test_a_failed_command_is_answered_and_the_worker_goes_on` |
 | Closes the manager without a crash report | | `tests/test_bad_state.py: test_the_gui_closing_its_channel_is_no_failure` |
 | Uses the number keys as a game's controls | | `tests/test_controller_feed.cpp`, `tests/test_capture_shim.py: test_active_shim_suppresses_expires_and_escapes` |
+| Chooses Wi-Fi on Add phone when the car's Wi-Fi does not start: told so, and what to do | 0.29.0 to 0.57.1 | `tests/test_ui.cpp: test_wifi_pairing_failure_is_said`, `tests/test_ui.cpp: test_add_phone_refusals_change_the_screen` |
+| Reads an error shown after an install: it stays until OK | 0.44.0 to 0.57.1 | `tests/test_ui.cpp: test_error_result_after_an_install_stays` |
+| Stops an application after a phone's package was rejected: no "Cannot stop" | 0.54.1 to 0.57.1 | `tests/test_ui.cpp: test_stop_after_a_rejected_package` |
+| Pairs over Wi-Fi with a car whose Wi-Fi name is not plain ASCII | until 0.57.1 | `tests/test_ui.cpp: test_wifi_name_beyond_ascii` |
+| Sees on Add phone that a unit has no USB pairing | | `tests/test_ui.cpp: test_pairing_connection_mode` |

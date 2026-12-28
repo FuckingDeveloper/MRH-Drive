@@ -440,3 +440,6 @@ usb_phone_reconnect = Si nécessaire, débranchez puis rebranchez
 usb_phone_busy = USB occupé ou indisponible
 usb_phone_release = Arrêtez l’appli USB, puis rebranchez le câble
 connection_mode_set = Connexion : {1}
+pair_wifi_off_usb = Le Wi-Fi de la voiture n'a pas démarré. Activez-le dans iDrive ou jumelez par USB
+pair_wifi_off = Le Wi-Fi de la voiture n'a pas démarré. Activez-le dans les réglages d'iDrive
+pair_usb_not_here = Cette unité multimédia ne permet pas le jumelage par USB

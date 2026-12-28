@@ -440,3 +440,6 @@ usb_phone_reconnect = Keine Verbindung? Kabel abziehen und neu einstecken
 usb_phone_busy = USB belegt oder nicht verfügbar
 usb_phone_release = Zubehör-App beenden, dann USB neu verbinden
 connection_mode_set = Eingestellte Verbindung: {1}
+pair_wifi_off_usb = Das Fahrzeug-WLAN ist nicht gestartet. In iDrive einschalten oder per USB koppeln
+pair_wifi_off = Das Fahrzeug-WLAN ist nicht gestartet. Bitte in den iDrive-Einstellungen einschalten
+pair_usb_not_here = Koppeln per USB ist bei dieser Headunit nicht möglich

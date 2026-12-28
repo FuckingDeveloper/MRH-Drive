@@ -441,3 +441,6 @@ usb_phone_reconnect = Brak połączenia? Odłącz kabel i podłącz go ponownie
 usb_phone_busy = USB zajęte lub niedostępne
 usb_phone_release = Zatrzymaj aplikację używającą USB i podłącz kabel ponownie
 connection_mode_set = Wybrane połączenie: {1}
+pair_wifi_off_usb = Wi-Fi samochodu nie uruchomiło się. Włącz je w iDrive albo sparuj telefon przez USB
+pair_wifi_off = Wi-Fi samochodu nie uruchomiło się. Włącz je w ustawieniach iDrive
+pair_usb_not_here = Ta jednostka główna nie obsługuje parowania przez USB

@@ -442,3 +442,6 @@ usb_phone_reconnect = 연결되지 않으면 케이블을 뽑았다가 다시 �
 usb_phone_busy = USB가 사용 중이거나 사용할 수 없습니다
 usb_phone_release = 액세서리 앱을 중지한 뒤 USB를 다시 연결하세요
 connection_mode_set = 연결 방식: {1}
+pair_wifi_off_usb = 차량 Wi-Fi가 켜지지 않았습니다. iDrive에서 켜거나 USB로 페어링하세요
+pair_wifi_off = 차량 Wi-Fi가 켜지지 않았습니다. iDrive 설정에서 켜 주세요
+pair_usb_not_here = 이 헤드유닛에서는 USB 페어링을 사용할 수 없습니다

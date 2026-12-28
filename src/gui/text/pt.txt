@@ -440,3 +440,6 @@ usb_phone_reconnect = Se não ligar, retire o cabo e volte a ligá-lo
 usb_phone_busy = USB ocupado ou indisponível
 usb_phone_release = Termine a app do acessório e volte a ligar o cabo USB
 connection_mode_set = Ligação definida: {1}
+pair_wifi_off_usb = O Wi-Fi do carro não arrancou. Ative-o no iDrive ou emparelhe por USB
+pair_wifi_off = O Wi-Fi do carro não arrancou. Ative-o nas definições do iDrive
+pair_usb_not_here = Esta unidade multimédia não permite emparelhar por USB

@@ -441,3 +441,6 @@ usb_phone_reconnect = 接続できない場合はケーブルを抜き差しし�
 usb_phone_busy = USB は使用中か、利用できません
 usb_phone_release = アクセサリアプリを終了してから USB を再接続してください
 connection_mode_set = 接続は {1} に設定されています
+pair_wifi_off_usb = 車両の Wi-Fi が起動しません。iDrive でオンにするか USB で接続してください
+pair_wifi_off = 車両の Wi-Fi が起動しません。iDrive の設定でオンにしてください
+pair_usb_not_here = このヘッドユニットは USB でのペアリングに対応していません

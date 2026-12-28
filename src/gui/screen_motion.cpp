@@ -52,8 +52,8 @@ int screenDepth(const UiController &ui) {
 }
 
 bool resultCloses(const UiController &ui) {
-    return ui.screen == Result && !ui.resultKind && !ui.resultStay &&
-           ui.status.state == W_INSTALLED && !runPending(ui);
+    return ui.screen == Result && !ui.resultKind && !ui.resultStay && ui.resultInstalled &&
+           !runPending(ui);
 }
 
 bool resultCloseDue(const UiController &ui, uint64_t nowMs) {

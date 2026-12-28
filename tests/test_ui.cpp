@@ -1686,10 +1686,20 @@ static void test_pairing_connection_mode(void) {
         const UiView v = view(&ui);
         CHECK(ui.screen == nbt::gui::PairMethod && v.itemCount == 1);
         CHECK(!strcmp(v.items[0], "Wi-Fi"));
+        /* ...and says why there is no USB row. */
+        CHECK(view_contains(&ui, "USB pairing is not available on this head unit"));
         press(&ui, nbt::gui::KeySelect, 1);
         CHECK(!ui.phoneUsb);
     }
     nbt::platform::selectUnit(nbt::platform::kEvo);
+    {
+        UiController ui;
+        loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
+        manager_settings(&ui);
+        open_entry(&ui, nbt::gui::EntryPair);
+        press(&ui, nbt::gui::KeySelect, 1);
+        CHECK(ui.screen == nbt::gui::PairMethod && !view_contains(&ui, "USB pairing is not"));
+    }
     /* The worker's refusal, when the mode changed under the GUI. */
     UiController ui;
     loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
@@ -2105,6 +2115,11 @@ static void test_manager_update_restarts(void) {
     CHECK(ui.nextRequest(now, request) == 0 && ui.screen == nbt::gui::Result &&
           view_contains(&ui, "Update ready") &&
           view_contains(&ui, "NBT Manager v3 starts in a moment") && ui.managerRestartDue(now));
+    /* It stays until read: no installation's result, nothing closes it. */
+    CHECK(view(&ui).countdown == -1 && !view(&ui).hint[0]);
+    now += nbt::gui::kResultCloseMs;
+    CHECK(ui.nextRequest(now, request) == 0 && ui.screen == nbt::gui::Result &&
+          view_contains(&ui, "Update ready"));
 }
 
 /* After an App shortcut change the list asks "Restart head unit?": Restart
@@ -2616,6 +2631,241 @@ static void test_malformed_replies(void) {
     for (i = 0; i < sizeof(statuses) / sizeof(statuses[0]); ++i) {
         expect_fatal(NULL, NULL, NULL, statuses[i]);
     }
+}
+
+/* Settings > Add phone, from the main menu. */
+static void add_phone(UiController *ui) {
+    manager_settings(ui);
+    open_entry(ui, nbt::gui::EntryPair);
+    press(ui, nbt::gui::KeySelect, 1);
+    CHECK(ui->screen == nbt::gui::PairMethod);
+}
+
+/* Add phone > Wi-Fi when the car's Wi-Fi does not come up: "Opening pairing"
+ * while the worker tries (up to ten seconds), then why and what to do, under
+ * Add phone's title. From 0.29.0 to 0.57.1 the screen was the same before and
+ * after: "the Wi-Fi option does nothing". */
+static void test_wifi_pairing_failure_is_said(void) {
+    const struct {
+        const nbt::platform::Unit *unit;
+        const char *settings;
+        size_t wifiRow;
+        const char *reply;
+        const char *why;
+    } cases[] = {
+        {&nbt::platform::kEvo, MANAGER_SETTINGS, 1, "ERR network-unavailable",
+         "The car's Wi-Fi did not start. Turn it on in iDrive, or pair with USB"},
+        {&nbt::platform::kEvo, MANAGER_SETTINGS, 1, "ERR session",
+         "NBT Manager is busy; try again in a moment"},
+        {&nbt::platform::kEvo, MANAGER_SETTINGS, 1, "ERR invalid-command", "Cannot open session"},
+        /* No USB to send the driver to: Connection Wi-Fi only, a unit without it. */
+        {&nbt::platform::kEvo, "SETTINGS\t1\trestart\tconnection|Connection|wifi|auto,wifi,usb,off",
+         0, "ERR network-unavailable",
+         "The car's Wi-Fi did not start. Turn it on in iDrive's settings"},
+        {&nbt::platform::kEntryNav2, MANAGER_SETTINGS, 0, "ERR network-unavailable",
+         "The car's Wi-Fi did not start. Turn it on in iDrive's settings"}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        nbt::platform::selectUnit(*cases[i].unit);
+        UiController ui;
+        loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
+        while (ui.focus < ui.appCount) {
+            press(&ui, nbt::gui::KeyDown, 1);
+        }
+        press(&ui, nbt::gui::KeySelect, 1);
+        exchange(&ui, "SETTINGS manager live", cases[i].settings);
+        open_entry(&ui, nbt::gui::EntryPair);
+        press(&ui, nbt::gui::KeySelect, 1);
+        CHECK(ui.screen == nbt::gui::PairMethod && !view_contains(&ui, "Opening pairing"));
+        ui.focus = cases[i].wifiRow;
+        CHECK(!strcmp(view(&ui).items[view(&ui).focus], "Wi-Fi"));
+        press(&ui, nbt::gui::KeySelect, 1);
+        /* Asked and not answered yet: said, and no second push meanwhile. */
+        CHECK(view_contains(&ui, "Opening pairing") && view(&ui).busy);
+        Request request;
+        CHECK(ui.nextRequest(now, request) == 1 && !strcmp(request.command, "SESSION lo 0"));
+        CHECK(ui.screen == nbt::gui::PairMethod && view_contains(&ui, "Opening pairing") &&
+              view(&ui).busy);
+        press(&ui, nbt::gui::KeySelect, 0);
+        CHECK(ui.reply(cases[i].reply, now) == 0);
+        UiView v = view(&ui);
+        CHECK(ui.screen == nbt::gui::Result && !strcmp(v.title, "Add phone") &&
+              !strcmp(v.lines[0], "Cannot pair a phone") && lines_contain(&ui, cases[i].why));
+        CHECK(v.itemCount == 1 && !strcmp(v.items[0], "OK") && !v.hint[0] && v.countdown == -1);
+        /* It stays until read; OK goes back to Add phone, the other way a turn away. */
+        now += nbt::gui::kResultCloseMs;
+        idle(&ui);
+        CHECK(ui.screen == nbt::gui::Result && lines_contain(&ui, cases[i].why));
+        press(&ui, nbt::gui::KeySelect, 1);
+        CHECK(ui.screen == nbt::gui::PairMethod && !view_contains(&ui, "Opening pairing") &&
+              !view(&ui).busy && !ui.queued);
+    }
+    nbt::platform::selectUnit(nbt::platform::kEvo);
+    /* In every language both lines of the reason hold all of it. */
+    const nbt::gui::TextId reasons[] = {nbt::gui::T_PAIR_WIFI_OFF_USB, nbt::gui::T_PAIR_WIFI_OFF};
+    for (unsigned language = 0; language < nbt::model::kLanguageCount; ++language) {
+        nbt::gui::setCurrentLanguage(static_cast<nbt::model::Language>(language));
+        for (size_t r = 0; r < sizeof(reasons) / sizeof(reasons[0]); ++r) {
+            UiController ui;
+            CHECK(initUi(&ui, "lo", 0) == 0);
+            ui.showResult(nbt::gui::text(nbt::gui::T_CANNOT_PAIR), nbt::gui::text(reasons[r]),
+                          nbt::gui::R_SESSION);
+            const UiView v = view(&ui);
+            const size_t shown = strlen(v.lines[1]) + (v.lineCount > 2 ? strlen(v.lines[2]) : 0);
+            const size_t whole = strlen(nbt::gui::text(reasons[r]));
+            CHECK(v.lineCount >= 2 && v.lineCount <= 3 && (shown == whole || shown + 1 == whole));
+        }
+    }
+    nbt::gui::setCurrentLanguage(nbt::model::LangEn);
+}
+
+/* Whatever the worker refuses on Add phone, the screen changes: a refusal
+ * that leaves it as it was reads as a row that does nothing. */
+static void test_add_phone_refusals_change_the_screen(void) {
+    static const char *const errors[] = {
+        "ERR network-unavailable", "ERR session",  "ERR connection-usb", "ERR connection-wifi",
+        "ERR connection-off",      "ERR usb-busy", "ERR busy",           "ERR invalid-command",
+        "ERR something-new"};
+    for (size_t row = 0; row < 3; ++row) { /* USB, Wi-Fi, Release USB */
+        for (size_t e = 0; e < sizeof(errors) / sizeof(errors[0]); ++e) {
+            UiController ui;
+            loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
+            add_phone(&ui);
+            CHECK(view(&ui).itemCount == 3);
+            const UiView before = view(&ui);
+            ui.focus = row;
+            press(&ui, nbt::gui::KeySelect, 1);
+            Request request;
+            CHECK(ui.nextRequest(now, request) == 1);
+            CHECK(ui.reply(errors[e], now) == 0 && !ui.fatal);
+            UiView after = view(&ui);
+            after.focus = before.focus; /* the row pushed is no change */
+            if (after == before) {
+                fprintf(stderr, "Add phone row %zu: '%s' changes nothing\n", row, errors[e]);
+            }
+            CHECK(!(after == before));
+        }
+    }
+}
+
+/* An error shown after an install in the same run stays until read. The
+ * worker says Installed until the next session, and from 0.44.0 to 0.57.1 any
+ * later result took that for its own: the hint, the bar, closed after 8 s. */
+static void test_error_result_after_an_install_stays(void) {
+    UiController ui;
+    loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
+    open_session(&ui, "SESSION lo 0", "SESSION\t127.0.0.1:4567");
+    poll_status(&ui,
+                "STATUS\t2\ttest\tv1\tv2\t2\t" DIGEST_A "\tPackage verified; approve in iDrive");
+    press(&ui, nbt::gui::KeyUp, 1);
+    press(&ui, nbt::gui::KeySelect, 1);
+    exchange(&ui, "APPROVE " DIGEST_A " normal", "OK installing");
+    poll_status(&ui, "STATUS\t4\ttest\tv2\t-\t0\t-\tUpdate installed");
+    UiView v = view(&ui);
+    /* The install's own result: it closes by itself and offers Open. */
+    CHECK(ui.screen == nbt::gui::Result && v.countdown == 100 && v.itemCount == 2 &&
+          v.installCard && !strcmp(v.hint, "Closes automatically \xC2\xB7 Turn to keep open"));
+    press(&ui, nbt::gui::KeySelect, 1);
+    menuStatus = "STATUS\t4\ttest\tv2\t-\t0\t-\tUpdate installed"; /* nothing cancelled it */
+    exchange(&ui, "LIST", "APPS\t1\ttest");
+    exchange(&ui, "RUNNING status", "RUNNING\t0");
+    menuStatus = "STATUS\t0\t-\t-\t-\t0\t-\tIdle";
+    CHECK(ui.screen == nbt::gui::Apps && ui.status.state == nbt::gui::W_INSTALLED);
+    /* Later: Add phone > USB, which the worker refuses. */
+    add_phone(&ui);
+    press(&ui, nbt::gui::KeySelect, 1);
+    exchange(&ui, "PHONE OPEN USB", "ERR usb-busy");
+    v = view(&ui);
+    CHECK(ui.screen == nbt::gui::Result && view_contains(&ui, "USB in use or unavailable"));
+    CHECK(v.countdown == -1 && !v.hint[0] && v.itemCount == 1 && !strcmp(v.items[0], "OK") &&
+          !v.installCard && !ui.resultCanLaunch());
+    now += nbt::gui::kResultCloseMs;
+    exchange(&ui, "STATUS", "STATUS\t4\ttest\tv2\t-\t0\t-\tUpdate installed");
+    v = view(&ui);
+    CHECK(ui.screen == nbt::gui::Result && view_contains(&ui, "USB in use or unavailable") &&
+          v.countdown == -1 && !v.hint[0] && v.itemCount == 1);
+}
+
+/* A stop after a phone's package was rejected: the worker still says Failed
+ * (nothing cancels a rejected upload), which is no word on the stop. "Cannot
+ * stop <app>" showed although it stopped. */
+static void test_stop_after_a_rejected_package(void) {
+    UiController ui;
+    loaded(&ui, "APPS\t1\ttest", "RUNNING\t1\ttest");
+    menuStatus = "STATUS\t7\t-\t-\t-\t0\t-\tReceiving the package";
+    now += nbt::gui::kPollMs;
+    exchange(&ui, "RUNNING status", "RUNNING\t1\ttest");
+    menuStatus = "STATUS\t0\t-\t-\t-\t0\t-\tIdle";
+    CHECK(ui.screen == nbt::gui::Progress && ui.receiving);
+    poll_status(&ui, "STATUS\t5\t-\t-\t-\t0\t-\tPackage rejected: not an NBT Manager package");
+    CHECK(ui.screen == nbt::gui::Result && view_contains(&ui, "Upload rejected") && !ui.queued);
+    press(&ui, nbt::gui::KeySelect, 1);
+    exchange(&ui, "LIST", "APPS\t1\ttest");
+    exchange(&ui, "RUNNING status", "RUNNING\t1\ttest");
+    press(&ui, nbt::gui::KeyUp, 1); /* from Settings back onto the application */
+    options(&ui, "SETTINGS test live", "SETTINGS\t0\trestart");
+    CHECK(!strcmp(view(&ui).items[1], "Stop test"));
+    press(&ui, nbt::gui::KeyDown, 1);
+    press(&ui, nbt::gui::KeySelect, 1);
+    exchange(&ui, "STOP test", "OK");
+    exchange(&ui, "STATUS", "STATUS\t5\t-\t-\t-\t0\t-\tStopping application");
+    CHECK(ui.stopping && view_contains(&ui, "Stopping test") && !view_contains(&ui, "Cannot stop"));
+    poll_status(&ui, "STATUS\t5\t-\t-\t-\t0\t-\tApplication stopped");
+    CHECK(!ui.stopping && !view_contains(&ui, "Cannot stop") &&
+          !strcmp(view(&ui).toast, "test stopped"));
+    exchange(&ui, "RUNNING status", "RUNNING\t0");
+    CHECK(ui.screen == nbt::gui::Settings && !view_contains(&ui, "Stop test"));
+}
+
+/* A car whose Wi-Fi name is not plain ASCII ("BMW Müller"): its code, not
+ * "Worker protocol error". Control bytes and broken UTF-8 stay refused. */
+static void test_wifi_name_beyond_ascii(void) {
+    enum { W = 640, H = 240 };
+    static unsigned char memory[W * H * 4];
+    Frame frame = {memory, sizeof(memory), W, H, W * 4};
+    UiController ui;
+    UiView v;
+    QrCode qr;
+    char text[256];
+    loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
+    pair_from_settings(&ui, "SESSION\t172.16.222.1:8080\tDIRECT-03-BMW M\xC3\xBC"
+                            "ller\tpassphrase");
+    CHECK(!ui.fatal && ui.hasWifi());
+    exchange(&ui, "PHONE OPEN", "OK");
+    CHECK(ui.screen == nbt::gui::Pairing && view_contains(&ui, "Scan this Wi-Fi code"));
+    CHECK(pairingLink(&ui, text, sizeof(text)) == 0 &&
+          !strcmp(text, "WIFI:T:WPA;S:DIRECT-03-BMW M\xC3\xBC"
+                        "ller;P:passphrase;;"));
+    /* The name is in the code alone, never drawn: the screen with its code. */
+    CHECK(encodeQr(qr, reinterpret_cast<const unsigned char *>(text), strlen(text), -1) == 0);
+    CHECK(viewGet(&ui, &v) == 0 && renderUi(&v, &qr, &frame) == 0);
+    CHECK(nbt::gui::wifiSsidValid("BMW \xE8\xBB\x8A") &&
+          nbt::gui::wifiSsidValid("BMW \xF0\x9F\x9A\x97") &&
+          nbt::gui::wifiSsidValid(
+              "\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9"
+              "\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9"));
+    static const char *const bad[] = {"",
+                                      "BMW\x01",
+                                      "BMW\x7f",
+                                      "BMW\xC2\x85", /* a C1 control */
+                                      "BMW M\xFC"
+                                      "ller",     /* Latin-1, not UTF-8 */
+                                      "BMW\xC3",  /* cut short */
+                                      "BMW\x80",  /* a stray continuation */
+                                      "\xC0\xAF", /* longer forms of '/' */
+                                      "\xE0\x80\xAF",
+                                      "\xF0\x80\x80\xAF",
+                                      "\xED\xA0\x80",     /* a surrogate */
+                                      "\xF4\x90\x80\x80", /* beyond U+10FFFF */
+                                      "\xF8\x88\x80\x80\x80",
+                                      "0123456789abcdef0123456789abcde\xC3\xA9"}; /* 33 bytes */
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
+        CHECK(!nbt::gui::wifiSsidValid(bad[i]));
+    }
+    CHECK(!nbt::gui::wifiSsidValid(NULL));
+    expect_fatal(NULL, NULL,
+                 "SESSION\t1.2.3.4:4\tDIRECT-03-BMW M\xFC"
+                 "ller\tpassphrase",
+                 NULL);
 }
 
 static void test_errors_and_misuse(void) {
@@ -3440,6 +3690,11 @@ int main(void) {
     test_settings_sections();
     test_pairing_wifi();
     test_pairing_connection_mode();
+    test_wifi_pairing_failure_is_said();
+    test_add_phone_refusals_change_the_screen();
+    test_error_result_after_an_install_stays();
+    test_stop_after_a_rejected_package();
+    test_wifi_name_beyond_ascii();
     test_malformed_replies();
     test_errors_and_misuse();
     test_app_settings();

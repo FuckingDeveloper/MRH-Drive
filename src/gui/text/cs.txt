@@ -440,3 +440,6 @@ usb_phone_reconnect = Nepřipojil se? Odpojte kabel a znovu ho připojte
 usb_phone_busy = USB je obsazené nebo nedostupné
 usb_phone_release = Ukončete aplikaci příslušenství a znovu připojte USB
 connection_mode_set = Nastavené připojení: {1}
+pair_wifi_off_usb = Wi-Fi auta se nespustila. Zapněte ji v iDrive, nebo telefon spárujte přes USB
+pair_wifi_off = Wi-Fi auta se nespustila. Zapněte ji v nastavení iDrive
+pair_usb_not_here = Tato hlavní jednotka párování přes USB neumožňuje

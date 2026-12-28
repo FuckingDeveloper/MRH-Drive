@@ -78,6 +78,10 @@ bool phonePress(UiController &ui, Key key) {
     if (setupPress(ui, key) || filesPress(ui, key)) {
         return true;
     }
+    if (ui.screen == Result && ui.resultKind == R_SESSION) {
+        ui.go(PairMethod); // the pairing that could not open: the other method is a turn away
+        return true;
+    }
     if (ui.screen == PairMethod) {
         const int action = pairMethodAction(ui, ui.focus);
         if (key == KeyBack || action == 3) {
@@ -164,9 +168,20 @@ bool phoneRequest(const UiController &ui, int kind, Request &request) {
 }
 int sessionReply(UiController &ui, const char *reply, uint64_t now) {
     if (ReplyParser::isError(reply)) {
+        const bool adding = ui.pairRequested != 0;
         ui.pairRequested = 0;
         if (connectionModeMessage(reply, ui.detail, sizeof(ui.detail))) {
             ui.showResult(ui.detail, ""); // Connection USB only / Off, not a Wi-Fi fault
+            return 0;
+        }
+        if (adding) {
+            // Asked on Add Phone, which draws no message: unsaid, the Wi-Fi row
+            // "does nothing" (0.29.0 on). Why, and what to do about it.
+            const TextId why = !strcmp(reply, "ERR session")              ? T_ST_BUSY
+                               : strcmp(reply, "ERR network-unavailable") ? T_CANNOT_OPEN_SESSION
+                               : pairUsbShown(ui)                         ? T_PAIR_WIFI_OFF_USB
+                                                                          : T_PAIR_WIFI_OFF;
+            ui.showResult(text(T_CANNOT_PAIR), text(why), R_SESSION);
             return 0;
         }
         textf(ui.message, sizeof(ui.message),
@@ -186,7 +201,7 @@ int sessionReply(UiController &ui, const char *reply, uint64_t now) {
         if (ui.hasWifi()) {
             ui.queued = R_PHONE_OPEN;
         } else {
-            ui.showResult(text(T_CANNOT_PAIR), text(T_CAR_WIFI_UNAVAILABLE));
+            ui.showResult(text(T_CANNOT_PAIR), text(T_CAR_WIFI_UNAVAILABLE), R_SESSION);
             ui.queued = R_CANCEL;
         }
     }

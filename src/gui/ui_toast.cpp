@@ -21,7 +21,7 @@ void UiController::showToast(const char *msg) {
 }
 
 bool UiController::resultCanLaunch() const {
-    return screen == Result && !resultKind && status.state == W_INSTALLED && review.app[0] &&
+    return screen == Result && !resultKind && resultInstalled && review.app[0] &&
            strcmp(review.app, "manager") && !review.batchTotal &&
            !(review.runTotal && review.runIndex < review.runTotal);
 }

@@ -2,6 +2,7 @@
 #include "nbt/gui/phone_ui.hpp"
 #include "nbt/gui/setup_ui.hpp"
 #include "nbt/gui/view_builder.hpp"
+#include "nbt/platform/unit.hpp"
 #include "nbt/ui/page.hpp"
 #include <stdio.h>
 namespace nbt {
@@ -37,6 +38,12 @@ void phoneView(const UiController &ui, UiView &v) {
                  : action == 2 ? T_USB_PHONE_STOP
                                : T_BACK,
                  action == 2 ? ItemAction : ItemEntry, action < 2 ? ui::kItemNav : 0);
+        }
+        if (ui.queued == R_SESSION || ui.outstanding == R_SESSION) {
+            line(v, T_OPENING_PAIRING); // the car's Wi-Fi comes up: up to ten seconds
+        }
+        if (!platform::unit().usbPhones) {
+            line(v, T_PAIR_USB_NOT_HERE); // else a lone Wi-Fi row, and no word why
         }
         char mode[128];
         if (connectionModeLine(ui, mode, sizeof(mode))) {

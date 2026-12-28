@@ -197,15 +197,16 @@ core::Status ViewBuilder::build(const UiController &ui, UiView &v) {
         break;
     case Result:
     case Error:
-        if (ui.screen == Result && !ui.resultKind && ui.status.state == W_INSTALLED &&
-            ui.review.app[0] && strcmp(ui.review.app, "manager")) {
+        if (ui.screen == Result && !ui.resultKind && ui.resultInstalled && ui.review.app[0] &&
+            strcmp(ui.review.app, "manager")) {
             installIdentity(ui, v);
             installSteps(ui, &v);
         }
         textf(v.title, sizeof(v.title),
-              ui.screen == Error ? T_ERROR
-              : ui.resultKind    ? T_TOOLS
-                                 : T_INSTALL_OR_UPDATE);
+              ui.screen == Error           ? T_ERROR
+              : ui.resultKind == R_SESSION ? T_ADD_PHONE // a pairing that could not open
+              : ui.resultKind              ? T_TOOLS
+                                           : T_INSTALL_OR_UPDATE);
         if (v.installCard) {
             textf(v.title, sizeof(v.title),
                   ui.review.installed[0] ? T_UPDATE_INSTALLED : T_W_APP_INSTALLED);

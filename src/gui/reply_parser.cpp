@@ -103,7 +103,7 @@ const char *entry(char *field, size_t valueMax) {
 
 } // namespace
 
-int ReplyParser::split(char *copy, const char *reply, char **fields, size_t want) {
+int ReplyParser::split(char *copy, const char *reply, char **fields, size_t want, bool high) {
     const size_t length = strlen(reply);
     size_t count = 1;
     if (!length || length >= kReplyMax || want > kFieldsMax) {
@@ -113,7 +113,7 @@ int ReplyParser::split(char *copy, const char *reply, char **fields, size_t want
     fields[0] = copy;
     for (char *p = copy; *p; ++p) {
         const unsigned char ch = static_cast<unsigned char>(*p);
-        if (ch != '\t' && (ch < 32 || ch > 126)) {
+        if (ch != '\t' && (ch < 32 || ch == 127 || (ch > 127 && !high))) {
             return -1;
         }
         if (*p != '\t') {
@@ -312,7 +312,7 @@ int ReplyParser::parseServices(UiController &ui, const char *reply) {
 // No credential in the session reply: the QR contains Wi-Fi details only.
 int ReplyParser::parseSession(UiController &ui, const char *reply) {
     char copy[kReplyMax], *f[4];
-    const bool wifi = !split(copy, reply, f, 4);
+    const bool wifi = !split(copy, reply, f, 4, true); // the name may be UTF-8 (wifi_code.hpp)
     if ((!wifi && split(copy, reply, f, 2)) || strcmp(f[0], "SESSION") || !validHost(f[1]) ||
         (wifi && (!wifiSsidValid(f[2]) || !wifiPassValid(f[3])))) {
         nbt_clear(copy, sizeof(copy));

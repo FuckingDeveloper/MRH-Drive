@@ -441,3 +441,6 @@ usb_phone_reconnect = 若无法连接，请拔下后重新插上
 usb_phone_busy = USB 被占用或不可用
 usb_phone_release = 请先停止占用 USB 的应用，再重新连接 USB
 connection_mode_set = 连接方式已设为 {1}
+pair_wifi_off_usb = 车辆 Wi-Fi 未能启动。请在 iDrive 中开启，或改用 USB 配对
+pair_wifi_off = 车辆 Wi-Fi 未能启动。请在 iDrive 设置中开启
+pair_usb_not_here = 此主机不支持 USB 配对

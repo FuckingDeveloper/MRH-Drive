@@ -28,8 +28,9 @@ public:
     /* PROGRESS\t<step>\t<percent>: the install's step (NBT_STEP_*) and its percentage. */
     static int parseProgress(const char *reply, unsigned &step, unsigned &percent);
     /* `reply`'s tab-separated fields, exactly `want` of them, in `copy`
-     * (kReplyMax bytes): 0, else -1 (a control character, another count). */
-    static int split(char *copy, const char *reply, char **fields, size_t want);
+     * (kReplyMax bytes): 0, else -1 (a control character, another count). Bytes from
+     * 0x80 on are refused too unless `high`: the caller then checks each field's UTF-8. */
+    static int split(char *copy, const char *reply, char **fields, size_t want, bool high = false);
 };
 
 } // namespace gui

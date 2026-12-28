@@ -418,7 +418,13 @@ public:
     uint64_t resultSinceMs = 0; // the Result screen shows since, and a key said to keep it
     int resultStay = 0;         // (screen_motion.hpp)
     int resultPolled = 0;       // the status asked for on a result only looks for a package
-    int resultKind = 0;         // the Tools request whose result the Result screen shows, else 0
+    // What the Result screen is about: a Tools request (its kind), a pairing that could not
+    // open (R_SESSION: Add Phone's title, OK goes back there), else 0, an install or update.
+    int resultKind = 0;
+    // An installation produced this Result (status_update.cpp, a batch's end): it closes by
+    // itself, offers Open and draws the install's card. Never read from `status`, which
+    // stays Installed long after (an error shown later closed by itself, 0.44.0 on).
+    bool resultInstalled = false;
     int faultStop = 0;
     char quarantinedApp[kIdMax + 1] = {};
     char stopNote[kTextMax + 1] = {};          // "Stopping <app>" while that is the message shown

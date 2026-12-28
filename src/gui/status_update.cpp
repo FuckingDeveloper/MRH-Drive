@@ -127,11 +127,11 @@ void updateUiStatus(UiController &ui) {
         if (!ui.stopping) {
             return;
         }
-        if (s.state == W_FAILED) {
-            if (ui.screen == Settings || stopShown) {
-                textf(ui.message, sizeof(ui.message), T_CANNOT_STOP, appDisplayName(ui.target));
-            }
-        } else if (!strcmp(s.message, "Application stopped")) {
+        // The worker's state is not the stop's: it stays Failed after a rejected
+        // package until the next session, and a stop that goes well sets only
+        // the message (Worker::stop). So the stop's own words first; Failed
+        // with any other message is its failure ("cannot stop application").
+        if (!strcmp(s.message, "Application stopped")) {
             if (ui.screen == Settings) {
                 char toast[kTextMax + 1];
                 textf(toast, sizeof(toast), T_APP_STOPPED, appDisplayName(ui.target));
@@ -139,6 +139,10 @@ void updateUiStatus(UiController &ui) {
                 ui.showToast(toast);
             } else if (stopShown) {
                 ui.message[0] = 0; // on the menu, its row no longer says "running"
+            }
+        } else if (s.state == W_FAILED && strcmp(s.message, "Stopping application")) {
+            if (ui.screen == Settings || stopShown) {
+                textf(ui.message, sizeof(ui.message), T_CANNOT_STOP, appDisplayName(ui.target));
             }
         } else {
             return;
@@ -208,6 +212,7 @@ void updateUiStatus(UiController &ui) {
             if (strcmp(s.app, "manager")) {
                 ui.showResult(text(ui.review.installed[0] ? T_UPDATE_INSTALLED : T_W_APP_INSTALLED),
                               s.installed);
+                ui.resultInstalled = true;
             } else { // "NBT Manager <version> starts in a moment": the GUI ends then
                 char why[sizeof(ui.detail)];
                 workerText(why, sizeof(why), s.message);

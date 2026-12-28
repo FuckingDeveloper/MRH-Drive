@@ -4,6 +4,7 @@
 #include "nbt/core/secure.hpp"
 
 #include <errno.h>
+#include <stdint.h>
 #include <string.h>
 
 namespace nbt {
@@ -41,7 +42,42 @@ bool append(core::Span<char> out, size_t &used, const char *text, bool escape) {
 } // namespace
 
 bool wifiSsidValid(const char *ssid) {
-    return printable(ssid, 1, kWifiSsidMax);
+    const size_t length = ssid ? strlen(ssid) : 0;
+    if (length < 1 || length > kWifiSsidMax) {
+        return false;
+    }
+    for (size_t i = 0; i < length;) {
+        const unsigned char lead = static_cast<unsigned char>(ssid[i]);
+        if (lead < 0x80) {
+            if (lead < 0x20 || lead == 0x7f) {
+                return false;
+            }
+            ++i;
+            continue;
+        }
+        // One character of two to four bytes: no stray or missing continuation
+        // byte, no longer form of a shorter one, no surrogate, no C1 control.
+        const size_t bytes = lead >= 0xf0 ? 4u : lead >= 0xe0 ? 3u : 2u;
+        if (lead < 0xc2 || lead > 0xf4 || length - i < bytes) {
+            return false;
+        }
+        uint32_t point = lead & (0x7fu >> bytes);
+        for (size_t k = 1; k < bytes; ++k) {
+            const unsigned char next = static_cast<unsigned char>(ssid[i + k]);
+            if ((next & 0xc0) != 0x80) {
+                return false;
+            }
+            point = (point << 6) | (next & 0x3fu);
+        }
+        if (point < (bytes == 2   ? 0xa0u
+                     : bytes == 3 ? 0x800u
+                                  : 0x10000u) ||
+            point > 0x10ffff || (point >= 0xd800 && point <= 0xdfff)) {
+            return false;
+        }
+        i += bytes;
+    }
+    return true;
 }
 
 bool wifiPassValid(const char *pass) {

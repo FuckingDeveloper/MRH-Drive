@@ -120,6 +120,7 @@ void UiController::showResult(const char *msg, const char *detailText, int kind)
     resultKind = kind;
     resultSinceMs = clockMs;
     resultStay = 0;
+    resultInstalled = false; // set by the installation that shows it
     ViewBuilder::formatText(message, sizeof(message), "%s", msg);
     ViewBuilder::formatText(detail, sizeof(detail), "%s", detailText ? detailText : "");
 }

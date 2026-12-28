@@ -440,3 +440,6 @@ usb_phone_reconnect = Нет связи? Отсоедините и снова в
 usb_phone_busy = USB занят или недоступен
 usb_phone_release = Закройте приложение, занявшее USB, и подключитесь снова
 connection_mode_set = Подключение: {1}
+pair_wifi_off_usb = Wi-Fi автомобиля не запущен. Включите в iDrive или подключитесь по USB
+pair_wifi_off = Wi-Fi автомобиля не запущен. Включите его в настройках iDrive
+pair_usb_not_here = Это головное устройство не поддерживает сопряжение по USB
