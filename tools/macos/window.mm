@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+#include "nbt/ui/motion.hpp"
 #include "session.hpp"
 #import <Cocoa/Cocoa.h>
 #include <memory>
@@ -88,20 +89,24 @@ static bool input(Session &s, unichar key, bool down, bool repeated) {
 }
 
 // Take the same path as live key events, allowing replies and transitions to settle.
-static bool settle(Session &s) {
+// Advance a fixed clock for snapshots. Scheduler delays should never cause
+// the simulated phone indicator to appear earlier in one image than another.
+static bool settle(Session &s, uint64_t &now) {
     for (int i = 0; i < 10; ++i) {
-        const int result = s.tick();
+        const int result = s.tick(now);
         if (result < 0 || result == 2) {
             fprintf(stderr, "Menu closed or render failed during snapshot\n");
             return false;
         }
-        usleep(10000);
+        now += 10;
     }
     return true;
 }
 
 static int snapshot(Session &s, const char *path, const char *keys) {
-    if (!settle(s)) {
+    nbt::ui::set_motion(false); // Capture the final frame, never a partial cursor slide.
+    uint64_t now = 10000;
+    if (!settle(s, now)) {
         return 1;
     }
     for (; *keys; ++keys) {
@@ -110,7 +115,7 @@ static int snapshot(Session &s, const char *path, const char *keys) {
             return 2;
         }
         input(s, *keys, false, false);
-        if (!settle(s)) {
+        if (!settle(s, now)) {
             return 1;
         }
     }

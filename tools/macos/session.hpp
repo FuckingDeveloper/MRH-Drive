@@ -16,7 +16,7 @@ struct Session {
     bool dirty = true;
 
     bool start();
-    int tick(); // -1 error, 0 unchanged, 1 redraw, 2 exit
+    int tick(uint64_t now = 0); // -1 error, 0 unchanged, 1 redraw, 2 exit
     void click(int x, int y);
     void upload();
     void toggleStyle();

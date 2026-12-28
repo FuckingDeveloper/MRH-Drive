@@ -539,12 +539,14 @@ void preview::Session::click(int x, int y) {
     ui.press(nbt::gui::KeySelect);
 }
 
-int preview::Session::tick() {
-    const auto clock = nbt::core::monotonicMs();
-    if (!clock.get()) {
-        return -1;
+int preview::Session::tick(uint64_t now) {
+    if (!now) {
+        const auto clock = nbt::core::monotonicMs();
+        if (!clock.get()) {
+            return -1;
+        }
+        now = clock.value();
     }
-    const uint64_t now = clock.value();
     nbt::gui::Request request;
     char reply[nbt::gui::kReplyMax];
     while (ui.nextRequest(now, request) == 1) {
