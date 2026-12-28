@@ -7,6 +7,7 @@ row_starting = 正在启动
 row_stopping = 正在停止
 settings = 设置
 no_apps = 未安装应用
+apps_hidden = 未显示的应用：{1}。列表最多显示 64 个，卸载一个即可看到下一个。
 menu_hint = 按下启动，长按停止；OPTION 打开设置
 app_settings = {1} 设置
 keep_holding = 继续按住以停止

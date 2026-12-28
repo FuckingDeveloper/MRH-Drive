@@ -9,6 +9,7 @@ row_starting = starting
 row_stopping = stopping
 settings = Settings
 no_apps = No applications installed
+apps_hidden = Hidden apps: {1}. The list shows 64 at most: uninstall one to see the next.
 menu_hint = Push to start, hold to stop; OPTION for settings
 app_settings = {1} settings
 keep_holding = Keep holding to stop it

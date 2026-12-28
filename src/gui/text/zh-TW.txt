@@ -7,6 +7,7 @@ row_starting = 正在啟動
 row_stopping = 正在停止
 settings = 設定
 no_apps = 尚未安裝應用程式
+apps_hidden = 未顯示的應用程式：{1}。清單最多顯示 64 個，解除安裝一個即可顯示下一個。
 menu_hint = 按下啟動，長按停止；OPTION 開啟設定
 app_settings = {1} 設定
 keep_holding = 持續按住以停止

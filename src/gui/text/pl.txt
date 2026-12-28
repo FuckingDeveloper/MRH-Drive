@@ -6,6 +6,7 @@ row_starting = uruchamia się
 row_stopping = zatrzymuje się
 settings = Ustawienia
 no_apps = Brak zainstalowanych aplikacji
+apps_hidden = Ukryte aplikacje: {1}. Lista pokazuje najwyżej 64. Odinstaluj jedną, aby zobaczyć następną.
 menu_hint = Naciśnij: uruchom, przytrzymaj: zatrzymaj; OPTION: ustawienia
 app_settings = Ustawienia: {1}
 keep_holding = Trzymaj dalej, aby zatrzymać

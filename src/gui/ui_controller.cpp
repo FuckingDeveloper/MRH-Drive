@@ -181,8 +181,9 @@ size_t UiController::itemCount() const {
 
 bool UiController::inputBusy() const {
     auto blocks = [this](int kind) {
-        const bool background = screen == Apps && (kind == R_RUNNING || kind == R_SERVICES ||
-                                                   kind == R_PHONE_STATUS || kind == R_STATUS);
+        const bool background =
+            screen == Apps && (kind == R_RUNNING || kind == R_SERVICES || kind == R_HIDDEN ||
+                               kind == R_PHONE_STATUS || kind == R_STATUS);
         return kind != R_NONE && !background;
     };
     return blocks(queued) || blocks(outstanding);

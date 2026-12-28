@@ -6,6 +6,7 @@ row_starting = a iniciar
 row_stopping = a parar
 settings = Definições
 no_apps = Nenhuma app instalada
+apps_hidden = Apps ocultas: {1}. A lista mostra no máximo 64: desinstale uma para ver a seguinte.
 menu_hint = Premir: iniciar, manter premido: parar; OPTION: definições
 app_settings = Definições de {1}
 keep_holding = Continue a premir para parar

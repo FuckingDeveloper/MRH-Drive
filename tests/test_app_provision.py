@@ -344,12 +344,14 @@ class AppUninstallTests(AppFixture):
             if i == 62:  # with "test": 64
                 self.assertEqual(self.commands("LIST")[0].split("\t")[1:],
                                  ["64", *(f"copy-{j:02}" for j in range(63)), "test"])
+                self.assertEqual(self.commands("HIDDEN"), ["HIDDEN\t0"])
         # More, as an operator could provision: the first by name, and one can go.
         reply = self.commands("LIST", "REMOVE copy-10", "LIST", "RUNNING")
         self.assertEqual(reply[0].split("\t")[1:], ["64", *(f"copy-{j:02}" for j in range(64))])
         self.assertEqual(reply[1], "OK")
         self.assertEqual(reply[2].split("\t")[1:], ["64", *(f"copy-{j:02}" for j in range(65) if j != 10)])
         self.assertEqual(reply[3], "RUNNING\t0")
+        self.assertEqual(self.commands("HIDDEN"), ["HIDDEN\t6"])  # 71, one uninstalled
 
     def test_an_interrupted_uninstall_completes_when_run_again(self):
         self.assertEqual(self.provision().returncode, 0)

@@ -88,6 +88,18 @@ core::Status IpcDispatcher::handleList() {
     return control_.respond(list);
 }
 
+// How many installed applications LIST leaves out for want of room: the GUI says it.
+core::Status IpcDispatcher::handleHidden() {
+    char names[NBT_APP_LIST_MAX][NBT_APP_NAME_MAX + 1];
+    nbt_fs_list_report report;
+    if (nbt_fs_list_apps_report(root_.legacy(), names, &report) < 0) {
+        return control_.respond("ERR list\n");
+    }
+    char reply[24];
+    snprintf(reply, sizeof(reply), "HIDDEN\t%u\n", report.dropped > 99999 ? 99999 : report.dropped);
+    return control_.respond(reply);
+}
+
 // The applications whose service runs (docs/service-bridge.md), as RUNNING names them.
 core::Status IpcDispatcher::handleServices() {
     char names[NBT_APP_LIST_MAX][NBT_APP_NAME_MAX + 1];

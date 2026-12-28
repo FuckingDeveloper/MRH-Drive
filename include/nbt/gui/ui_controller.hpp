@@ -72,6 +72,7 @@ enum RequestKind {
     R_SERVICES,
     R_PROGRESS, // PROGRESS: the install screen's step and its percentage
     R_BATCH,    // BATCH: a phone's "Update all" batch, listed on its review
+    R_HIDDEN,   // HIDDEN: after a full LIST, how many applications it left out
     R_PHONE_STATUS,
     R_PHONE_OPEN,
     R_PHONE_USB_OFF,
@@ -203,6 +204,8 @@ public:
     /* Logs screen changes without credentials or request bodies. */
     void logChanges();
     void setNotice(const char *notice);
+    /* HIDDEN's answer: more installed than the list shows, said once (hidden_apps.cpp). */
+    void hiddenReply(const char *replyText);
     void showToast(const char *msg);
     bool resultCanLaunch() const;
     void resetTransientState();
@@ -327,6 +330,8 @@ public:
     char message[kTextMax + 1];
     char detail[2 * kTextMax + 2]; // the worker's reason, shown on up to two lines
     char notice[kTextMax + 1];
+    bool hiddenDue = false;  // the last LIST was full: more may be installed
+    unsigned appsHidden = 0; // as last told in the notice
     char toastText[kTextMax + 1] = {};
     uint64_t toastUntilMs = 0;
     bool themeDirty = false;

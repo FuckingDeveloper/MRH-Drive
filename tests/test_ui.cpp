@@ -153,6 +153,9 @@ static int encodeQr(QrCode &qr, const unsigned char *data, size_t size, int mask
 static uint64_t now = 1000;
 /* What SERVICES answers in the background (exchange). */
 static const char *services = "SERVICES\t0";
+/* What HIDDEN, after a full list, answers there, and how often it was asked. */
+static const char *hidden = "HIDDEN\t0";
+static int hiddenAsked = 0;
 /* What PROGRESS (the install screen's bars) and the main menu's STATUS answer there. */
 static const char *progress = "PROGRESS\t0\t0";
 static const char *menuStatus = "STATUS\t0\t-\t-\t-\t0\t-\tIdle";
@@ -174,12 +177,14 @@ static void exchange(UiController *ui, const char *expected, const char *reply) 
     CHECK(timeout >= 5000);
     CHECK(replyUi(ui, reply, now) == 0);
     while (ui->queued == nbt::gui::R_PHONE_STATUS || ui->queued == nbt::gui::R_SERVICES ||
-           ui->queued == nbt::gui::R_PROGRESS ||
+           ui->queued == nbt::gui::R_PROGRESS || ui->queued == nbt::gui::R_HIDDEN ||
            (ui->queued == nbt::gui::R_STATUS && ui->screen == nbt::gui::Apps)) {
         Request background;
         CHECK(ui->nextRequest(now, background) == 1);
+        hiddenAsked += !strcmp(background.command, "HIDDEN");
         CHECK(ui->reply(!strcmp(background.command, "PHONE STATUS") ? "PHONE\tnone"
                         : !strcmp(background.command, "SERVICES")   ? services
+                        : !strcmp(background.command, "HIDDEN")     ? hidden
                         : !strcmp(background.command, "PROGRESS")   ? progress
                                                                     : menuStatus,
                         now) == 0);
@@ -665,6 +670,57 @@ static void test_service_rows(void) {
     CHECK(!strcmp(view(&ui).items[1], "test  (stopping)"));
     CHECK(releaseUi(&ui, nbt::gui::KeySelect) == 0 && !ui.queued);
     services = "SERVICES\t0";
+}
+
+/* More installed than the list holds: said once, with the way out; not after each one
+ * uninstalled, and never asked while everything fits. */
+static void test_hidden_applications(void) {
+    char list[4096];
+    size_t used = static_cast<size_t>(snprintf(list, sizeof(list), "APPS\t%u", 64u));
+    for (unsigned i = 0; i < 64; ++i) {
+        used += static_cast<size_t>(snprintf(list + used, sizeof(list) - used, "\tapp-%02u", i));
+    }
+    UiController ui;
+    hidden = "HIDDEN\t6";
+    hiddenAsked = 0;
+    loaded(&ui, list, "RUNNING\t0");
+    now += nbt::gui::kPollMs;
+    exchange(&ui, "RUNNING status", "RUNNING\t0");
+    CHECK(hiddenAsked == 1 && view(&ui).modal.shown);
+    CHECK(!strcmp(view(&ui).modal.text,
+                  "Hidden apps: 6. The list shows 64 at most: uninstall one to see the next."));
+    press(&ui, nbt::gui::KeySelect, 1);
+    releaseUi(&ui, nbt::gui::KeySelect);
+    CHECK(!view(&ui).modal.shown && !ui.queued);
+    now += nbt::gui::kPollMs;
+    exchange(&ui, "RUNNING status", "RUNNING\t0");
+    CHECK(hiddenAsked == 1); // one LIST, one question
+    hidden = "HIDDEN\t5";
+    for (int i = 0; i < 2; ++i) { // fewer, then more
+        ui.queued = nbt::gui::R_LIST;
+        exchange(&ui, "LIST", list);
+        exchange(&ui, "RUNNING status", "RUNNING\t0");
+        CHECK(hiddenAsked == 2 + i && view(&ui).modal.shown == i);
+        hidden = "HIDDEN\t7";
+    }
+    unsigned count = 0;
+    CHECK(nbt::gui::ReplyParser::parseHidden("HIDDEN\t", count) == -1);
+    CHECK(nbt::gui::ReplyParser::parseHidden("HIDDEN\t1\t2", count) == -1);
+    CHECK(nbt::gui::ReplyParser::parseHidden("HIDDEN\t123456", count) == -1);
+
+    // A worker that does not answer it, and a list that fits: no notice.
+    UiController old;
+    hidden = "ERR invalid-command";
+    loaded(&old, list, "RUNNING\t0");
+    now += nbt::gui::kPollMs;
+    exchange(&old, "RUNNING status", "RUNNING\t0");
+    CHECK(!view(&old).modal.shown);
+    UiController few;
+    hiddenAsked = 0;
+    loaded(&few, "APPS\t2\tdemo\ttest", "RUNNING\t0");
+    now += nbt::gui::kPollMs;
+    exchange(&few, "RUNNING status", "RUNNING\t0");
+    CHECK(!hiddenAsked && !view(&few).modal.shown);
 }
 
 static void test_hold_stops_and_option_opens_settings(void) {
@@ -3660,6 +3716,7 @@ int main(void) {
     test_push_starts();
     test_application_needing_an_update();
     test_service_rows();
+    test_hidden_applications();
     test_hold_stops_and_option_opens_settings();
     test_stop_failures();
     test_uninstall();

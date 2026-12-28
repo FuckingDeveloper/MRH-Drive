@@ -6,6 +6,7 @@ row_starting = démarrage
 row_stopping = arrêt en cours
 settings = Réglages
 no_apps = Aucune application installée
+apps_hidden = Applications masquées : {1}. La liste en affiche 64 au plus : désinstallez-en une pour voir la suivante.
 menu_hint = Appuyer : lancer, maintenir : arrêter ; OPTION : réglages
 app_settings = Réglages de {1}
 keep_holding = Maintenir pour l'arrêter

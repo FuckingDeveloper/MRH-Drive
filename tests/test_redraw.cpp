@@ -591,6 +591,27 @@ static void test_nothing_is_cut() {
     setCurrentLanguage(nbt::model::LangEn);
 }
 
+/* A message over the menu wraps: its box had one line and cut the rest. */
+static void test_message_shown_whole() {
+    std::vector<unsigned char> pixels(1440 * 540 * 4);
+    Frame frame = {pixels.data(), pixels.size(), 1440, 540, 1440 * 4};
+    UiRenderer renderer;
+    for (int language = 0; language < static_cast<int>(nbt::model::kLanguageCount); ++language) {
+        setCurrentLanguage(static_cast<nbt::model::Language>(language));
+        UiView v = menu(0, 4);
+        v.modal.shown = 1;
+        snprintf(v.modal.title, sizeof(v.modal.title), "NBT App Manager");
+        textf(v.modal.text, sizeof(v.modal.text), T_APPS_HIDDEN, "12");
+        snprintf(v.modal.items[0], sizeof(v.modal.items[0]), "%s", text(T_OK));
+        v.modal.itemCount = 1;
+        UiRenderer::invalidate();
+        Area whole = Area();
+        CHECK(renderer.render(v, NULL, frame, &whole).ok());
+        CHECK(!cut(lv_screen_active()));
+    }
+    setCurrentLanguage(nbt::model::LangEn);
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "--digests")) {
         print_digests();
@@ -618,6 +639,7 @@ int main(int argc, char **argv) {
     CHECK(osd.level(1010) < 256u && osd.level(2410) > 0u);
 #endif
     test_nothing_is_cut();
+    test_message_shown_whole();
     test_volume_intent();
 #if NBT_WAL_DISPLAY
     test_pill_blend();

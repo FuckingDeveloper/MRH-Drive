@@ -176,6 +176,7 @@ void toPage(const UiView &v, const ViewItems &items, ui::Dialog &dialog, char *d
     if (v.modal.shown) {
         dialog.title = v.modal.title;
         dialog.text = v.modal.text;
+        dialog.lines = 3; // as many as it takes
         dialog.progress = v.modal.progress;
         dialog.item_count = v.modal.itemCount < kModalItems ? v.modal.itemCount : kModalItems;
         for (size_t i = 0; i < dialog.item_count; ++i) {

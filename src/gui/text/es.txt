@@ -6,6 +6,7 @@ row_starting = iniciando
 row_stopping = deteniéndose
 settings = Ajustes
 no_apps = No hay aplicaciones instaladas
+apps_hidden = Aplicaciones ocultas: {1}. La lista muestra 64 como máximo: desinstala una para ver la siguiente.
 menu_hint = Pulsa para iniciar, mantén para detener; OPTION: ajustes
 app_settings = Ajustes de {1}
 keep_holding = Mantén pulsado para detenerla

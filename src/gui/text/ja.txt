@@ -7,6 +7,7 @@ row_starting = 起動中
 row_stopping = 停止中
 settings = 設定
 no_apps = アプリはインストールされていません
+apps_hidden = 表示されていないアプリ: {1}。一覧に表示できるのは64個までです。
 menu_hint = 押して起動、長押しで停止、OPTIONで設定
 app_settings = {1} の設定
 keep_holding = 押し続けると停止します

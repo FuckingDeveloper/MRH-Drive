@@ -20,6 +20,8 @@ public:
     static int parseRunning(UiController &ui, const char *reply);
     /* SERVICES: the applications whose service runs (docs/service-bridge.md). */
     static int parseServices(UiController &ui, const char *reply);
+    /* HIDDEN\t<count>: the installed applications beyond the kAppsMax LIST names. */
+    static int parseHidden(const char *reply, unsigned &hidden);
     /* SETTINGS (settings_reply.cpp). */
     static int parseSettings(UiController &ui, const char *reply);
     static int parseSession(UiController &ui, const char *reply);

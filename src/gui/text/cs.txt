@@ -6,6 +6,7 @@ row_starting = spouští se
 row_stopping = ukončuje se
 settings = Nastavení
 no_apps = Žádné nainstalované aplikace
+apps_hidden = Skryté aplikace: {1}. Seznam jich zobrazí nejvýše 64. Další uvidíte, když některou odinstalujete.
 menu_hint = Stisk: spustit, podržet: ukončit; OPTION: nastavení
 app_settings = Nastavení aplikace {1}
 keep_holding = Pro ukončení dál držte

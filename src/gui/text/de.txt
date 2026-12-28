@@ -6,6 +6,7 @@ row_starting = startet
 row_stopping = wird beendet
 settings = Einstellungen
 no_apps = Keine Apps installiert
+apps_hidden = Ausgeblendete Apps: {1}. Die Liste zeigt höchstens 64: Deinstallieren Sie eine, um die nächste zu sehen.
 menu_hint = Drücken: starten, halten: beenden; OPTION: Einstellungen
 app_settings = Einstellungen von {1}
 keep_holding = Zum Beenden weiter gedrückt halten

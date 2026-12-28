@@ -113,9 +113,9 @@ core::Status ViewBuilder::build(const UiController &ui, UiView &v) {
     }
     // A background poll (every kPollMs on the waiting, pairing and review screens) does
     // not light the indicator; requests the driver started do.
-    const bool poll =
-        !ui.queued && (ui.outstanding == R_STATUS || ui.outstanding == R_RUNNING ||
-                       ui.outstanding == R_SERVICES || ui.outstanding == R_PHONE_STATUS);
+    const bool poll = !ui.queued && (ui.outstanding == R_STATUS || ui.outstanding == R_RUNNING ||
+                                     ui.outstanding == R_SERVICES || ui.outstanding == R_HIDDEN ||
+                                     ui.outstanding == R_PHONE_STATUS);
     v.busy = (ui.inputBusy() && !poll) || ui.stopping || ui.screen == Progress;
     switch (ui.screen) {
     case Loading:

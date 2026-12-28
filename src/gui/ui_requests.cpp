@@ -44,6 +44,7 @@ int UiController::reply(const char *replyText, uint64_t nowMs) {
         }
         appIconsRefresh();
         appMenu.reconcile(*this);
+        hiddenDue = appCount == kAppsMax;
         queued = R_RUNNING;
         if (startAfterList && !strcmp(launching, target)) { // Open on an install's result
             const size_t i = appIndex(target);
@@ -89,8 +90,12 @@ int UiController::reply(const char *replyText, uint64_t nowMs) {
             memset(service, 0, sizeof(service));
         }
         if (screen == Apps && !queued && !holding) {
-            queued = R_PHONE_STATUS;
+            // One notice at a time: the count is asked for once the last one is closed.
+            queued = hiddenDue && !notice[0] ? R_HIDDEN : R_PHONE_STATUS;
         }
+        return 0;
+    case R_HIDDEN:
+        hiddenReply(replyText);
         return 0;
     case R_SESSION:
         if (!sessionReply(*this, replyText, nowMs)) {

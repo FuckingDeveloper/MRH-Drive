@@ -6,6 +6,7 @@ row_starting = in avvio
 row_stopping = in arresto
 settings = Impostazioni
 no_apps = Nessuna applicazione installata
+apps_hidden = Applicazioni nascoste: {1}. L'elenco ne mostra al massimo 64: disinstallane una per vedere la successiva.
 menu_hint = Premi: avvia · Tieni premuto: arresta · OPTION: impostazioni
 app_settings = Impostazioni di {1}
 keep_holding = Tieni premuto per arrestarla

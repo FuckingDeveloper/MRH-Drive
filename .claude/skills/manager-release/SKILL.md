@@ -73,6 +73,6 @@ Only when the user asks.
    workflows); commit each repository separately. Finish this dependency check
    before starting application release tags.
 8. **Installer:** nothing. Desktop installers (0.5.0 and later) carry no
-   manager release: they download the newest from the catalog at start, betas
-   included unless the user unticks Beta releases.
+   manager release: they download the newest stable one from the catalog at start (0.17.0
+   and later; betas with Beta releases ticked, the default before).
 9. **Report:** the release URL, its sequence, what changed for cars.

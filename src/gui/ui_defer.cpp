@@ -9,7 +9,7 @@ namespace gui {
 /* Busy with polls only: nothing the user asked for is under way. */
 bool UiController::pollBusy() const {
     auto poll = [](int kind) {
-        return kind == R_NONE || kind == R_RUNNING || kind == R_SERVICES ||
+        return kind == R_NONE || kind == R_RUNNING || kind == R_SERVICES || kind == R_HIDDEN ||
                kind == R_PHONE_STATUS || kind == R_STATUS || kind == R_FILES_USB;
     };
     return inputBusy() && poll(queued) && poll(outstanding);
