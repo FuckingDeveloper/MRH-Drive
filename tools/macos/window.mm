@@ -144,6 +144,10 @@ static void quitPreview(int) {
     if (result == 1) {
         self.image = bitmap(*self.session);
         [self setNeedsDisplay:YES];
+        if (getenv("MRH_TRACE")) {
+            fprintf(stderr, "Frame ready: %s\n", self.session->view.title);
+            [self displayIfNeeded];
+        }
     }
     if (result == 2 || result < 0 || !self.image) {
         if (result != 2) {
@@ -215,8 +219,11 @@ static int window(Session &s) {
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     const NSSize screen = NSScreen.mainScreen.visibleFrame.size;
     CGFloat scale = fmin(1.0, fmin(screen.width * 0.9 / s.width, screen.height * 0.8 / s.height));
+    if (scale <= 0) {
+        scale = 1.0;
+    }
     NSRect rect = NSMakeRect(0, 0, s.width * scale, s.height * scale);
-    NSWindow *win = [[NSWindow alloc]
+    __attribute__((objc_precise_lifetime)) NSWindow *win = [[NSWindow alloc]
         initWithContentRect:rect
                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                             NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable
