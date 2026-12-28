@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+#include "home.hpp"
 #include "nbt/gui/ui_renderer.hpp"
 #include "nbt/ui/draw.hpp"
 #include "nbt/ui/motion.hpp"
@@ -6,6 +7,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 
 int main(int argc, char **) {
@@ -13,7 +15,7 @@ int main(int argc, char **) {
     const bool multiple = argc > 1;
     unsetenv("NBT_SIM_ROOT");
     unsetenv("MRH_STOCK");
-    setenv("NBT_THEME", "bmw", 1);
+    setenv("NBT_THEME", "apple", 1);
     setenv("NBT_SIM_APPS", multiple ? "a,b,c,d,e,f,g,h,i,j,k,l" : "a|Active,b,c,d,e", 1);
     auto session = std::make_shared<preview::Session>();
     auto &s = *session;
@@ -88,6 +90,60 @@ int main(int argc, char **) {
     s.click(settings, y);
     s.ui.release(KeySelect);
     draw();
-    assert(s.view.screen != Apps);
+    assert(s.view.screen == SettingsSections);
+    auto click = [&](int x, int rowY) {
+        s.click(x, rowY);
+        s.ui.release(KeySelect);
+        draw();
+    };
+    auto press = [&](Key key) {
+        s.ui.press(key);
+        s.ui.release(key);
+        draw();
+    };
+    click(0, 0);
+    assert(s.view.screen == SettingsSections);
+    click(w / 6, h / 3);
+    assert(s.view.screen == Settings && strstr(s.view.items[0], "apple design"));
+    click(w / 2, 88 * scale);
+    assert(s.view.screen == Choice && strstr(s.view.items[0], "apple design"));
+    press(KeyDown);
+    press(KeyDown);
+    press(KeySelect);
+    assert(s.view.screen == Settings && !preview::useHome());
+    press(KeySelect);
+    assert(s.view.screen == Choice && s.view.focus == 2);
+    press(KeyUp);
+    press(KeyUp);
+    press(KeySelect);
+    assert(s.view.screen == Settings && preview::useHome());
+    click(w / 2, 127 * scale);
+    assert(s.view.screen == LanguagePick);
+    for (int step = 0; step < 10; ++step) {
+        press(KeyDown);
+    }
+    assert(s.view.focus == s.view.itemCount - 1);
+    click(31 * scale, 24 * scale);
+    assert(s.view.screen == Settings);
+    click(31 * scale, 24 * scale);
+    assert(s.view.screen == SettingsSections);
+    click(w * 5 / 6, h * 2 / 3);
+    assert(s.view.screen == Settings && s.view.itemCount == 4);
+    press(KeyBack);
+    click(w / 2, h * 2 / 3);
+    assert(s.view.screen == Shortcuts && s.view.itemCount == 3);
+    press(KeySelect);
+    assert(s.view.screen == ShortcutPick);
+    press(KeyBack);
+    press(KeyBack);
+    click(w / 6, h * 2 / 3);
+    press(KeySelect);
+    assert(s.view.screen == PairMethod);
+    press(KeySelect);
+    assert(s.view.screen == Pairing);
+    s.upload();
+    now += 1100;
+    draw();
+    assert(s.view.screen == PhoneConfirm && s.ui.phoneUsb);
     printf("%dx%d, %d apps: OK\n", w, h, count);
 }

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
+#import "help.hpp"
 #include "nbt/ui/motion.hpp"
 #include "session.hpp"
 #import <Cocoa/Cocoa.h>
 #include <memory>
 #include <signal.h>
-#include <sys/stat.h>
 
 using preview::Session;
 using namespace nbt::gui;
@@ -134,6 +134,7 @@ static void quitPreview(int) {
 @interface PreviewView : NSView <NSWindowDelegate>
 @property(nonatomic, assign) Session *session;
 @property(nonatomic, strong) NSBitmapImageRep *image;
+@property(nonatomic, strong) PreviewHelp *help;
 @property(nonatomic, assign) double wheel;
 @end
 
@@ -152,6 +153,7 @@ static void quitPreview(int) {
     const int result = stopping ? 2 : self.session->tick();
     if (result == 1) {
         self.image = bitmap(*self.session);
+        [self.help updateSession:*self.session];
         [self setNeedsDisplay:YES];
         if (getenv("MRH_TRACE")) {
             fprintf(stderr, "Frame ready: %s\n", self.session->view.title);
@@ -183,6 +185,8 @@ static void quitPreview(int) {
     const unichar key = [chars characterAtIndex:0];
     if (key == 'q' && down) {
         [NSApp terminate:nil];
+    } else if (key == 'h' && down && !event.isARepeat) {
+        [self.help toggle];
     } else if (key == 's' && down && !event.isARepeat) {
         save(*self.session, @"build/preview/current.png");
     } else {
@@ -232,13 +236,14 @@ static int window(Session &s) {
         scale = 1.0;
     }
     NSRect rect = NSMakeRect(0, 0, s.width * scale, s.height * scale);
-    __attribute__((objc_precise_lifetime)) NSWindow *win = [[NSWindow alloc]
+    __attribute__((objc_precise_lifetime)) NSWindow *win = [[PreviewWindow alloc]
         initWithContentRect:rect
                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                             NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable
                     backing:NSBackingStoreBuffered
                       defer:NO];
     win.releasedWhenClosed = NO;
+    win.tabbingMode = NSWindowTabbingModeDisallowed;
     win.title = [NSString
         stringWithFormat:@"MRH Drive   ·   NBT EVO   /   %d × %d   ·   Preview", s.width, s.height];
     win.contentAspectRatio = NSMakeSize(s.width, s.height);
@@ -248,8 +253,9 @@ static int window(Session &s) {
     win.contentView = panel;
     win.delegate = panel;
     [win makeFirstResponder:panel];
-    [win center];
+    panel.help = [[PreviewHelp alloc] initBeside:win];
     [win makeKeyAndOrderFront:nil];
+    [panel.help orderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
     [NSTimer scheduledTimerWithTimeInterval:1.0 / 30
                                      target:panel
@@ -260,7 +266,7 @@ static int window(Session &s) {
     return 0;
 }
 
-bool makeDemo(NSString *root);
+bool prepareDemo();
 
 int main(int argc, char **argv) {
     @autoreleasepool {
@@ -268,25 +274,8 @@ int main(int argc, char **argv) {
             fprintf(stderr, "Usage: mrh-preview [--snapshot OUTPUT.png [KEYS]]\n");
             return 2;
         }
-        if (!getenv("NBT_SIM_ROOT") && !getenv("NBT_SIM_APPS")) {
-            NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:@"mrh.XXXXXX"];
-            char temp[PATH_MAX];
-            if (![root getFileSystemRepresentation:temp maxLength:sizeof(temp)] || !mkdtemp(temp)) {
-                return 1;
-            }
-            root = [NSString stringWithUTF8String:temp];
-            atexit_b(^{
-              [[NSFileManager defaultManager] removeItemAtPath:root error:nil];
-            });
-            mode_t saved = umask(0077);
-            bool ok = makeDemo(root);
-            umask(saved);
-            if (!ok || setenv("NBT_SIM_ROOT", temp, 1) ||
-                setenv("NBT_SIM_APPS",
-                       "android-auto|Connected,diagnostics,gauges,media-player,test", 1)) {
-                fprintf(stderr, "Cannot prepare demo fixtures\n");
-                return 1;
-            }
+        if (!prepareDemo()) {
+            return 1;
         }
         std::unique_ptr<Session> session(new Session());
         if (!session->start()) {

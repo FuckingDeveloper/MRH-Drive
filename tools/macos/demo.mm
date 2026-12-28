@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Original mock artwork for the simulator, never shipped with the manager.
 #import <Cocoa/Cocoa.h>
+#include <sys/stat.h>
 
 namespace {
 void line(NSBezierPath *path, CGFloat x, CGFloat y) {
@@ -166,6 +167,30 @@ bool makeDemo(NSString *root) {
             !writeText([assets stringByAppendingPathComponent:@"name.txt"], names[i]) ||
             ![icon(i) writeToFile:[assets stringByAppendingPathComponent:@"icon.png"]
                        atomically:YES]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool prepareDemo() {
+    if (!getenv("NBT_SIM_ROOT") && !getenv("NBT_SIM_APPS")) {
+        NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:@"mrh.XXXXXX"];
+        char temp[PATH_MAX];
+        if (![root getFileSystemRepresentation:temp maxLength:sizeof(temp)] || !mkdtemp(temp)) {
+            return false;
+        }
+        root = [NSString stringWithUTF8String:temp];
+        atexit_b(^{
+          [[NSFileManager defaultManager] removeItemAtPath:root error:nil];
+        });
+        mode_t saved = umask(0077);
+        bool ok = makeDemo(root);
+        umask(saved);
+        if (!ok || setenv("NBT_SIM_ROOT", temp, 1) ||
+            setenv("NBT_SIM_APPS", "android-auto|Connected,diagnostics,gauges,media-player,test",
+                   1)) {
+            fprintf(stderr, "Cannot prepare demo fixtures\n");
             return false;
         }
     }

@@ -5,7 +5,7 @@ set -euo pipefail
 bin=build/preview/mrh-preview
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-export NBT_SIM_FRAME=1440x540 NBT_LANGUAGE=en NBT_THEME=bmw NBT_SIM_APPS='media-player|Playing,test'
+export NBT_SIM_FRAME=1440x540 NBT_LANGUAGE=en NBT_THEME=apple NBT_SIM_APPS='media-player|Playing,test'
 unset NBT_SIM_ROOT MRH_STOCK
 "$bin" --snapshot "$out/home.png"
 "$bin" --snapshot "$out/focus.png" d
@@ -24,6 +24,17 @@ MRH_STOCK=1 "$bin" --snapshot "$out/initial-stock.png"
 cmp "$out/stock.png" "$out/initial-stock.png"
 "$bin" --snapshot "$out/reverted.png" tt
 cmp "$out/home.png" "$out/reverted.png"
+"$bin" --snapshot "$out/sections.png" ae
+"$bin" --snapshot "$out/sections-return.png" aeeb
+cmp "$out/sections.png" "$out/sections-return.png"
+"$bin" --snapshot "$out/theme.png" aeee
+"$bin" --snapshot "$out/theme-reverted.png" aeeett
+cmp "$out/theme.png" "$out/theme-reverted.png"
+"$bin" --snapshot "$out/stock-sections.png" aet
+if cmp -s "$out/sections.png" "$out/stock-sections.png"; then
+    echo "Missing settings theme" >&2
+    exit 1
+fi
 for other in focus settings stock; do
     if cmp -s "$out/home.png" "$out/$other.png"; then
         echo "No visual change for $other" >&2

@@ -2,10 +2,10 @@
 // Launcher layout for the macOS design preview. Keep the pinned SDK's Page,
 // hit slots, focus animation, dirty rectangles and dialog compositor.
 #include "home.hpp"
+#include "menus.hpp"
 #include "nbt/gui/app_icons.hpp"
 #include "nbt/gui/ui_view.hpp"
 #include "nbt/ui/draw.hpp"
-#include "page_state.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -82,6 +82,14 @@ bool action(State &s, lv_obj_t *parent, int cx, int cy, bool settings) {
             return false;
         }
         s.target(area(cx - r, cy - r, 2 * r, 2 * r), Hit::kSlot, slot);
+    } else if (p.header.tab == 1) {
+        for (int i = 0; i < 4; ++i) {
+            if (!box(parent, cx + px((i % 2) * 8 - 7), cy + px((i / 2) * 8 - 7), px(6), px(6), ink,
+                     LV_OPA_COVER, px(1))) {
+                return false;
+            }
+        }
+        s.target(area(cx - r, cy - r, 2 * r, 2 * r), Hit::kTab, 0);
     } else {
         for (int j = -1; j <= 1; ++j) {
             const int y = cy + j * px(5) - px(1);
@@ -95,7 +103,9 @@ bool action(State &s, lv_obj_t *parent, int cx, int cy, bool settings) {
     return true;
 }
 
-bool header(State &s, lv_obj_t *screen, int w, int h, int margin, int y, bool hints) {
+} // namespace
+
+bool launcherHeader(State &s, lv_obj_t *screen, int w, int h, int margin, int y, bool hints) {
     const Page &p = *s.p;
     const Palette &c = s.colors;
     const int gear = w - margin - px(15), toggle = gear - px(39);
@@ -136,27 +146,15 @@ bool header(State &s, lv_obj_t *screen, int w, int h, int margin, int y, bool hi
     return true;
 }
 
-bool picture(lv_obj_t *parent, const Item &item, int cx, int y, int side, const Fonts &fonts) {
+namespace {
+bool picture(lv_obj_t *parent, const Item &item, size_t index, int cx, int y, int side,
+             const Fonts &fonts) {
     const auto *icon = static_cast<const lv_image_dsc_t *>(item.icon);
-    // Prefer the existing 128px cache when a larger icon is available.
     if (icon && side > icon->header.w) {
-        for (unsigned char i = 1; i <= gui::kAppsMax; ++i) {
-            if (gui::appIconImage(i, draw::density() == 2) == icon && gui::appIconPreview(i)) {
-                icon = gui::appIconPreview(i);
-                break;
-            }
-        }
+        icon = gui::appIconPreview(preview::currentView().appIcons[index]);
     }
     if (icon && icon->header.w && icon->header.h) {
-        lv_obj_t *image = lv_image_create(parent);
-        if (!image) {
-            return false;
-        }
-        lv_image_set_src(image, icon);
-        lv_image_set_pivot(image, 0, 0);
-        lv_image_set_scale(image, (side * 256 + icon->header.w / 2) / icon->header.w);
-        lv_obj_set_pos(image, cx - side / 2, y);
-        return true;
+        return drawIcon(parent, icon, cx - side / 2, y, side);
     }
     const char first = item.text && *item.text ? item.text[0] : '?';
     const char initial[] = {static_cast<char>(std::toupper(static_cast<unsigned char>(first))), 0};
@@ -172,7 +170,7 @@ bool tile(State &s, lv_obj_t *screen, const lv_area_t &cell, const Item &item, s
     const int gap = px(twoRows ? 5 : 12), pad = px(twoRows ? 4 : 6);
     const int top = cell.y1 + (height - side - gap - lv_font_get_line_height(s.fonts.line)) / 2;
     const int cx = cell.x1 + width / 2;
-    if (!picture(screen, item, cx, top, side, s.fonts)) {
+    if (!picture(screen, item, index, cx, top, side, s.fonts)) {
         return false;
     }
     if (focused) {
@@ -248,7 +246,8 @@ int grid(State &s, lv_obj_t *screen, int32_t right, int32_t top, int32_t bottom)
     // Rebuild just the home canvas. PageRenderer composites modal dialogs afterwards.
     lv_obj_clean(screen);
     s.target_count = 0;
-    if (!preview::wallpaper(screen, s.colors, w, h) || !header(s, screen, w, h, margin, y, hints)) {
+    if (!preview::wallpaper(screen, s.colors, w, h) ||
+        !launcherHeader(s, screen, w, h, margin, y, hints)) {
         return -1;
     }
     if (n != s.last_tiles || s.first_row + visible > rows) {

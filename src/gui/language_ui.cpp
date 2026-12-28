@@ -130,6 +130,11 @@ const char *settingLabel(const UiController &ui, const nbt_setting &setting) {
 }
 
 const char *settingChoice(const UiController &ui, const char *choice) {
+#ifdef NBT_MACOS_PREVIEW
+    if (ui.managerSettings() && !strcmp(choice, "apple")) {
+        return "apple design";
+    }
+#endif
     static const struct {
         const char *choice;
         TextId text;

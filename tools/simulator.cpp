@@ -23,6 +23,9 @@
  * with that status line (android-auto|Connected,gauges,doom). NBT_SIM_UPLOAD
  * names the application U uploads (default test).
  * Usage: nbt-simulator [scale] */
+#ifdef NBT_MACOS_PREVIEW
+#include "macos/home.hpp"
+#endif
 #include "nbt/core/system.hpp"
 #include "nbt/gui/frame.hpp"
 #include "nbt/gui/theme.hpp"
@@ -89,7 +92,13 @@ static nbt_settings settings[APPS_MAX];
 static const char *const manager_declared[] = {
     "debug_log|Debug log|off|off,on", "invert|Invert knob|off|off,on",
     "release|Hand back controller|off|off,on",
-    "native_audio|Native audio|interrupt|interrupt,media", "theme|Theme|auto|auto,bmw,mini,supra"};
+    "native_audio|Native audio|interrupt|interrupt,media",
+#ifdef NBT_MACOS_PREVIEW
+    "theme|Theme|apple|apple,auto,bmw,mini,supra"
+#else
+    "theme|Theme|auto|auto,bmw,mini,supra"
+#endif
+};
 static nbt_settings manager_settings;
 static bool pairing = false, phonePending = false;
 
@@ -167,6 +176,15 @@ static void sim_language(nbt::gui::UiController &ui) {
 /* The Theme setting `value` (NULL: NBT_THEME) and the car's make, shown at once. */
 static void sim_theme(const char *value) {
     const char *setting = value ? value : getenv("NBT_THEME");
+#ifdef NBT_MACOS_PREVIEW
+    const bool apple =
+        (!setting || !strcmp(setting, "apple") || !strcmp(setting, "apple design")) &&
+        (value || !getenv("MRH_STOCK"));
+    preview::chooseApple(apple);
+    if (!setting || !strcmp(setting, "apple") || !strcmp(setting, "apple design")) {
+        setting = "bmw";
+    }
+#endif
     int choice = nbt::model::kThemeAuto, car = -1;
     if (setting && !nbt::model::themeSettingParse(setting, choice)) {
         fprintf(stderr, "NBT_THEME is one of auto, bmw, mini, supra\n");
@@ -179,6 +197,11 @@ static void sim_theme(const char *value) {
     if (index >= 0) {
         strcpy(manager_settings.items[index].value, nbt::model::themeSettingCode(choice));
     }
+#ifdef NBT_MACOS_PREVIEW
+    if (index >= 0 && apple) {
+        strcpy(manager_settings.items[index].value, "apple");
+    }
+#endif
     nbt::gui::setCurrentTheme(nbt::model::themeEffective(choice, car));
 }
 
@@ -287,6 +310,42 @@ static void sim_files_command(const char *command, char *reply, size_t size, uin
 }
 
 static void worker(const char *command, char *reply, size_t size, uint64_t now) {
+#ifdef NBT_MACOS_PREVIEW
+    // Keep edits to the three shortcut slots inside this preview process.
+    static char slots[3][49];
+    static bool usb;
+    if (!strcmp(command, "SHORTCUTS")) {
+        snprintf(reply, size, "SHORTCUTS\t%s\t%s\t%s", slots[0], slots[1], slots[2]);
+        return;
+    }
+    if (!strncmp(command, "SHORTCUTS SET ", 14)) {
+        char next[3][49];
+        if (sscanf(command + 14, "%48s %48s %48s", next[0], next[1], next[2]) != 3) {
+            snprintf(reply, size, "ERR settings");
+            return;
+        }
+        for (size_t i = 0; i < 3; ++i) {
+            strcpy(slots[i], strcmp(next[i], "-") ? next[i] : "");
+        }
+        snprintf(reply, size, "OK");
+        return;
+    }
+    if (!strcmp(command, "PHONE OPEN USB") || !strcmp(command, "PHONE USB OFF")) {
+        usb = pairing = !strcmp(command, "PHONE OPEN USB");
+        phonePending = false;
+        snprintf(reply, size, "OK");
+        return;
+    }
+    if (!strcmp(command, "PHONE OPEN") || !strcmp(command, "CANCEL")) {
+        usb = false;
+    }
+    if (usb && !strcmp(command, "PHONE STATUS")) {
+        snprintf(reply, size, "%s\tlink=usb",
+                 phonePending ? "PHONE\tpair\t0123456789abcdef0123456789abcdef\tDemo phone\tusb"
+                              : "PHONE\tnone");
+        return;
+    }
+#endif
     if (!strncmp(command, "FILES ", 6)) {
         sim_files_command(command, reply, size, now);
         return;
@@ -520,23 +579,74 @@ bool preview::Session::start() {
     return true;
 }
 
+void preview::Session::toggleStyle() {
+    const int index = nbt_settings_find(&manager_settings, "theme");
+    if (index < 0) {
+        return;
+    }
+    const char *selected = manager_settings.items[index].value;
+    if (strcmp(selected, "apple")) {
+        strcpy(comparison, selected);
+        sim_theme("apple");
+    } else {
+        sim_theme(comparison);
+    }
+    const int row = nbt_settings_find(&ui.settings, "theme");
+    if (ui.managerSettings() && row >= 0) {
+        strcpy(ui.settings.items[row].value, manager_settings.items[index].value);
+    }
+    dirty = true;
+}
+
 void preview::Session::upload() {
     phone();
 }
 
 void preview::Session::click(int x, int y) {
-    if (ui.screen == nbt::gui::Apps && !view.modal.shown) {
-        const int item = nbt::gui::UiRenderer::itemAt(x, y);
-        if (item < 0) {
-            return;
-        }
-        if (ui.appMenu.picked()) {
-            (void)ui.appMenu.tap(ui, static_cast<size_t>(item), false);
-            return;
-        }
-        ui.focus = static_cast<size_t>(item);
+    using namespace nbt::gui;
+    if (ui.screen != view.screen) {
+        return;
     }
-    ui.press(nbt::gui::KeySelect);
+    if (view.modal.shown) {
+        if (view.modal.itemCount == 1) {
+            ui.press(KeySelect);
+        }
+        return;
+    }
+    if (backHit(x, y)) {
+        ui.press(KeyBack);
+        return;
+    }
+    const int hit = UiRenderer::itemAt(x, y);
+    if (hit < 0 || static_cast<size_t>(hit) >= view.itemCount) {
+        return;
+    }
+    const size_t index = static_cast<size_t>(hit);
+    if (ui.screen == Apps) {
+        if (ui.appMenu.picked()) {
+            (void)ui.appMenu.tap(ui, index, false);
+            return;
+        }
+        ui.focus = index;
+    } else {
+        // Like GuiSession::applyTouch, move through visible rows. Each
+        // controller maps its own hidden rows, sections and selections.
+        UiView now;
+        if (!ui.view(now).ok()) {
+            return;
+        }
+        for (size_t step = 0; step < kItems && now.focus != index; ++step) {
+            const size_t before = now.focus;
+            ui.press(before < index ? KeyDown : KeyUp);
+            if (!ui.view(now).ok() || now.focus == before || ui.screen != view.screen) {
+                return;
+            }
+        }
+        if (now.focus != index) {
+            return;
+        }
+    }
+    ui.press(KeySelect);
 }
 
 int preview::Session::tick(uint64_t now) {

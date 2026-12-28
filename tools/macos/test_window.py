@@ -29,8 +29,10 @@ def main():
             proc = subprocess.Popen([binary], env=dict(env, MRH_TRACE="1"), cwd=work, stderr=stream)
             try:
                 wait_for(log, "Frame ready: MRH Drive")
+                wait_for(log, "Help visible: apple design / MRH Drive / Android Auto")
                 config.write_text(source.replace("MRH Drive", "Live preview test"))
                 wait_for(log, "Frame ready: Live preview test")
+                wait_for(log, "Help visible: apple design / Live preview test")
                 config.write_text("{")
                 wait_for(log, "Invalid drive.json")
                 previous = log.read_text().count("Frame ready: MRH Drive")

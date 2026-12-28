@@ -13,6 +13,7 @@ namespace {
 Palette custom;
 char title[64];
 bool loaded, stock, hints;
+const nbt::gui::UiView *active;
 uint64_t nextCheck;
 } // namespace
 
@@ -40,7 +41,7 @@ static bool readStyle(NSData *data) {
         return false;
     }
     Palette next = originalPalette(kThemeBmw);
-    next.radius = 8;
+    next.radius = 10;
     const struct {
         NSString *key;
         uint32_t *field;
@@ -71,17 +72,18 @@ static bool readStyle(NSData *data) {
     return true;
 }
 
-void Session::toggleStyle() {
-    stock = !stock;
+void chooseApple(bool enabled) {
+    stock = !enabled;
     nbt::gui::UiRenderer::invalidate();
-    dirty = true;
+}
+
+const nbt::gui::UiView &currentView() {
+    return *active;
 }
 
 void Session::applyStyle(uint64_t now) {
+    active = &view;
     if (now >= nextCheck) {
-        if (!nextCheck) {
-            stock = getenv("MRH_STOCK") != nullptr;
-        }
         nextCheck = now + 250;
         NSString *path = @"tools/macos/drive.json";
         static NSData *previous;

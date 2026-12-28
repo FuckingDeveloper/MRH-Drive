@@ -14,6 +14,7 @@ struct Session {
     int width = 1440;
     int height = 540;
     bool dirty = true;
+    char comparison[13] = "bmw";
 
     bool start();
     int tick(uint64_t now = 0); // -1 error, 0 unchanged, 1 redraw, 2 exit
