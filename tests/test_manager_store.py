@@ -85,6 +85,31 @@ class ManagerStoreTests(unittest.TestCase):
         self.assertEqual(next_path.read_text(), "keep")
         self.assertEqual(self.victim.read_text(), "unchanged")
 
+    @unittest.skipIf(os.geteuid() == 0, "root writes anywhere")
+    def test_a_leftover_next_record_does_not_keep_the_manager_closed(self):
+        # The record in force is whole: only a change needs the next one's place. A link, a folder or a
+        # file that cannot be removed there refused every open until 0.57.2.
+        self.assertEqual(self.run_probe("initial").returncode, 0)
+        next_path, folder = self.root / "state/manager/activation.next", self.root / "state/manager"
+        before = (folder / "activation").read_bytes()
+        for leave, clear in ((lambda: next_path.symlink_to(self.victim), next_path.unlink),
+                             (next_path.mkdir, next_path.rmdir)):
+            leave()
+            self.assertEqual(self.fields()["slot"], "0")
+            self.assertNotEqual(self.run_probe("begin", 2).returncode, 0)  # a change is still refused
+            self.assertTrue(next_path.is_symlink() or next_path.is_dir())
+            clear()
+        next_path.write_text("left")
+        next_path.chmod(0o600)
+        folder.chmod(0o500)
+        try:
+            self.assertEqual(self.fields()["slot"], "0")
+        finally:
+            folder.chmod(0o700)
+        self.assertEqual((folder / "activation").read_bytes(), before)
+        self.assertEqual(self.victim.read_text(), "unchanged")
+        self.assertEqual(self.run_probe("begin", 2).returncode, 0)  # the removable one is removed as before
+
 
 if __name__ == "__main__":
     unittest.main()

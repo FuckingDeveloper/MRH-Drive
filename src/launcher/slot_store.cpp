@@ -3,6 +3,7 @@
 
 #include "nbt/launcher/slot_fs.hpp"
 #include "nbt/launcher/slot_state.hpp"
+#include "nbt/log.h"
 #include "nbt/transaction.h"
 
 #include <errno.h>
@@ -23,7 +24,7 @@ int closeLockWithErrno(int lock, int result) {
 int loadStateLocked(nbt_fs *fs, nbt_manager_state *state) {
     const int current = nbt_fs_exists(fs, NBT_FS_MANAGER_STATE, "manager", NULL);
     const int next = nbt_fs_exists(fs, NBT_FS_MANAGER_STATE_NEXT, "manager", NULL);
-    if (current < 0 || next < 0) {
+    if (current < 0) {
         return -1;
     }
     if (!current) {
@@ -33,9 +34,14 @@ int loadStateLocked(nbt_fs *fs, nbt_manager_state *state) {
     if (SlotFs::readState(fs, state)) {
         return -1;
     }
-    if (next && (nbt_fs_unlink(fs, NBT_FS_MANAGER_STATE_NEXT, "manager", NULL) ||
-                 SlotFs::managerBarrier(fs))) {
-        return -1;
+    // A next record left by an interrupted change. One that cannot go (a link, a
+    // folder, a full or read-only disk) is no reason not to open: the record in
+    // force is whole, and a change fails by itself while its place is taken.
+    if (next < 0) {
+        nbt_logf("manager state: activation.next is not a file of ours; left there");
+    } else if (next && (nbt_fs_unlink(fs, NBT_FS_MANAGER_STATE_NEXT, "manager", NULL) ||
+                        SlotFs::managerBarrier(fs))) {
+        nbt_logf("manager state: activation.next not removed (errno %d)", errno);
     }
     return 0;
 }

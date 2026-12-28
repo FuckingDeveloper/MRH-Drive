@@ -53,3 +53,4 @@ gone; the last release's own tests run against every change (docs/manager-releas
 | Pairs over Wi-Fi with a car whose Wi-Fi name is not plain ASCII | until 0.57.1 | `tests/test_ui.cpp: test_wifi_name_beyond_ascii` |
 | Sees on Add phone that a unit has no USB pairing | | `tests/test_ui.cpp: test_pairing_connection_mode` |
 | Keeps the menu on a head unit that stood still for seconds: no restart, no crash report | until 0.57.1 | `tests/test_transaction.py: test_a_unit_that_stood_still_is_not_a_silent_worker` |
+| Opens the manager although an interrupted change left something in the next activation record's place | until 0.57.2 | `tests/test_manager_store.py: test_a_leftover_next_record_does_not_keep_the_manager_closed` |
