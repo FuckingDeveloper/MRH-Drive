@@ -246,6 +246,14 @@ class Workflows(unittest.TestCase):
         for line in skips:
             self.assertRegex(line, r"^test_\w+\.\w+\.test_\w+: \S.{10,}$")
 
+    def test_a_stalled_fetch_fails_instead_of_hanging(self):
+        # 28 Dec: a submodule fetch hung for 20 minutes, up to the job's own limit.
+        for name in ("ci", "release"):
+            head = (ROOT / f".github/workflows/{name}.yml").read_text().split("\njobs:\n")[0]
+            env = head.split("\nenv:\n")[1].split("\n\n")[0]
+            self.assertRegex(env, r'  GIT_HTTP_LOW_SPEED_LIMIT: "[1-9]\d*"', name)
+            self.assertRegex(env, r'  GIT_HTTP_LOW_SPEED_TIME: "[1-9]\d?"', name)
+
 
 class TestRunner(unittest.TestCase):
     def run_tests(self, body, *args, files=None, **env):
