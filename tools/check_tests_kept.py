@@ -104,7 +104,9 @@ def check(root, tag):
                 continue
             if test not in new:
                 wrong.append(f"{name}::{test} of {tag} is gone" + ("" if path.is_file() else " (the file is)"))
-            elif named and old[test] != new[test]:
+            elif named and old[test] != new[test] and not (
+                    test == "main" and set(old[test].splitlines()) <= set(new[test].splitlines())):
+                # main only gained calls of new tests: nothing v<tag> ran is lost
                 wrong.append(f"{name}::{test} changed too: changed-tests.txt names only {sorted(named)} in this file")
     return wrong, sum(len(found) for found in then.values())
 

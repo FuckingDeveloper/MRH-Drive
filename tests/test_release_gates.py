@@ -567,8 +567,13 @@ class FixTests(Repository):
 
 class KeptBehaviour(unittest.TestCase):
     def test_every_kept_behaviour_has_its_test(self):
-        rows = re.findall(r"^\| (?!What|---)([^|]+) \|[^|]*\| (.+) \|$",
-                          (ROOT / "docs/kept-behaviour.md").read_text(), re.M)
+        # Run as the last release's test (NBT_PREVIOUS_TESTS, beside that release's tests/):
+        # the list as that release had it, since rows added since name tests it had not.
+        tag = os.environ.get("NBT_PREVIOUS_TESTS")
+        listed = (subprocess.run(["git", "-C", str(ROOT), "show", f"{tag}:docs/kept-behaviour.md"],
+                                 capture_output=True, text=True, check=True).stdout
+                  if tag else (ROOT / "docs/kept-behaviour.md").read_text())
+        rows = re.findall(r"^\| (?!What|---)([^|]+) \|[^|]*\| (.+) \|$", listed, re.M)
         self.assertGreater(len(rows), 15)
         for what, cell in rows:
             named = re.findall(r"`(tests/[\w./]+): (\w+)`", cell)

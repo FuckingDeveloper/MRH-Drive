@@ -105,7 +105,7 @@ class SelfTestTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.assets.cleanup()
 
-    def start(self, release, platform=None):
+    def start(self, release, platform=None, wifi=None):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name) / 'managed'
@@ -129,6 +129,8 @@ class SelfTestTests(unittest.TestCase):
         env.pop('NBT_TEST_HMI_ROOT', None)
         if platform:
             env['NBT_TEST_PLATFORM'] = platform
+        if wifi:  # the interface a phone joins, in place of the unit's
+            env['NBT_TEST_PHONE_WIFI'] = wifi
         self.worker = subprocess.Popen([BUILD / 'managerd-test', '--control-fd', str(child.fileno()),
                                         '--root', self.root], pass_fds=[child.fileno()], env=env,
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -224,7 +226,7 @@ class SelfTestTests(unittest.TestCase):
         self.assertIn('manager.runner|f|missing', rows)  # no nbt-runner beside the test worker
         self.assertFalse([row for row in rows if row.startswith('manager.screen|')], rows)
         self.assertIn('unit.firmware|s|build unknown', rows)  # no head unit files here
-        self.assertIn('unit.wifi|s|no Wi-Fi Direct', rows)
+        self.assertIn('unit.wifi|s|no Wi-Fi Direct, wfd0 down', rows)
         failures = [row for row in rows if row.split('|')[1] == 'f']
         self.assertEqual(rows[:len(failures)], failures)  # failures first
         passed = int(reply[1])
@@ -276,7 +278,16 @@ class SelfTestTests(unittest.TestCase):
         self.assertIn('manager.audio\tp\tmedia, level 1, 0 gaps, 2 grown', kept)
         self.assertIn('guest.crash\tp\treport 4 written', kept)
         self.assertIn('unit.firmware\tp\tNBTevo_Y21432J', kept)
-        self.assertIn('unit.wifi\tp\tWi-Fi Direct, CarPlay', kept)
+        # Its parts are there, the Wi-Fi a phone joins is not up: no pass.
+        self.assertIn('unit.wifi\ts\tWi-Fi Direct, CarPlay, wfd0 down', kept)
+
+    def test_wifi_passes_only_when_its_interface_is_up(self):
+        self.start('release-plain', wifi='lo')
+        self.assertEqual(self.command('SELFTEST PREPARE'), 'SELFTEST\tready\t')
+        rows = self.command('SELFTEST REPORT - -').split('\t')[4:]
+        self.assertFalse([row for row in rows if row.startswith('unit.wifi')])  # passed: not listed
+        kept = (self.root / 'state/manager/selftest.txt').read_text().splitlines()
+        self.assertIn('unit.wifi\tp\tno Wi-Fi Direct, lo up', kept)
 
     def test_release_without_them_reports_so(self):
         self.start('release-plain')

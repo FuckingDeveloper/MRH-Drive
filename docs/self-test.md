@@ -150,9 +150,9 @@ is skipped.
 
 `unit.firmware` is the head unit's build (`head-unit-builds.md`): a build of
 the manager's own unit passes (NBT EVO; the NBT for the x86 manager),
-another or an unknown one fails, none readable is skipped. `unit.wifi` passes when the unit has Wi-Fi Direct (the detail says
-whether it has CarPlay too) and is skipped when it has none: the phone cannot
-join that car's Wi-Fi.
+another or an unknown one fails, none readable is skipped. `unit.wifi` passes when the Wi-Fi a phone joins is up with an address as the test runs,
+and is skipped when it is not; the detail names the interface, and whether the unit has
+Wi-Fi Direct and CarPlay.
 
 `manager.plugin` is what the installer asks the launcher on Connect
 (`--plugin-status`, `install-flow.md`): `loaded` passes. This GUI was started

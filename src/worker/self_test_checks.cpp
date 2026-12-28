@@ -13,6 +13,7 @@
 #include "nbt/process/audio_mixer.hpp"
 #include "nbt/process/runner_path.hpp"
 #include "nbt/storage/files_root.hpp"
+#include "nbt/worker/phone_network.hpp"
 
 #include <errno.h>
 #include <stdio.h>
@@ -146,10 +147,20 @@ void selfTestManagerChecks(nbt_fs *fs, const SelfTestPrepared &prepared, SelfTes
     } else {
         r.add("unit", "firmware", log::firmwareOfThisUnit(build) ? 'p' : 'f', build);
     }
+    // Its parts being there says little: the Wi-Fi a phone joins passes when its
+    // interface is up with an address, now (car reports passed with it off).
     const log::WifiParts wifi = log::wifiParts();
-    r.add("unit", "wifi", wifi.wifiDirect ? 'p' : 's',
-          wifi.wifiDirect ? (wifi.carplay ? "Wi-Fi Direct, CarPlay" : "Wi-Fi Direct, no CarPlay")
-                          : "no Wi-Fi Direct");
+    const char *iface = platform::unit().phoneWifi;
+#ifdef NBT_TESTING
+    iface = getenv("NBT_TEST_PHONE_WIFI") ? getenv("NBT_TEST_PHONE_WIFI") : iface;
+#endif
+    const bool up = interfaceReady(iface, NULL);
+    snprintf(text, sizeof(text), "%s, %s %s",
+             !wifi.wifiDirect ? "no Wi-Fi Direct"
+             : wifi.carplay   ? "Wi-Fi Direct, CarPlay"
+                              : "Wi-Fi Direct, no CarPlay",
+             iface, up ? "up" : "down");
+    r.add("unit", "wifi", up ? 'p' : 's', text);
 }
 
 void selfTestCrashCheck(nbt_fs *fs, const nbt_bundled_app &bundled, SelfTestRows &r) {
