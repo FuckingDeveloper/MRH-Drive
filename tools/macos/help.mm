@@ -45,6 +45,10 @@ NSString *tip(const UiView &v) {
         if (v.focus > v.appTiles) {
             return @"Нажми Enter, чтобы сменить вид меню.";
         }
+        if (v.orbit && v.appGrid) {
+            return @"Orbit · Выбор приложения стрелками. Enter открывает, O — настройки. Удерживай "
+                   @"Enter для перестановки.";
+        }
         if (v.appGrid && preview::design() > preview::Apple) {
             return @"Приборы, карта, музыка и погода — демо. Enter открывает выбранный пункт, O — "
                    @"его настройки.";

@@ -92,7 +92,7 @@ bool UiView::operator==(const UiView &other) const {
            !memcmp(items, other.items, sizeof(items)) &&
            !memcmp(itemStyle, other.itemStyle, sizeof(itemStyle)) &&
            appViewSelector == other.appViewSelector && appGrid == other.appGrid &&
-           appPicked == other.appPicked && appTiles == other.appTiles &&
+           orbit == other.orbit && appPicked == other.appPicked && appTiles == other.appTiles &&
            appNameTick == other.appNameTick && motion == other.motion &&
            !strcmp(appControls, other.appControls) &&
            !memcmp(appActive, other.appActive, sizeof(appActive)) &&

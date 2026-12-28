@@ -217,8 +217,8 @@ bool tile(State &s, lv_obj_t *screen, const lv_area_t &cell, const Item &item, s
 int grid(State &s, lv_obj_t *screen, int32_t right, int32_t top, int32_t bottom) {
     const Page &p = *s.p;
     const size_t n = p.item_count();
-    if (!preview::useHome() || p.theme != kThemeBmw || !p.header.gear || p.header.tab_count != 2 ||
-        !n) {
+    if (!preview::useHome() || preview::design() == preview::Orbit || p.theme != kThemeBmw ||
+        !p.header.gear || p.header.tab_count != 2 || !n) {
         return stock_grid(s, screen, right, top, bottom);
     }
     const int w = right + px(draw::kMargin), h = bottom + px(draw::kMargin);

@@ -30,6 +30,11 @@ int main(int argc, char **) {
         }
     };
     draw();
+    // The simulator reports Wi-Fi on its first PHONE STATUS response.
+    // Stabilize it before comparing frames across a theme round trip.
+    now += 2200;
+    draw();
+    assert(s.view.phoneLink == PhoneLinkWifi);
     const int scale = nbt::ui::draw::density();
     const int w = s.width, h = s.height;
     const int y = scale * (multiple ? 20 : 29), list = w - 78 * scale, settings = w - 39 * scale;
@@ -40,10 +45,11 @@ int main(int argc, char **) {
         draw();
         assert(preview::design() == number && s.view.focus == 0);
         const auto initial = s.pixels;
+        assert(s.view.orbit == (number == preview::Orbit));
         struct Targets {
             int x, y, listX, listY, gearX, gearY;
         };
-        const Targets targets[] = {{219, 135, 655, 244, 692, 244}, {329, 241, 657, 19, 693, 19},
+        const Targets targets[] = {{219, 135, 655, 244, 692, 244}, {252, 233, 657, 21, 693, 21},
                                    {25, 27, 25, 218, 25, 252},     {25, 25, 25, 218, 25, 252},
                                    {25, 26, 25, 218, 25, 252},     {82, 235, 655, 62, 687, 62},
                                    {272, 246, 462, 246, 498, 246}};
@@ -52,7 +58,9 @@ int main(int argc, char **) {
         const int row = pos.y * h / 270, toggleX = pos.listX * w / 720,
                   toggleY = pos.listY * h / 270;
         auto checkPage = [&](int start) {
-            const int x = number == preview::Horizon && start == 10 ? 329 : pos.x;
+            const int x = start == 10 && number == preview::Orbit     ? 333
+                          : number == preview::Horizon && start == 10 ? 329
+                                                                      : pos.x;
             assert(UiRenderer::itemAt(x * w / 720, row) == start);
             bool found[5] = {};
             for (int y = 0; y < h; y += 8) {

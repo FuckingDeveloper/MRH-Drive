@@ -80,12 +80,19 @@ const char *themeCode(int theme) {
 }
 
 const char *themeName(int theme) {
+    if (theme == kThemeOrbit) {
+        return "Orbit";
+    }
     return theme >= 0 && static_cast<unsigned>(theme) < kThemeCount ? kNames[theme] : NULL;
 }
 
 bool themeSettingParse(const char *text, int &choice) {
     if (!text) {
         return false;
+    }
+    if (!strcmp(text, "orbit")) {
+        choice = kThemeOrbit;
+        return true;
     }
     if (!strcmp(text, "auto")) {
         choice = kThemeAuto;
@@ -101,6 +108,9 @@ bool themeSettingParse(const char *text, int &choice) {
 }
 
 const char *themeSettingCode(int choice) {
+    if (choice == kThemeOrbit) {
+        return "orbit";
+    }
     const char *code = themeCode(choice);
     return code ? code : "auto";
 }
@@ -144,6 +154,9 @@ bool themeFromCarConfig(const char *text, size_t size, Theme &theme) {
 }
 
 Theme themeEffective(int choice, int car) {
+    if (choice == kThemeOrbit) {
+        return ThemeBmw;
+    }
     if (themeCode(choice)) {
         return static_cast<Theme>(choice);
     }

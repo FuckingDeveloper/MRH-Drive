@@ -32,7 +32,26 @@ for module in lvgl EGL-Registry OpenGL-Registry; do
         exit 1
     fi
 done
+# The dashboard texture uses the same pinned Zstandard decoder as the manager.
+if [[ ! -e third_party/zstd/.git ]]; then
+    git -c url.https://github.com/.insteadOf=git@github.com: \
+        submodule update --init --depth 1 third_party/zstd
+fi
+if [[ $(git -C third_party/zstd rev-parse HEAD) != "$(git rev-parse HEAD:third_party/zstd)" ]]; then
+    echo "Unexpected Zstandard revision in third_party/zstd" >&2
+    exit 1
+fi
 export NBT_SDK_DIR="$sdk"
+if [[ $# -eq 1 && "$1" == --check-orbit ]]; then
+    nice make -j "$jobs" -s -f tools/macos/core.mk check-core
+    nice make -j "$jobs" -s -f tools/macos/preview.mk orbit-comparison
+    out=$(mktemp -d)
+    trap 'rm -rf "$out"' EXIT
+    build/orbit-native/orbit > "$out/manager"
+    build/preview/orbit | cmp "$out/manager" -
+    echo "Orbit: 27 frames match, all four bytes per pixel"
+    exit 0
+fi
 if [[ $# -eq 1 && "$1" == --check-home ]]; then
     exec nice make -j "$jobs" -s -f tools/macos/preview.mk check-home
 fi

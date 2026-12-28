@@ -2,7 +2,7 @@
 /* The colours of the manager's own screen: one theme per make of car, its
  * Theme setting and the make the head unit reports.
  *
- * The setting is manager/theme: one line, "auto" or a theme code ("mini\n").
+ * The setting is manager/theme: one line, "auto", "orbit" or a theme code ("mini\n").
  * Absent or invalid, it is "auto". Automatic follows the car's make, read
  * from the head unit's CarPlay configuration (kCarMakePath: the logo label,
  * then the logo file, then the manufacturer, in its [General] section; a
@@ -22,6 +22,8 @@ enum Theme { ThemeBmw, ThemeMini, ThemeSupra };
 static const unsigned kThemeCount = 3;
 /* The setting's value for "follow the car's make"; the others are a Theme. */
 static const int kThemeAuto = -1;
+// Manager layout only. Never pass an extra palette index to SDK clients.
+static const int kThemeOrbit = -2;
 /* At most this many bytes in manager/theme, newline included. */
 static const size_t kThemeFileMax = 8;
 /* At most this much of the car's file is read; [General] is its first section. */
@@ -33,7 +35,7 @@ static const char kCarMakePath[] = "/var/opt/conn/carplay/carplay.ini";
 const char *themeCode(int theme);
 /* "BMW", "MINI", "Supra": names, the same in every language. */
 const char *themeName(int theme);
-/* "auto" or a code to kThemeAuto or a Theme; false for anything else. */
+/* "auto", "orbit" or a make to its setting; false for anything else. */
 bool themeSettingParse(const char *text, int &choice);
 /* "auto" or the code. */
 const char *themeSettingCode(int choice);

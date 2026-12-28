@@ -22,7 +22,8 @@ uint64_t nextCheck;
 } // namespace
 
 const Palette &palette(Theme theme) {
-    if (selected == preview::Stock || theme != kThemeBmw) {
+    if (selected == preview::Stock || theme != kThemeBmw ||
+        (selected == preview::Orbit && active && active->appGrid)) {
         return originalPalette(theme);
     }
     if (selected == preview::Apple && loaded) {
@@ -122,7 +123,8 @@ void Session::applyStyle(uint64_t now) {
             }
         }
     }
-    if (selected > Apple && view.screen == nbt::gui::Apps && liveClock) {
+    if ((selected == Nimbus || selected == Horizon || selected == Slate) &&
+        view.screen == nbt::gui::Apps && liveClock) {
         time_t t = time(nullptr);
         struct tm local;
         char value[6], date[64];

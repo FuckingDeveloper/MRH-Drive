@@ -295,7 +295,7 @@ class AppSettingsTests(unittest.TestCase):
                          "SETTINGS\t7\tdebug_log|Debug log|off|off,on\tinvert|Invert knob|off|off,on"
                          "\trelease|Hand back controller|off|off,on"
                          "\tnative_audio|Native audio|interrupt|interrupt,media"
-                         "\ttheme|Theme|auto|auto,bmw,mini,supra"
+                         "\ttheme|Theme|auto|auto,bmw,mini,supra,orbit"
                          "\tmotion|Animations|on|off,on"
                          "\tphone_open|Open from phone|on|off,on")
         # Open from phone: on unless switched off (state/manager/phone-open).
@@ -308,7 +308,10 @@ class AppSettingsTests(unittest.TestCase):
         self.assertEqual(command("SET manager theme supra"), "OK")
         self.assertEqual((manager / "theme").read_text(), "supra\n")
         self.assertEqual((manager / "theme").stat().st_mode & 0o777, 0o600)
-        self.assertIn("\ttheme|Theme|supra|auto,bmw,mini,supra", command("SETTINGS manager"))
+        self.assertIn("\ttheme|Theme|supra|auto,bmw,mini,supra,orbit", command("SETTINGS manager"))
+        self.assertEqual(command("SET manager theme orbit"), "OK")
+        self.assertEqual((manager / "theme").read_text(), "orbit\n")
+        self.assertIn("\ttheme|Theme|orbit|auto,bmw,mini,supra,orbit", command("SETTINGS manager"))
         self.assertEqual(command("SET manager theme toyota"), "ERR settings")
         (manager / "theme").write_text("red\n")
         self.assertIn("\ttheme|Theme|auto|", command("SETTINGS manager"))

@@ -96,6 +96,39 @@ void appMenuSteps(int theme, std::vector<Step> &steps) {
     v.appIcons[15] = appIcon("snes9x");
     v.focus = 15;
     steps.push_back(Step{"grid scrolls at sixteen apps", v, false});
+    if (theme != 0) {
+        return;
+    }
+    v.orbit = true;
+    steps.push_back(Step{"Orbit last page", v, false});
+    v.focus = 7;
+    strcpy(v.items[7], "Long title for a dashboard application");
+    steps.push_back(Step{"Orbit page two", v, false});
+    v.appNameTick = 40;
+    steps.push_back(Step{"Orbit title scroll", v, false});
+    v.focus = 6;
+    v.appNameTick = 0;
+    steps.push_back(Step{"Orbit previous app", v, false});
+    v.appPicked = true;
+    steps.push_back(Step{"Orbit picked", v, false});
+    v.appPicked = false;
+    v.appActive[8] = true;
+    v.phoneLink = PhoneLinkWifi;
+    steps.push_back(Step{"Orbit app activity and link", v, false});
+    v.focus = 0;
+    steps.push_back(Step{"Orbit first page", v, false});
+    v.focus = v.appTiles + 1;
+    steps.push_back(Step{"Orbit list tab", v, false});
+    v.focus = v.appTiles;
+    steps.push_back(Step{"Orbit settings", v, false});
+    v.modal.shown = 1;
+    strcpy(v.modal.title, "Orbit");
+    strcpy(v.modal.items[0], "OK");
+    v.modal.itemCount = 1;
+    steps.push_back(Step{"Orbit dialog", v, false});
+    v.modal.shown = 0;
+    v.orbit = false;
+    steps.push_back(Step{"Orbit back to stock", v, false});
 }
 
 void installSteps(int theme, std::vector<Step> &steps) {
@@ -292,6 +325,14 @@ void test_partial(size_t width, size_t height, int theme) {
         before = pixels;
         Area changed = Area();
         CHECK(renderer.render(s.view, s.qr ? &qr : NULL, frame, &changed).ok());
+        if (s.view.orbit && !s.view.modal.shown) {
+            CHECK(UiRenderer::itemAt(static_cast<int>(width * 657 / 720),
+                                     static_cast<int>(height * 21 / 270)) ==
+                  static_cast<int>(s.view.appTiles + 1));
+            if (!strcmp(s.what, "Orbit title scroll")) {
+                CHECK(changed.width > 0 && changed.width < width / 2);
+            }
+        }
         part = pixels;
         for (size_t y = 0; y < height; ++y) {
             for (size_t x = 0; x < width; ++x) {

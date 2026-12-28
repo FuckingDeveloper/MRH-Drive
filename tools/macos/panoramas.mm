@@ -114,42 +114,6 @@ void Deck::gold() {
     text(@"68%", 589, 246, 49, 11);
     tools(655, 244, 37);
 }
-void Deck::orbit() {
-    icon(active, 26, 19, 18);
-    selectedTitle(NSMakeRect(43, 10, 145, 18), false);
-    text(@"D", 286, 28, 30, 16, white, .27, true);
-    for (double d : {-1., 1.}) {
-        double x = 301 + 56 * d;
-        line({x - 4 * d, 28}, {x + 3 * d, 28}, d > 0 ? 0x66e48a : 0x5d5c6e, 3.8);
-        polygon({{x + d * 2, 22}, {x + d * 9, 28}, {x + d * 2, 34}}, d > 0 ? 0x66e48a : 0x5d5c6e);
-    }
-    text(@"120", 34, 125, 155, 65, white, .26);
-    text(@"km/h", 40, 166, 88, 13, 0xc9c5cd);
-    auto route = NSMakeRect(362, 51, 97, 46);
-    box(route, 7, 0x10121d, .68);
-    box(route, 7, white, .18, .6);
-    turn(380, 74, 16);
-    text(@"860 m", 397, 66, 59, 13, white, .28);
-    text(@"Turn right", 397, 82, 60, 9, 0xcac6ce);
-    auto media = NSMakeRect(515, 58, 139, 145);
-    box(media, 10, 0x12131e, .66);
-    box(media, 10, white, .13, .65);
-    disk(584, 78, 44, 0xff8678, .14, 2);
-    picture(Planet, NSMakeRect(543, 37, 82, 82), 41);
-    text(@"Afterglow", 521, 137, 127, 13, white, .24, true);
-    text(@"Night Drive", 521, 154, 127, 10, 0xbab5bf, 0, true);
-    transport(584, 181, 31, 0xdedce0);
-    box(NSMakeRect(668, 71, 103, 119), 9, white, .045);
-    text(@"12°", 682, 128, 44, 18, white, .12);
-    text(@"Cloudy", 680, 149, 58, 10, 0xbab5bf);
-    text(@"Trip A    642 km", 37, 242, 121, 11, 0xd8d6df);
-    box(NSMakeRect(160, 241, 91, 2), 1, white, .2);
-    gradient(NSMakeRect(160, 241, 62, 2), 0x9d2622, 0xff6558, 0);
-    text(@"68%", 260, 242, 38, 10, white, .2);
-    shortcuts(329, 241, 36);
-    text(@"ODO    12 738 km", 536, 242, 138, 11, 0xd8d6df);
-    tools(657, 19, 36);
-}
 void Deck::horizon() {
     text(@"MY MODES", 48, 19, 167, 11, 0xff675e, .19);
     text(@"SPORT", 47, 54, 258, 26, white, -.18);

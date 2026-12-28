@@ -153,9 +153,6 @@ int dashboard(PageRenderer::State &s, lv_obj_t *screen, int width, int height) {
     case Vector84:
         deck.retro();
         break;
-    case Orbit:
-        deck.orbit();
-        break;
     default:
         deck.horizon();
     }

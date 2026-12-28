@@ -118,6 +118,17 @@ TESTING_LIB = $(BUILD_DIR)/libnbt-testing.a
 $(BUILD_DIR):
 	mkdir -p $@
 
+# Orbit uses the same scene and the pinned SDK page layout on both targets.
+$(BUILD_DIR)/orbit.inc: art/orbit.bgra.zst tools/embed_orbit.py | $(BUILD_DIR)
+	python3 tools/embed_orbit.py $< $@
+ORBIT_TEXTURE_OBJ = $(foreach kind,host testing qnx,$(OBJ_DIR)/$(kind)/src/gui/orbit_texture.o)
+$(ORBIT_TEXTURE_OBJ): $(BUILD_DIR)/orbit.inc
+$(ORBIT_TEXTURE_OBJ): CPPFLAGS += -I$(BUILD_DIR)
+$(ORBIT_TEXTURE_OBJ): QNX_CXXFLAGS += -I$(BUILD_DIR)
+ORBIT_OBJ = $(foreach kind,host testing qnx,$(OBJ_DIR)/$(kind)/src/gui/orbit.o)
+$(ORBIT_OBJ): CPPFLAGS += -I$(NBT_SDK_DIR)/ui
+$(ORBIT_OBJ): QNX_CXXFLAGS += -I$(NBT_SDK_DIR)/ui
+
 # Rewritten only when the bundled key changes.
 $(BUILD_DIR)/apps-key.inc: FORCE | $(BUILD_DIR)
 	python3 tools/embed_key.py '$(APPS_PUBLIC_KEY)' $@

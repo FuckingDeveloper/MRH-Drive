@@ -9,6 +9,7 @@
 
 #include "nbt/gui/app_icons.hpp"
 #include "nbt/gui/install_view.hpp"
+#include "nbt/gui/orbit.hpp"
 #include "nbt/gui/text.hpp"
 #include "nbt/ui/art.hpp"
 #include "nbt/ui/draw.hpp"
@@ -176,6 +177,9 @@ void toPage(const UiView &v, const ViewItems &items, ui::Dialog &dialog, ui::Cus
         dialog.focus = v.modal.focus;
         page.dialog = &dialog;
     }
+    if (v.orbit && v.screen == Apps && v.appGrid && v.appTiles && !v.installCard) {
+        orbitPage(v, page, custom);
+    }
     if (v.installCard) {
         custom.draw = drawInstall;
         custom.hit = installHit;
@@ -247,6 +251,14 @@ core::Status UiRenderer::render(const UiView &view, const ui::QrCode *qr, Frame 
     card = key;
     ui::Frame pixels = frame.kit();
     if (!pages().render(page, pixels, changed)) {
+        // A missing scene buffer must not make the manager unreachable.
+        if (view.orbit && page.custom && !view.installCard) {
+            page.custom = NULL;
+            pages().invalidate();
+            if (pages().render(page, pixels, changed)) {
+                return core::Status();
+            }
+        }
         return core::Status::error(EINVAL, "cannot render UI");
     }
     return core::Status();

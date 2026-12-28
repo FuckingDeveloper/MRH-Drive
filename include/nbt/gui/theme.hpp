@@ -23,7 +23,8 @@ typedef ui::Palette Palette;
 /* The palette of a model::Theme; BMW's for a value out of range. */
 const Palette &palette(int theme);
 
-void setCurrentTheme(model::Theme theme);
+void setCurrentTheme(model::Theme theme, bool orbit = false);
+bool orbitSelected();
 model::Theme currentTheme();
 
 class ThemeWatch {

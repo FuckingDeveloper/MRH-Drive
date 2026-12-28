@@ -351,6 +351,8 @@ class ManagerUiTests(unittest.TestCase):
         self.assertEqual(theme(), (200, b"THEME\tbmw\n"))
         self.private(self.root / "manager/theme", b"auto\n")
         self.assertEqual(theme(), (200, b"THEME\tsupra\n"))
+        self.private(self.root / "manager/theme", b"orbit\n")
+        self.assertEqual(theme(), (200, b"THEME\tbmw\n"))
         # The phone reads it; the manager's settings are changed on the car only.
         self.assertEqual(self.phone.request(self.host, "POST", "/v1/settings/set",
                                             b"manager\ttheme\tmini\n")[0], 400)
@@ -363,7 +365,7 @@ class ManagerUiTests(unittest.TestCase):
                                                                  "Language: Automatic (English)"]))
         view = self.send("select")
         self.assertEqual((view.screen, view.title), (CHOICE, "Theme"), view.text())
-        self.assertEqual(view.items, ["Automatic  (current)", "BMW", "MINI", "Supra"])
+        self.assertEqual(view.items, ["Automatic  (current)", "BMW", "MINI", "Supra", "Orbit"])
         view = self.send("down", "down", "select")
         self.assertEqual(view.screen, SETTINGS, view.text())
         self.assertEqual(view.items[0], "Theme: MINI")

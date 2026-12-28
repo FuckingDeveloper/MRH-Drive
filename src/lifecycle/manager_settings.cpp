@@ -23,7 +23,7 @@ const char *const kDeclarations[] = {
     "invert|Invert knob|off|off,on",
     "release|Hand back controller|off|off,on",
     "native_audio|Native audio|interrupt|interrupt,media",
-    "theme|Theme|auto|auto,bmw,mini,supra",
+    "theme|Theme|auto|auto,bmw,mini,supra,orbit",
     "motion|Animations|on|off,on",
     "phone_open|Open from phone|on|off,on",
 };

@@ -11,6 +11,7 @@ namespace nbt {
 namespace gui {
 namespace {
 
+bool orbitHome;
 int current; // a model::Theme
 
 } // namespace
@@ -24,7 +25,11 @@ const Palette &palette(int theme) {
     return ui::palette(model::themeCode(theme) ? static_cast<ui::Theme>(theme) : ui::kThemeBmw);
 }
 
-void setCurrentTheme(model::Theme theme) {
+bool orbitSelected() {
+    return orbitHome;
+}
+void setCurrentTheme(model::Theme theme, bool orbit) {
+    orbitHome = orbit;
     current = model::themeCode(theme) ? theme : model::ThemeBmw;
 }
 
@@ -52,12 +57,12 @@ void ThemeWatch::apply(bool log) {
         nbt_logf("theme setting unreadable (errno %d); automatic", errno);
     }
     const model::Theme theme = model::themeEffective(choice, car_);
-    if (log || theme != currentTheme()) {
+    if (log || theme != currentTheme() || orbitHome != (choice == model::kThemeOrbit)) {
         nbt_logf("theme %s, car %s, shown %s", model::themeSettingCode(choice),
                  model::themeCode(car_) ? model::themeCode(car_) : "unknown",
                  model::themeCode(theme));
     }
-    setCurrentTheme(theme);
+    setCurrentTheme(theme, choice == model::kThemeOrbit);
     // The Animations setting, read with it: off stills every screen.
     ui::set_motion(!ready_ || nbt_manager_motion(&fs_));
 }

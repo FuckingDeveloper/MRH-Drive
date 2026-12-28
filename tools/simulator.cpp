@@ -96,7 +96,7 @@ static const char *const manager_declared[] = {
 #ifdef NBT_MACOS_PREVIEW
     "theme|Theme|apple|apple,aurum,orbit,slate,mint,nimbus,vector84,horizon,auto,bmw,mini,supra"
 #else
-    "theme|Theme|auto|auto,bmw,mini,supra"
+    "theme|Theme|auto|auto,bmw,mini,supra,orbit"
 #endif
 };
 static nbt_settings manager_settings;
@@ -182,12 +182,12 @@ static void sim_theme(const char *value) {
                             : preview::lookup(setting ? setting : "apple");
     preview::choose(design);
     if (design != preview::Stock || !setting || preview::lookup(setting) != preview::Stock) {
-        setting = "bmw";
+        setting = design == preview::Orbit ? "orbit" : "bmw";
     }
 #endif
     int choice = nbt::model::kThemeAuto, car = -1;
     if (setting && !nbt::model::themeSettingParse(setting, choice)) {
-        fprintf(stderr, "NBT_THEME is one of auto, bmw, mini, supra\n");
+        fprintf(stderr, "NBT_THEME is one of auto, bmw, mini, supra, orbit\n");
     }
     if (getenv("NBT_SIM_CAR_MAKE") &&
         !nbt::model::themeSettingParse(getenv("NBT_SIM_CAR_MAKE"), car)) {
@@ -202,7 +202,8 @@ static void sim_theme(const char *value) {
         strcpy(manager_settings.items[index].value, preview::code(design));
     }
 #endif
-    nbt::gui::setCurrentTheme(nbt::model::themeEffective(choice, car));
+    nbt::gui::setCurrentTheme(nbt::model::themeEffective(choice, car),
+                              choice == nbt::model::kThemeOrbit);
 }
 
 /* The banner's version: NBT_SIM_VERSION, or "sim". */

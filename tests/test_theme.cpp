@@ -39,6 +39,9 @@ static void test_model(void) {
     CHECK(!strcmp(themeCode(ThemeBmw), "bmw") && !strcmp(themeCode(ThemeSupra), "supra") &&
           !themeCode(3) && !themeCode(kThemeAuto) && !strcmp(themeName(ThemeMini), "MINI"));
     CHECK(themeSettingParse("auto", choice) && choice == kThemeAuto);
+    CHECK(themeSettingParse("orbit", choice) && choice == kThemeOrbit);
+    CHECK(!strcmp(themeSettingCode(choice), "orbit") && !strcmp(themeName(choice), "Orbit"));
+    CHECK(themeEffective(choice, ThemeMini) == ThemeBmw);
     CHECK(themeSettingParse("mini", choice) && choice == ThemeMini);
     CHECK(!themeSettingParse("MINI", choice) && !themeSettingParse("", choice) &&
           !themeSettingParse(NULL, choice) && choice == ThemeMini);
@@ -114,8 +117,12 @@ static void test_files(void) {
     CHECK(currentTheme() == ThemeSupra);
     watch.poll(1001);
     CHECK(currentTheme() == ThemeBmw);
+    put(path, "orbit\n");
+    watch.poll(2001);
+    CHECK(currentTheme() == ThemeBmw && orbitSelected());
     ThemeWatch none;
     none.start(NULL, NULL);
+    CHECK(!orbitSelected());
     CHECK(currentTheme() == ThemeBmw);
 }
 

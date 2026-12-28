@@ -9,7 +9,7 @@ override NBT_CXXFLAGS := -std=c++11 -fno-exceptions -fno-rtti -Wall -Wextra
 include Makefile
 export CPLUS_INCLUDE_PATH := $(NBT_SDK_DIR)/third_party/OpenGL-Registry/api:$(NBT_SDK_DIR)/third_party/EGL-Registry/api
 
-preview_gui := app_aside app_hold app_icons app_menu app_menu_view autostart_ui batch_reply batch_ui \
+preview_gui := orbit orbit_texture app_aside app_hold app_icons app_menu app_menu_view autostart_ui batch_reply batch_ui \
  files_ui files_view frame install_draw install_steps install_view language_ui menu_keys \
  phone_layer phone_pending phone_ui phone_view reply_parser restart_ui review_permissions \
  selftest_reply selftest_ui selftest_view settings_reply settings_sections setup_ui \
@@ -22,7 +22,7 @@ preview_src := $(addprefix tools/macos/,themes swatches menus sections home wall
 preview_src += src/storage/managed_root src/storage/path_open src/storage/path_policy src/storage/path_rules \
  src/storage/durable_text src/model/bundled src/model/permissions src/model/plugin_texts_name \
  src/model/files_policy src/log/log
-preview_obj := $(addprefix $(OBJ_DIR)/,dashboard.o artwork.o controls.o panoramas.o instruments.o cards.o window.o help.o demo.o style.o \
+preview_obj := $(ZSTD_HOST_OBJ) $(addprefix $(OBJ_DIR)/,dashboard.o artwork.o controls.o panoramas.o instruments.o cards.o window.o help.o demo.o style.o \
  sdk-theme.o sdk-grid.o sdk-list.o sdk-decor.o) \
  $(addprefix $(OBJ_DIR)/testing/,$(addsuffix .o,$(preview_src)))
 .PHONY: preview
@@ -60,3 +60,8 @@ $(OBJ_DIR)/sdk-list.o: $(NBT_SDK_DIR)/ui/list.cpp $(call stamp,host)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(NBT_CXXFLAGS) -Dlist=stock_list -MMD -MP -c $< -o $@
 $(OBJ_DIR)/sdk-decor.o: $(NBT_SDK_DIR)/ui/decor.cpp $(call stamp,host)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(NBT_CXXFLAGS) -Dbackdrop=stock_backdrop -Dtitle_inset=stock_title_inset -MMD -MP -c $< -o $@
+
+.PHONY: orbit-comparison
+orbit-comparison: $(BUILD_DIR)/orbit
+$(BUILD_DIR)/orbit: $(OBJ_DIR)/testing/tools/macos/test_orbit.o $(filter-out $(OBJ_DIR)/window.o $(OBJ_DIR)/help.o,$(preview_obj)) $(GUI_LVGL_LIBS) $(SDK_TEXT_LIB)
+	$(CXX) -Wl,-dead_strip -framework Cocoa -o $@ $^ -lz

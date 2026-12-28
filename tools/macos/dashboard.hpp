@@ -48,7 +48,6 @@ struct Deck {
     }
     void tools(double left, double y, double gap = 33);
     void indicator();
-    void orbit();
     void horizon();
     void shortcuts(double x, double y, double step);
     void sidebar(double y, double gap, bool fullColor);
