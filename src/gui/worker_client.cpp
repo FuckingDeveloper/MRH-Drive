@@ -142,6 +142,10 @@ core::Status WorkerClient::spawnTest(const char *path, const char *root) {
 }
 #endif
 
+namespace {
+const uint64_t kLookMs = 250; // one wait for the worker, of a request's time limit
+} // namespace
+
 core::Status WorkerClient::fail(int code) {
     terminate();
     return core::Status::error(code, "worker channel failed");
@@ -171,7 +175,11 @@ core::Status WorkerClient::request(const char *command, core::Span<char> reply, 
     if (now > UINT64_MAX - timeoutMs) {
         return core::Status::error(EOVERFLOW, "worker deadline overflow");
     }
-    const uint64_t deadline = now + timeoutMs;
+    // The time limit counts the time this thread waited, in looks of kLookMs. A
+    // unit that stands still (something more urgent keeps the processor, 10 s
+    // in the simulator) runs neither the GUI nor the worker: one look that
+    // came back seconds late is one look, not the worker's silence.
+    uint64_t last = now, waited = 0;
     size_t sent = 0, used = 0;
     while (sent < length + 1 || used < reply.size() - 1) {
         core::Result<uint64_t> currentResult = core::monotonicMs();
@@ -179,10 +187,14 @@ core::Status WorkerClient::request(const char *command, core::Span<char> reply, 
             return fail(currentResult.status().code());
         }
         const uint64_t current = currentResult.value();
-        if (current >= deadline) {
+        const uint64_t step = current > last ? current - last : 0;
+        waited += step < 2 * kLookMs ? step : 2 * kLookMs;
+        last = current;
+        if (waited >= timeoutMs) {
             return fail(ETIMEDOUT);
         }
-        const uint64_t waitMs = deadline - current;
+        const uint64_t left = timeoutMs - waited;
+        const uint64_t waitMs = left < kLookMs ? left : kLookMs;
         struct timeval wait;
         wait.tv_sec = static_cast<time_t>(waitMs / 1000);
         wait.tv_usec = static_cast<suseconds_t>(waitMs % 1000) * 1000;
@@ -203,8 +215,11 @@ core::Status WorkerClient::request(const char *command, core::Span<char> reply, 
         if (result < 0 && errno == EINTR) {
             continue;
         }
-        if (result <= 0) {
-            return fail(result ? errno : ETIMEDOUT);
+        if (result < 0) {
+            return fail(errno);
+        }
+        if (!result) {
+            continue; // the look is over: counted above
         }
         if (cancelFd >= 0 && FD_ISSET(cancelFd, &readfds)) {
             fd_.reset();

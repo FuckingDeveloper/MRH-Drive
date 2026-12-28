@@ -1093,6 +1093,17 @@ class TransactionTests(unittest.TestCase):
         result = run(CLIENT, "keepalive")
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_a_unit_that_stood_still_is_not_a_silent_worker(self):
+        # Simulator, NBT EVO (0.57.1): the unit stood still for 10 s with the
+        # menu open. The GUI ran first afterwards, found its RUNNING request
+        # older than its time limit and gave up on a worker that had not run
+        # either: the menu was closed, reported as a crash and started hidden.
+        result = run(CLIENT, "stall")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # A worker that runs and says nothing is given up on time, as before.
+        result = run(CLIENT, "silent")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_idle_list_error_keeps_a_ready_worker_alive(self):
         result = run(CLIENT, "list-error")
         self.assertEqual(result.returncode, 0, result.stderr)
