@@ -1,4 +1,14 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
+# MRH Drive · macOS
+
+[Инструкция и управление](docs/preview-macos.md) · [Палитра](tools/macos/drive.json) · [Исходная версия 0.43.0](https://github.com/NBTFoundry/manager/tree/v0.43.0)
+
+Запусти `./preview.command --watch` в корне форка. Клавиша **T** переключает пробную тему и исходный вид, **S** сохраняет PNG. На снимке ниже показаны тестовые приложения. Сборка для автомобиля не менялась.
+
+![MRH Drive в окне предпросмотра](docs/assets/mrh-drive.png)
+
+---
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
