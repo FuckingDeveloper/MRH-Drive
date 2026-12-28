@@ -33,10 +33,12 @@
 #include "nbt/ui/qr.hpp"
 #include "nbt/util.h"
 
+#ifndef NBT_MACOS_PREVIEW
 #include <X11/XKBlib.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
+#endif
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
@@ -44,6 +46,7 @@
 #include <string.h>
 #include <sys/select.h>
 
+#ifndef NBT_MACOS_PREVIEW
 /* The frame: a 1440x540 panel's own size, as the car draws the menu (density
  * 2, nbt/ui/draw.hpp). NBT_SIM_FRAME=1280x480 gives that panel's; 720x270 the
  * menu at density 1, shown at scale 2. */
@@ -54,6 +57,8 @@ static void on_signal(int number) {
     (void)number;
     interrupted = 1;
 }
+
+#endif
 
 /* Simulated worker: U opens the page and then uploads a package; an approved
  * installation completes after a short health check. */
@@ -491,6 +496,87 @@ static int render(const nbt::gui::UiController &ui, nbt::gui::Frame &frame,
     return renderer.render(view, withQr ? &qr : NULL, frame).ok() ? 0 : -1;
 }
 
+#ifdef NBT_MACOS_PREVIEW
+#include "macos/session.hpp"
+
+bool preview::Session::start() {
+    const char *size = getenv("NBT_SIM_FRAME");
+    char extra = 0;
+    if (size && (sscanf(size, "%4dx%4d%c", &width, &height, &extra) != 2 || width < 640 ||
+                 width > 1920 || height < 240 || height > 720)) {
+        fprintf(stderr, "Invalid NBT_SIM_FRAME (expected 640x240 to 1920x720)\n");
+        return false;
+    }
+    pixels.resize(static_cast<size_t>(width * height) * 4);
+    if (!ui.init("uap0", 8080).ok()) {
+        return false;
+    }
+    ui.appMenu.start(getenv("NBT_SIM_ROOT"));
+    sim_apps();
+    declare();
+    ui.setVersion(sim_version());
+    sim_language(ui);
+    sim_theme(NULL);
+    return true;
+}
+
+void preview::Session::upload() {
+    phone();
+}
+
+void preview::Session::click(int x, int y) {
+    if (ui.screen == nbt::gui::Apps && !view.modal.shown) {
+        const int item = nbt::gui::UiRenderer::itemAt(x, y);
+        if (item < 0) {
+            return;
+        }
+        if (ui.appMenu.picked()) {
+            (void)ui.appMenu.tap(ui, static_cast<size_t>(item), false);
+            return;
+        }
+        ui.focus = static_cast<size_t>(item);
+    }
+    ui.press(nbt::gui::KeySelect);
+}
+
+int preview::Session::tick() {
+    const auto clock = nbt::core::monotonicMs();
+    if (!clock.get()) {
+        return -1;
+    }
+    const uint64_t now = clock.value();
+    nbt::gui::Request request;
+    char reply[nbt::gui::kReplyMax];
+    while (ui.nextRequest(now, request) == 1) {
+        worker(request.command, reply, sizeof(reply), now);
+        ui.reply(reply, now);
+        dirty = true;
+    }
+    if (w.started) {
+        w.started = 0; // Return to the menu without executing an app.
+        if (!ui.init("uap0", 8080).ok()) {
+            return -1;
+        }
+        ui.setVersion(sim_version());
+        dirty = true;
+    }
+    if (ui.wantsExit()) {
+        return 2;
+    }
+    if (!ui.view(view).ok()) {
+        return -1;
+    }
+    nbt::gui::UiRenderer::prepare(view, now);
+    if (!dirty && !(view != shown)) {
+        return 0;
+    }
+    dirty = false;
+    shown = view;
+    nbt::gui::Frame frame = {pixels.data(), pixels.size(), static_cast<size_t>(width),
+                             static_cast<size_t>(height), static_cast<size_t>(width) * 4u};
+    return render(ui, frame, view) ? -1 : 1;
+}
+#else
 /* Nearest-neighbour upscale; the frame's 0xAARRGGBB words match a 24-bit X visual. */
 static void blit(const unsigned char *pixels, XImage *image, int scale) {
     int x, y;
@@ -759,3 +845,4 @@ int main(int argc, char **argv) {
     XCloseDisplay(display);
     return 0;
 }
+#endif

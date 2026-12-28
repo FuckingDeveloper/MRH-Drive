@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: MPL-2.0
+# A separate host build, with no daemon, installer or vehicle I/O.
+BUILD_DIR := build/preview
+CC := clang
+CXX := clang++
+export CFLAGS := -O1 -D_DARWIN_C_SOURCE
+export CXXFLAGS := $(CFLAGS) -Wno-error
+override NBT_CXXFLAGS := -std=c++11 -fno-exceptions -fno-rtti -Wall -Wextra
+include Makefile
+export CPLUS_INCLUDE_PATH := $(NBT_SDK_DIR)/third_party/OpenGL-Registry/api:$(NBT_SDK_DIR)/third_party/EGL-Registry/api
+
+preview_gui := app_aside app_hold app_icons app_menu app_menu_view autostart_ui batch_reply batch_ui \
+ files_ui files_view frame install_draw install_steps install_view language_ui menu_keys \
+ phone_layer phone_pending phone_ui phone_view reply_parser restart_ui review_permissions \
+ selftest_reply selftest_ui selftest_view settings_reply settings_sections setup_ui \
+ shortcut_launch shortcut_record shortcut_ui status_page status_update text text_tables theme \
+ tools_ui ui_commands ui_controller ui_input ui_renderer ui_requests ui_view view_builder \
+ volume_pill wifi_code worker_text
+preview_src := tools/simulator $(addprefix src/gui/,$(preview_gui)) src/core/system src/core/text src/sdk/settings \
+ src/model/language src/model/theme src/storage/presentation
+preview_src += src/storage/managed_root src/storage/path_open src/storage/path_policy src/storage/path_rules \
+ src/storage/durable_text src/model/bundled src/model/permissions src/model/plugin_texts_name \
+ src/model/files_policy src/log/log
+preview_obj := $(OBJ_DIR)/window.o $(addprefix $(OBJ_DIR)/testing/,$(addsuffix .o,$(preview_src)))
+.PHONY: preview
+preview: $(BUILD_DIR)/mrh-preview
+$(BUILD_DIR)/mrh-preview: $(preview_obj) $(GUI_LVGL_LIBS) $(SDK_TEXT_LIB)
+	$(CXX) -Wl,-dead_strip -framework Cocoa -o $@ $^ -lz
+-include $(preview_obj:.o=.d)
+$(OBJ_DIR)/testing/tools/simulator.o: CPPFLAGS += -DNBT_MACOS_PREVIEW
+$(OBJ_DIR)/window.o: tools/macos/window.mm $(call stamp,host)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(NBT_CXXFLAGS) -fobjc-arc -MMD -MP -c $< -o $@

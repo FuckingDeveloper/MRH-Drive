@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+#include "nbt/gui/frame.hpp"
+#include "nbt/gui/ui_controller.hpp"
+#include <vector>
+
+namespace preview {
+// The controller and both views are large. Allocate the session off the stack.
+struct Session {
+    nbt::gui::UiController ui;
+    nbt::gui::UiView view{};
+    nbt::gui::UiView shown{};
+    std::vector<unsigned char> pixels;
+    int width = 1440;
+    int height = 540;
+    bool dirty = true;
+
+    bool start();
+    int tick(); // -1 error, 0 unchanged, 1 redraw, 2 exit
+    void click(int x, int y);
+    void upload();
+};
+} // namespace preview
