@@ -1,4 +1,0 @@
-# A release less than 20 hours after the one before it (tools/check_release_pace.py): only fixes
-# (its notes hold "### Fixed" alone), and only when it is named here with the reason it cannot wait.
-# vX.Y.Z: <reason>
-v0.57.4: the maintainer on 28 Dec 2026: fixes are always released as soon as possible; NBT Manager no longer stays closed at every start over an activation.next it cannot use (v0.57.3 was never published: a race in a test)

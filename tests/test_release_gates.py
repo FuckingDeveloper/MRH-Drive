@@ -221,12 +221,6 @@ class Workflows(unittest.TestCase):
         self.assertIn("tools/simulator_check.py verify --simulator simulator\n", jobs["simulator"])
         self.assertIn("repository: NBTFoundry/simulator\n", jobs["simulator"])
         self.assertIn("fetch-depth: 0\n", jobs["simulator"])
-        # One release a day, in the job everything else needs; only a dry run is let off.
-        self.assertRegex(jobs["version"], r"if: github.event_name == 'push'\n(.*\n)+? +python3 tools/check_release_pace.py "
-                                          r'--version "\$VERSION" --releases "\$RUNNER_TEMP/releases.json"\n')
-        self.assertIn('gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" >"$RUNNER_TEMP/releases.json"', jobs["version"])
-        for name in ("tools/check_release_pace.py", "release/early-releases.txt", "release/notes"):
-            self.assertIn(f"            {name}\n", jobs["version"])
         for job in jobs:
             if job != "version":
                 self.assertRegex(jobs[job], r"needs: (\[.*\bversion\b.*\]|version|publish)\n", job)
@@ -352,62 +346,6 @@ class TestRunner(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
                 self.assertIn("ok test_old.Old (1 tests", done.stdout)
                 self.assertIn("Ran 1 tests", done.stdout)
-
-
-class ReleasePace(unittest.TestCase):
-    """tools/check_release_pace.py: one release a day."""
-
-    def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
-        (self.root / "release/notes").mkdir(parents=True)
-        self.releases = [{"tag_name": "v1.2.2", "published_at": "2026-12-01T08:00:00Z", "prerelease": True},
-                         {"tag_name": "v1.2.3", "published_at": "2026-12-02T10:00:00Z", "prerelease": True},
-                         {"tag_name": "v1.3.0", "published_at": None, "draft": True}]
-
-    def pace(self, now, version="1.2.4", notes="### Fixed\n\n- The menu opens.\n", early=None):
-        (self.root / "releases.json").write_text(json.dumps(self.releases))
-        (self.root / f"release/notes/{version}.md").write_text(notes)
-        (self.root / "release/early-releases.txt").write_text("# vX.Y.Z: <reason>\n" + (early or ""))
-        done = subprocess.run([sys.executable, ROOT / "tools/check_release_pace.py", "--version", version, "--releases",
-                               self.root / "releases.json", "--now", now, "--root", self.root],
-                              capture_output=True, text=True, check=False)
-        return done.returncode, done.stdout + done.stderr
-
-    def test_a_release_waits_twenty_hours_after_the_last_one(self):
-        status, output = self.pace("2026-12-03T05:59:00Z")
-        self.assertEqual(status, 1, output)
-        self.assertIn("v1.2.3 was published 20.0 h ago, a release needs 20 h", output)
-        self.assertIn("early-releases.txt does not name v1.2.4", output)
-        self.assertEqual(self.pace("2026-12-03T06:00:00Z"), (0, "check_release_pace: OK, v1.2.3 was published 20 h ago\n"))
-        # Run again after it was published: its own release does not count.
-        self.releases.append({"tag_name": "v1.2.4", "published_at": "2026-12-03T06:10:00Z"})
-        self.assertEqual(self.pace("2026-12-03T06:11:00Z")[0], 0)
-        self.assertEqual(self.pace("2026-12-03T06:11:00Z", version="1.2.5")[0], 1)
-        self.releases = []
-        self.assertEqual(self.pace("2026-12-03T06:11:00Z")[0], 0)
-
-    def test_only_a_named_fix_comes_earlier(self):
-        now, named = "2026-12-02T13:00:00Z", "v1.2.4: 1.2.3 lost the sound of every application (#70)\n"
-        status, output = self.pace(now, early=named)
-        self.assertEqual((status, output), (0, "check_release_pace: OK, 3.0 h after v1.2.3, fixes only: "
-                                               "1.2.3 lost the sound of every application (#70)\n"))
-        # Each alone is not enough: the line, the notes; nor another version's line, nor a line without a reason.
-        self.assertEqual(self.pace(now)[0], 1)
-        for notes in ("### Fixed\n\n- A.\n\n### New\n\n- B.\n", "### Improved\n\n- A.\n", "- A.\n"):
-            status, output = self.pace(now, notes=notes, early=named)
-            self.assertEqual(status, 1, output)
-            self.assertIn("hold more than fixes", output)
-        self.assertEqual(self.pace(now, early="v1.2.5: the next one\n")[0], 1)
-        status, output = self.pace(now, early="v1.2.4\n")
-        self.assertEqual(status, 1, output)
-        self.assertIn("early-releases.txt:2: not 'vX.Y.Z: <reason>'", output)
-
-    def test_the_list_in_the_repository_reads(self):
-        for line in (ROOT / "release/early-releases.txt").read_text().splitlines():
-            if line and not line.startswith("#"):
-                self.assertRegex(line, r"^v\d+\.\d+\.\d+: \S.{10,}$")
 
 
 class Repository(unittest.TestCase):

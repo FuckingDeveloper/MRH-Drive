@@ -148,9 +148,6 @@ own test in `tests/test_release_gates.py`:
    of NBT EVO that failed and passed when done again (`again=`), unless
    `release/simulator-retries.txt` names it for these sources with the reason the failure is
    not the manager's.
-4. One release a day (`tools/check_release_pace.py`, first job of `release.yml`): a tag less
-   than 20 hours after the last published release fails, unless its notes hold `### Fixed`
-   alone and `release/early-releases.txt` names the version with the reason.
 
 Not a release gate, on every push to `main` (`tools/check_fix_tests.py`): a commit that changes
 `src/` or `plugin/` changes `tests/` too, or ends its message with `No-test: <reason>`. Before

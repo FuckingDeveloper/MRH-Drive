@@ -27,10 +27,8 @@ Only when the user asks.
      Never write `simulator-check.txt` by hand. `python3
      tools/simulator_check.py verify --simulator ../simulator` before the
      tag; the simulator's commit must be pushed.
-   - **One release a day:** less than 20 hours after the last published
-     release, only fixes (notes with `### Fixed` alone) and only with the
-     user's reason in `release/early-releases.txt` (`vX.Y.Z: <reason>`).
-     Otherwise wait, and say when it can go. A fix release holds only the fix.
+   - **Fixes go out at once** (user, 28 Dec 2026): as soon as these gates
+     pass, whenever the last release was.
    - **Every commit on `main`** that changes `src/` or `plugin/` brings its
      test, or ends with `No-test: <reason>` (`tools/check_fix_tests.py`).
 1. **Ready:** `main` holds what ships, its CI is green, and locally

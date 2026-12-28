@@ -42,8 +42,8 @@ whatever builds on the release, what taking it costs.
    agreed to is named in `release/changed-tests.txt`, and is said in the
    proposal. NBT Manager: one test a line
    (`<last tag> tests/<file>::<test>: <reason>`), also for a test removed or
-   renamed; an unstable or skipped test fails the release's run; one release
-   a day (docs/manager-release.md, "Gates"). Elsewhere:
+   renamed; an unstable or skipped test fails the release's run
+   (docs/manager-release.md, "Gates"). Elsewhere:
    `<last tag> tests/<file>: <reason>`.
 8. **Say it** when proposing the release: the number and its reason, in one
    line. A major, and any 1.0.0, is the user's decision: stop and say what

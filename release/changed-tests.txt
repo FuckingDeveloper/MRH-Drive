@@ -20,3 +20,7 @@ v0.57.1 tests/test_ui.cpp::test_pairing_connection_mode: every old check kept; i
 v0.57.1 tests/test_ui.cpp::test_manager_update_restarts: every old check kept; it also checks that Update ready does not close by itself
 v0.57.1 tests/test_self_test.py::SelfTestTests.test_bundled_applications_install_hidden_and_report: the Wi-Fi row now names its interface's state and passes only when the interface is up, instead of when wifidir_app exists
 v0.57.1 tests/test_release_gates.py::KeptBehaviour.test_every_kept_behaviour_has_its_test: it read today's list beside v0.57.1's tests, so any new row failed it; the last release's run now reads that release's list. The list gained fifteen rows, none was removed
+v0.57.4 tests/test_release_gates.py::Workflows.test_signing_waits_for_the_tests_and_the_simulator: the maintainer removed the rule of one release a day (28 Dec 2026), and its tool with it; every other check of the test is unchanged
+v0.57.4 tests/test_release_gates.py::ReleasePace.test_a_release_waits_twenty_hours_after_the_last_one: the maintainer removed the rule of one release a day (28 Dec 2026), and its tool with it
+v0.57.4 tests/test_release_gates.py::ReleasePace.test_only_a_named_fix_comes_earlier: the maintainer removed the rule of one release a day (28 Dec 2026), and its tool with it
+v0.57.4 tests/test_release_gates.py::ReleasePace.test_the_list_in_the_repository_reads: the maintainer removed the rule of one release a day (28 Dec 2026), and its tool with it
