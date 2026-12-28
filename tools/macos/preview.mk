@@ -16,12 +16,12 @@ preview_gui := app_aside app_hold app_icons app_menu app_menu_view autostart_ui 
  shortcut_launch shortcut_record shortcut_ui status_page status_update text text_tables theme \
  tools_ui ui_commands ui_controller ui_input ui_renderer ui_requests ui_view view_builder \
  volume_pill wifi_code worker_text
-preview_src := tools/simulator $(addprefix src/gui/,$(preview_gui)) src/core/system src/core/text src/sdk/settings \
+preview_src := tools/macos/home tools/macos/wallpaper tools/simulator $(addprefix src/gui/,$(preview_gui)) src/core/system src/core/text src/sdk/settings \
  src/model/language src/model/theme src/storage/presentation
 preview_src += src/storage/managed_root src/storage/path_open src/storage/path_policy src/storage/path_rules \
  src/storage/durable_text src/model/bundled src/model/permissions src/model/plugin_texts_name \
  src/model/files_policy src/log/log
-preview_obj := $(OBJ_DIR)/window.o $(OBJ_DIR)/demo.o $(OBJ_DIR)/style.o $(OBJ_DIR)/sdk-theme.o \
+preview_obj := $(OBJ_DIR)/window.o $(OBJ_DIR)/demo.o $(OBJ_DIR)/style.o $(OBJ_DIR)/sdk-theme.o $(OBJ_DIR)/sdk-grid.o \
  $(addprefix $(OBJ_DIR)/testing/,$(addsuffix .o,$(preview_src)))
 .PHONY: preview
 preview: $(BUILD_DIR)/mrh-preview
@@ -36,3 +36,19 @@ $(OBJ_DIR)/%.o: tools/macos/%.mm $(call stamp,host)
 # Provide the unmodified stock palette alongside a live preview override.
 $(OBJ_DIR)/sdk-theme.o: $(NBT_SDK_DIR)/ui/theme.cpp $(call stamp,host)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(NBT_CXXFLAGS) -Dpalette=originalPalette -MMD -MP -c $< -o $@
+
+# Replace only the preview grid. The SDK still supplies its stock grid and
+# header controls for the original theme, lists and the other brands.
+-include $(OBJ_DIR)/testing/tools/macos/test_home.d
+$(OBJ_DIR)/testing/tools/macos/home.o: CPPFLAGS += -I$(NBT_SDK_DIR)/ui
+$(OBJ_DIR)/sdk-grid.o: $(NBT_SDK_DIR)/ui/grid.cpp $(call stamp,host)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(NBT_CXXFLAGS) -Dgrid=stock_grid -MMD -MP -c $< -o $@
+
+.PHONY: check-home
+check-home: $(BUILD_DIR)/home-test
+	@set -e; for frame in 720x270 1280x480 1440x540; do \
+		NBT_SIM_FRAME=$$frame $<; \
+		NBT_SIM_FRAME=$$frame $< multiple; \
+	done
+$(BUILD_DIR)/home-test: $(OBJ_DIR)/testing/tools/macos/test_home.o $(filter-out $(OBJ_DIR)/window.o,$(preview_obj)) $(GUI_LVGL_LIBS) $(SDK_TEXT_LIB)
+	$(CXX) -Wl,-dead_strip -framework Cocoa -o $@ $^ -lz

@@ -39,4 +39,12 @@ if cmp -s "$out/demo.png" "$out/demo-focus.png"; then
     echo "Demo did not respond to navigation" >&2
     exit 1
 fi
+"$bin" --snapshot "$out/demo-return.png" da
+cmp "$out/demo.png" "$out/demo-return.png"
+"$bin" --snapshot "$out/demo-tabs.png" ddddd
+"$bin" --snapshot "$out/demo-settings.png" dddddd
+if cmp -s "$out/demo-tabs.png" "$out/demo-settings.png"; then
+    echo "Header controls lack distinct focus" >&2
+    exit 1
+fi
 echo "Preview checks passed"

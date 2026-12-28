@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+#include "home.hpp"
 #include "nbt/gui/ui_renderer.hpp"
-#include "nbt/ui/theme.hpp"
 #include "session.hpp"
 #import <Foundation/Foundation.h>
 
@@ -12,7 +12,7 @@ const Palette &originalPalette(Theme theme);
 namespace {
 Palette custom;
 char title[64];
-bool loaded, stock;
+bool loaded, stock, hints;
 uint64_t nextCheck;
 } // namespace
 
@@ -35,7 +35,12 @@ static bool readStyle(NSData *data) {
         ![name canBeConvertedToEncoding:NSASCIIStringEncoding] || name.length >= sizeof(title)) {
         return false;
     }
+    NSNumber *show = styles[@"showHints"];
+    if (show && ![show isKindOfClass:NSNumber.class]) {
+        return false;
+    }
     Palette next = originalPalette(kThemeBmw);
+    next.radius = 8;
     const struct {
         NSString *key;
         uint32_t *field;
@@ -61,6 +66,7 @@ static bool readStyle(NSData *data) {
         *field.field = static_cast<uint32_t>(strtoul(color.UTF8String, nullptr, 16));
     }
     snprintf(title, sizeof(title), "%s", name.UTF8String);
+    hints = show.boolValue;
     custom = next;
     return true;
 }
@@ -94,5 +100,12 @@ void Session::applyStyle(uint64_t now) {
     if (loaded && !stock && view.theme == kThemeBmw && view.screen == nbt::gui::Apps) {
         snprintf(view.title, sizeof(view.title), "%s", title);
     }
+}
+
+bool showHints() {
+    return nbt::ui::hints;
+}
+bool useHome() {
+    return nbt::ui::loaded && !nbt::ui::stock;
 }
 } // namespace preview

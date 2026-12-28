@@ -33,6 +33,9 @@ for module in lvgl EGL-Registry OpenGL-Registry; do
     fi
 done
 export NBT_SDK_DIR="$sdk"
+if [[ $# -eq 1 && "$1" == --check-home ]]; then
+    exec nice make -j "$jobs" -s -f tools/macos/preview.mk check-home
+fi
 nice make -j "$jobs" -s -f tools/macos/preview.mk preview
 if [[ $# -eq 1 && "$1" == --watch ]]; then
     exec python3 tools/macos/watch.py "$jobs"

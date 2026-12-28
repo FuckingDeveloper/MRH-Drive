@@ -26,43 +26,59 @@ NSData *icon(int index) {
     [NSGraphicsContext saveGraphicsState];
     [NSGraphicsContext
         setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:image]];
-    NSColor *ice = [NSColor colorWithDeviceRed:0.91 green:0.96 blue:1.0 alpha:1.0];
-    NSColor *cyan = [NSColor colorWithDeviceRed:0.28 green:0.82 blue:1.0 alpha:1.0];
+    const unsigned int top[] = {0x57e6ff, 0x55e6bd, 0xffbe55, 0xff7294, 0x535f83};
+    const unsigned int bottom[] = {0x0851fc, 0x00977d, 0xff5221, 0xf31752, 0x14192f};
+    const auto rgb = [](unsigned int color) {
+        return [NSColor colorWithDeviceRed:((color >> 16) & 255) / 255.0
+                                     green:((color >> 8) & 255) / 255.0
+                                      blue:(color & 255) / 255.0
+                                     alpha:1];
+    };
+    NSBezierPath *shape =
+        [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0, 0, 256, 256) xRadius:61 yRadius:61];
+    NSGradient *gradient =
+        [[NSGradient alloc] initWithStartingColor:rgb(bottom[index]) endingColor:rgb(top[index])];
+    [gradient drawInBezierPath:shape angle:85];
+    [shape addClip];
+    [[NSColor colorWithDeviceWhite:1 alpha:0.38] set];
+    shape.lineWidth = 4;
+    [shape stroke];
     NSBezierPath *p = [NSBezierPath bezierPath];
     p.lineWidth = 15;
     p.lineJoinStyle = NSLineJoinStyleRound;
     p.lineCapStyle = NSLineCapStyleRound;
-    [ice set];
+    [NSColor.whiteColor set];
     switch (index) {
     case 0:
-        move(p, 36, 47);
-        line(p, 128, 220);
-        line(p, 220, 47);
-        line(p, 128, 97);
+        move(p, 54, 64);
+        line(p, 128, 206);
+        line(p, 202, 64);
+        line(p, 128, 103);
         [p closePath];
         [p fill];
-        [cyan set];
+        [p stroke];
+        [rgb(0x9defff) set];
         [p removeAllPoints];
-        move(p, 88, 36);
-        line(p, 128, 57);
-        line(p, 168, 36);
+        move(p, 90, 45);
+        line(p, 128, 64);
+        line(p, 166, 45);
+        p.lineWidth = 11;
+        [p stroke];
         break;
     case 1:
-        [p appendBezierPathWithRoundedRect:NSMakeRect(21, 51, 214, 154) xRadius:25 yRadius:25];
+        move(p, 31, 122);
+        line(p, 78, 122);
+        line(p, 108, 197);
+        line(p, 144, 61);
+        line(p, 171, 149);
+        line(p, 187, 122);
+        line(p, 225, 122);
+        p.lineWidth = 17;
         [p stroke];
-        [p removeAllPoints];
-        [cyan set];
-        move(p, 54, 123);
-        line(p, 87, 123);
-        line(p, 109, 170);
-        line(p, 140, 86);
-        line(p, 163, 137);
-        line(p, 180, 123);
-        line(p, 202, 123);
         break;
     case 2:
         [p appendBezierPathWithArcWithCenter:NSMakePoint(128, 115)
-                                      radius:100
+                                      radius:88
                                   startAngle:214
                                     endAngle:-34
                                    clockwise:YES];
@@ -70,44 +86,50 @@ NSData *icon(int index) {
         [p removeAllPoints];
         for (int i = 0; i < 5; ++i) {
             double a = i * M_PI / 4;
-            move(p, 128 + 70 * cos(a), 115 + 70 * sin(a));
-            line(p, 128 + 59 * cos(a), 115 + 59 * sin(a));
+            move(p, 128 + 62 * cos(a), 115 + 62 * sin(a));
+            line(p, 128 + 51 * cos(a), 115 + 51 * sin(a));
         }
+        p.lineWidth = 10;
         [p stroke];
         [p removeAllPoints];
-        [cyan set];
-        move(p, 128, 115);
-        line(p, 193, 166);
-        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(107, 94, 42, 42)] fill];
+        [rgb(0x492039) set];
+        move(p, 119, 124);
+        line(p, 189, 159);
+        line(p, 136, 104);
+        [p closePath];
+        [p fill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(111, 98, 34, 34)] fill];
         break;
     case 3:
-        move(p, 95, 65);
-        line(p, 95, 186);
-        line(p, 208, 211);
-        line(p, 208, 90);
+        move(p, 92, 76);
+        line(p, 92, 186);
+        line(p, 198, 208);
+        line(p, 198, 98);
+        p.lineWidth = 15;
         [p stroke];
         [p removeAllPoints];
-        move(p, 95, 154);
-        line(p, 208, 179);
-        [cyan set];
-        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(37, 34, 65, 52)] fill];
-        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(150, 59, 65, 52)] fill];
+        move(p, 92, 186);
+        line(p, 198, 208);
+        line(p, 198, 167);
+        line(p, 92, 145);
+        [p closePath];
+        [p fill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(39, 44, 60, 54)] fill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(145, 66, 60, 54)] fill];
         break;
     case 4:
-        [p appendBezierPathWithRoundedRect:NSMakeRect(21, 45, 214, 166) xRadius:23 yRadius:23];
+        move(p, 57, 177);
+        line(p, 112, 129);
+        line(p, 57, 81);
+        p.lineWidth = 19;
         [p stroke];
         [p removeAllPoints];
-        move(p, 64, 162);
-        line(p, 105, 127);
-        line(p, 64, 92);
+        [rgb(0x7fffd5) set];
+        move(p, 138, 79);
+        line(p, 202, 79);
         [p stroke];
-        [p removeAllPoints];
-        [cyan set];
-        move(p, 136, 92);
-        line(p, 191, 92);
         break;
     }
-    [p stroke];
     [NSGraphicsContext restoreGraphicsState];
     return [image representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
 }
