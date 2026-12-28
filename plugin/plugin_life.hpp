@@ -12,7 +12,7 @@ namespace plugin {
 void lifeBegin();
 /* onInit: from here the start counts, and the manager's files are in place. False:
  * this start goes without the plugin's work, as iDrive did not survive the last ones
- * (nbt/storage/unit_storage.hpp). */
+ * (nbt/storage/start_guard.hpp; EntryNav2: unit_storage.hpp). */
 bool lifeOpen(uint64_t now);
 /* Each poll: the start is proven after a while. */
 void lifePoll(uint64_t now);

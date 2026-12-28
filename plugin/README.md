@@ -55,6 +55,10 @@ not that a GUI opened. When `/var/opt/nbt-manager/manager/debug.log` exists
 changes and hold actions to it (`src/log/log.cpp`, without rotation; see
 `docs/bench-checklist.md`). The HMI process must be able to write that file.
 
+After iDrive crashed twice in a row within two minutes of its start, the plugin does nothing for
+one start, and after a third crash until the manager is installed or updated
+(`plugin/plugin_life.cpp`; `docs/hmi-restart.md`, "When iDrive ends").
+
 Focus events (`triggerEvent`) are sent from the plugin's own `nbt focus`
 thread (`focus_events.cpp`, `src/gui/focus_sender.cpp`), never from the
 iDrive thread that runs its callbacks: iDrive answers them synchronously with

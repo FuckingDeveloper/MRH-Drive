@@ -233,7 +233,7 @@ HOST_BINS += apple-mux-test touch-test app-log-test crash-report-test controller
 HOST_BINS += phone-usb-probe usb-ownership-probe phone-usb-lifecycle-probe apple-port-probe
 HOST_BINS += app-menu-test focus-order-test vmost-test
 HOST_BINS += app-artwork-test presentation-probe spawn-started-probe
-HOST_BINS += gateway-get-test return-chain-test plugin-life-test
+HOST_BINS += gateway-get-test return-chain-test plugin-life-test start-guard-test
 
 host: $(addprefix $(BUILD_DIR)/,$(HOST_BINS)) $(BUILD_DIR)/libfake_dsi.so $(BUILD_DIR)/libfake_dsi_services.so $(BUILD_DIR)/libfake_dsi_base.so $(BUILD_DIR)/libfake_vmost.so $(BUILD_DIR)/libfake_usbdi.so $(BUILD_DIR)/libnbt-capture-observer.so $(BUILD_DIR)/libnbt-capture-active.so
 
@@ -312,6 +312,8 @@ $(BUILD_DIR)/hold-test: $(OBJ_DIR)/host/tests/test_hmi_hold.o $(HOST_LIB)
 $(BUILD_DIR)/app-return-test: $(OBJ_DIR)/host/tests/test_app_return.o $(HOST_LIB)
 	$(HOST_LINK)
 $(BUILD_DIR)/plugin-life-test: $(OBJ_DIR)/testing/tests/test_plugin_life.o $(OBJ_DIR)/testing/plugin/plugin_life.o $(TESTING_LIB)
+	$(HOST_LINK)
+$(BUILD_DIR)/start-guard-test: $(OBJ_DIR)/testing/tests/test_start_guard.o $(TESTING_LIB)
 	$(HOST_LINK)
 $(BUILD_DIR)/focus-loss-test: $(OBJ_DIR)/host/tests/test_focus_loss.o $(HOST_LIB)
 	$(HOST_LINK)
@@ -461,6 +463,7 @@ test: host check-cxx verify-sdkless
 	$(BUILD_DIR)/app-return-test
 	$(BUILD_DIR)/focus-loss-test
 	$(BUILD_DIR)/plugin-life-test
+	$(BUILD_DIR)/start-guard-test
 	$(BUILD_DIR)/touch-test
 	$(BUILD_DIR)/focus-test
 	$(BUILD_DIR)/app-pause-test
@@ -749,7 +752,7 @@ plugin-resources: | $(BUILD_DIR)
 # The PluginApp library (plugin/README.md): its own sources and the parts of src/ it shares with
 # the manager, in link order, against the unit's framework libraries (RHMI_LIBDIR).
 PLUGIN_SOURCES = plugin/plugin.cpp plugin/launcher_spawn.cpp plugin/plugin_spawn.cpp plugin/plugin_life.cpp plugin/phone_runtime.cpp plugin/phone_car_values.cpp plugin/phone_display.cpp plugin/focus_events.cpp plugin/hmi_threads.cpp plugin/car_language.cpp plugin/car_data.cpp plugin/shortcut.cpp plugin/entry_guard.cpp plugin/hmi_key.cpp plugin/app_hold_poll.cpp plugin/app_return_poll.cpp plugin/focus_loss_poll.cpp
-PLUGIN_SHARED_CXX = src/storage/unit_storage.cpp src/gui/phone_wake.cpp src/gui/phone_layer.cpp src/gui/shortcut_record.cpp src/gui/car_language.cpp src/gui/car_data_relay.cpp src/sdk/bridge_hold.cpp src/model/cds_policy.cpp src/model/net_policy.cpp src/gui/hmi_hold.cpp src/gui/hmi_focus.cpp src/gui/app_hold.cpp src/gui/app_return.cpp src/gui/focus_loss.cpp src/gui/focus_sender.cpp src/log/log.cpp
+PLUGIN_SHARED_CXX = src/storage/unit_storage.cpp src/storage/start_guard.cpp src/gui/phone_wake.cpp src/gui/phone_layer.cpp src/gui/shortcut_record.cpp src/gui/car_language.cpp src/gui/car_data_relay.cpp src/sdk/bridge_hold.cpp src/model/cds_policy.cpp src/model/net_policy.cpp src/gui/hmi_hold.cpp src/gui/hmi_focus.cpp src/gui/app_hold.cpp src/gui/app_return.cpp src/gui/focus_loss.cpp src/gui/focus_sender.cpp src/log/log.cpp
 PLUGIN_SHARED_C = src/capture/control.c src/capture/diag.c
 PLUGIN_CXXFLAGS = -D_QNX_SOURCE -O2 -Wc,-std=c++11 -Wc,-fno-exceptions -Wc,-fno-rtti -Wc,-Wall -Wc,-Wextra -Wc,-Werror -fPIC -fvisibility=hidden -fvisibility-inlines-hidden -Iinclude
 PLUGIN_CFLAGS = -O2 -D_QNX_SOURCE -Wc,-std=c99 -Wc,-Wall -Wc,-Wextra -Wc,-Werror -fPIC -fvisibility=hidden -Iinclude

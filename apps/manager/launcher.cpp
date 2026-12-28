@@ -7,6 +7,7 @@
 #include "nbt/launcher/display_gate.hpp"
 #include "nbt/launcher/door.hpp"
 #include "nbt/launcher/hmi_restart.hpp"
+#include "nbt/launcher/idrive_watch.hpp"
 #include "nbt/launcher/phone_pair.hpp"
 #include "nbt/launcher/plugin_status.hpp"
 #include "nbt/launcher/shim_trial.hpp"
@@ -52,6 +53,9 @@ int main(int argc, char **argv) {
     if (!nbt::platform::selectUnitFromEnvironment()) {
         return 2;
     }
+    if (getenv("NBT_TEST_MANAGER_ROOT")) {
+        root = getenv("NBT_TEST_MANAGER_ROOT");
+    }
 #endif
     nbt_fs fs;
     char error[160];
@@ -89,8 +93,14 @@ int main(int argc, char **argv) {
         if (capturePaths(&hmi, &starterCfg)) {
             return 1;
         }
-        return nbt::launcher::pluginStatusReport(hmi, stdout);
+        return nbt::launcher::pluginStatusReport(root, hmi, stdout);
     }
+#if !defined(NBT_ENTRYNAV2)
+    /* --watch-idrive: the plugin's, as iDrive starts (src/launcher/idrive_watch.cpp). */
+    if (argc == 2 && !strcmp(argv[1], "--watch-idrive")) {
+        return nbt::launcher::watchIdriveMain(root);
+    }
+#endif
 #if NBT_WAL_CODE
     /* --display-probe [options]: the original NBT's display stack, read-only unless asked
      * (src/display/kd_probe.cpp, docs/original-nbt.md); the installer's Display test runs it.

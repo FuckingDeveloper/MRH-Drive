@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -221,6 +222,61 @@ class SetupRefreshTests(unittest.TestCase):
         self.assertEqual(self.plugin(), self.expected_plugin(4))
         again = run(LAUNCHER, "--refresh-setup", env=env)
         self.assertEqual((again.returncode, again.stdout), (0, b"REFRESHED\n"), again.stderr)
+
+    def test_a_plugin_off_after_crashes_works_again_once_updated(self):
+        """The record of iDrive's crashes (nbt/storage/start_guard.hpp) goes with another plugin
+        and with every update by the installer, never with a manager that opened as usual."""
+        state = self.root / "state/manager"
+
+        def off():
+            for name, text in (("idrive-start", "v1 3 0 3 6 42\n"), ("idrive-crashed", "v1 6\n")):
+                (state / name).write_text(text)
+                (state / name).chmod(0o600)
+
+        def left():
+            return sorted(p.name for p in state.glob("idrive-*"))
+
+        self.install(4, plugin_from=1)
+        off()
+        self.assertEqual(self.refresh().returncode, 0)
+        self.assertEqual(left(), [])
+        off()
+        self.assertEqual(self.refresh().stdout, b"changed=0\n")
+        self.assertEqual(left(), ["idrive-crashed", "idrive-start"])
+        env = dict(os.environ, NBT_TEST_MANAGER_ROOT=str(self.root), NBT_TEST_HMI_ROOT=str(self.hmi))
+        self.assertEqual(run(LAUNCHER, "--refresh-setup", env=env).returncode, 0)
+        self.assertEqual(left(), [])
+
+    def test_the_launcher_notes_that_idrive_crashed(self):
+        """--watch-idrive beside a process that dies: noted on the disk within the 10 s that
+        iDrive's watchdog takes; beside one whose start is proven: nothing."""
+        self.install(4)
+        state = self.root / "state/manager"
+        beat = Path(self.tmp.name) / "beat"
+        env = dict(os.environ, NBT_TEST_MANAGER_ROOT=str(self.root), NBT_TEST_PLUGIN_BEAT=str(beat))
+
+        def watched(end):
+            with subprocess.Popen(["sleep", "60"]) as idrive:
+                (state / "idrive-start").write_text(f"v1 0 0 0 5 {idrive.pid}\n")
+                with subprocess.Popen([LAUNCHER, "--watch-idrive"], env=env) as watcher:
+                    time.sleep(1.0)
+                    self.assertIsNone(watcher.poll())
+                    began = time.monotonic()
+                    end(idrive)
+                    self.assertEqual(watcher.wait(20), 0)
+                    took = time.monotonic() - began
+                idrive.kill()
+            return took
+
+        def crash(idrive):
+            idrive.kill()
+            idrive.wait()
+
+        self.assertLess(watched(crash), 8.0)
+        self.assertEqual((state / "idrive-crashed").read_text(), "v1 5\n")
+        (state / "idrive-crashed").unlink()
+        self.assertLess(watched(lambda _: (state / "idrive-start").unlink()), 5.0)
+        self.assertFalse((state / "idrive-crashed").exists())
 
     def test_installer_update_waits_for_a_closed_manager(self):
         self.install(4, plugin_from=1)

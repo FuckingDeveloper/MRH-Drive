@@ -68,6 +68,7 @@
          U pwrite
          U read
          U readdir
+         U rename
          U sigemptyset
          U sigfillset
          U snprintf

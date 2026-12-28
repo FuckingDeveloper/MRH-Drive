@@ -16,6 +16,7 @@
 #include "nbt/platform/unit.hpp"
 #include "nbt/release.h"
 #include "nbt/storage/capture_install.hpp"
+#include "nbt/storage/start_guard.hpp"
 #include "nbt/util.h"
 
 #include <errno.h>
@@ -127,6 +128,15 @@ bool closesAtRestart(bool pluginChanged) {
 int operationLock(nbt_fs *fs) {
     const int lock = nbt_fs_manager_operation_lock(fs);
     return lock >= 0 ? lock : nbt_fs_manager_operation_parent(fs);
+}
+
+/* Another plugin, or the owner's own update: it gets its chance again. */
+void forgetFailedStarts(const nbt_fs *fs) {
+    char folder[NBT_PATH_MAX];
+    if (snprintf(folder, sizeof(folder), "%s/state/manager", fs->root) <
+        static_cast<int>(sizeof(folder))) {
+        nbt::storage::guardClear(folder);
+    }
 }
 
 int refreshLocked(nbt_fs *fs, const char *hmiRoot, nbt_remount_fn remount, bool staged,
@@ -248,6 +258,9 @@ int nbt_manager_refresh_installed(nbt_fs *fs, const char *hmi_root, nbt_remount_
         return fail(error, error_size, "manager operation is in progress");
     }
     const int result = refreshLocked(fs, hmi_root, remount, false, changed, error, error_size);
+    if (!result && (*changed & NBT_REFRESH_PLUGIN)) {
+        forgetFailedStarts(fs);
+    }
     close(lock);
     return result;
 }
@@ -266,6 +279,9 @@ int nbt_manager_refresh_staged(nbt_fs *fs, const char *hmi_root, unsigned *chang
         return fail(error, error_size, "manager operation is in progress");
     }
     const int result = refreshLocked(fs, hmi_root, NULL, true, changed, error, error_size);
+    if (!result) {
+        forgetFailedStarts(fs);
+    }
     close(lock);
     return result;
 }

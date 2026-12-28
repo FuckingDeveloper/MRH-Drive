@@ -92,7 +92,9 @@ head unit that restarted since the install, ran long enough to load the plugin
 and still does not have it mapped prints `PLUGIN not-coded`; otherwise `loaded`,
 `pending-restart` (not restarted since the install), `no-idrive` or
 `not-installed`. It cannot be checked from the plugin, which never runs when
-the head unit is uncoded.
+the head unit is uncoded. A plugin that is loaded but idle because iDrive crashed
+prints `paused-after-crashes` or `off-after-crashes`
+([hmi-restart.md](hmi-restart.md#when-idrive-ends)).
 
 The installer reads the three values itself on every Connect, with iDrive's
 coding shell (`sysetshellevo`, `dumpc`; head-unit-interfaces.md, "Coding for
@@ -107,7 +109,7 @@ Installer `core/src/coding.rs`.
 ## Launcher
 
 `apps/manager/launcher.cpp`, `src/launcher/`. Modes: `--open` (the iDrive menu
-entry), `--door`, `--capabilities`, `--plugin-status`, `--bootstrap-manager`,
+entry), `--door`, `--capabilities`, `--plugin-status`, `--watch-idrive`, `--bootstrap-manager`,
 `--stage-update`, `--stage-recovery`, `--refresh-setup`, `--remove-capture`,
 `--provision-app`.
 

@@ -442,7 +442,11 @@ class ManagerStageTests(unittest.TestCase):
         self.assertEqual(result.stdout, b"INSTALLED\n")
         self.assertTrue((hmi / "Plugins/NbtManager/NbtManager.manifest").is_file())
         self.assertEqual(self.state()["slot"], "0")
+        # Installed again: a plugin that iDrive's crashes had turned off works again.
+        crashes = self.root / "state/manager/idrive-start"
+        crashes.write_text("v1 3 0 3 6 42\n")
         self.assertEqual(subprocess.run(args, input=key + release, capture_output=True, env=env).returncode, 0)
+        self.assertFalse(crashes.exists())
         self.assertEqual(self.victim.read_text(), "unchanged")
 
     def test_bootstrap_accepts_the_cars_folder_modes_and_names_refusals(self):

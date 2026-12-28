@@ -8,6 +8,7 @@
 #include "nbt/package.h"
 #include "nbt/platform/unit.hpp"
 #include "nbt/release.h"
+#include "nbt/storage/start_guard.hpp"
 #include "nbt/storage/unit_storage.hpp"
 #include "nbt/target.h"
 #include "nbt/util.h"
@@ -220,6 +221,13 @@ int nbt_manager_bootstrap(const char *root, int input, uint64_t key_size, uint64
     if (nbt_manager_plugin_install(&hmi, fileno(release), fileno(key), compat, digest, error,
                                    error_size)) {
         goto done;
+    }
+    {
+        char folder[NBT_PATH_MAX];
+        if (snprintf(folder, sizeof(folder), "%s/state/manager", root) <
+            static_cast<int>(sizeof(folder))) {
+            nbt::storage::guardClear(folder);
+        }
     }
     result = 0;
 done:

@@ -19,6 +19,8 @@ enum class PluginStatus {
     Loaded,         /* the plugin is mapped into HmiMain3D */
     PendingRestart, /* installed, not loaded, but iDrive has not (yet) restarted since */
     NotCoded,       /* installed, iDrive restarted since and ran long enough, still not loaded */
+    Paused,         /* loaded, idle for this start: iDrive crashed after the last two */
+    Off,            /* loaded, idle until the manager is installed or updated: a third crash */
 };
 
 const char *pluginStatusToken(PluginStatus status);
@@ -30,13 +32,17 @@ const char *pluginStatusToken(PluginStatus status);
 PluginStatus decidePluginStatus(bool pluginInstalled, bool hmiRunning, bool pluginLoaded,
                                 bool hmiRestartedSinceInstall, bool hmiUpLongEnough);
 
+/* A loaded plugin that its guard keeps from working (nbt/storage/start_guard.hpp), from the
+ * record in `guardFolder`. */
+PluginStatus guardedPluginStatus(PluginStatus status, const char *guardFolder);
+
 /* On the car: finds HmiMain3D, checks libNbtManager.so in its maps, and
  * compares HmiMain3D's start time with the installed plugin library's. `hmiRoot`
  * is iDrive's plugin root (capturePaths). Off QNX: NoIdrive. */
 PluginStatus carPluginStatus(const char *hmiRoot);
 
-/* Prints "PLUGIN <token>" to `out` and returns 0. */
-int pluginStatusReport(const char *hmiRoot, FILE *out);
+/* Prints "PLUGIN <token>" to `out` and returns 0. `root`: the manager's. */
+int pluginStatusReport(const char *root, const char *hmiRoot, FILE *out);
 
 } // namespace launcher
 } // namespace nbt
