@@ -43,6 +43,19 @@ int main(int argc, char **) {
             assert(UiRenderer::itemAt(x, h * 3 / 4) == col + 5);
         }
     }
+    // Interrupt the animated cursor repeatedly while wrapping across both header buttons.
+    nbt::ui::set_motion(true);
+    for (Key key : {KeyDown, KeyUp}) {
+        for (int step = 0; step < (count + 2) * 3; ++step) {
+            s.ui.press(key);
+            now += 33;
+            assert(s.tick(now) == 1);
+            assert(s.view.screen == Apps && !s.ui.wantsExit());
+        }
+        assert(s.view.focus == 0);
+    }
+    nbt::ui::set_motion(false);
+    draw();
     assert(s.ui.appMenu.tap(s.ui, 0, true));
     draw();
     assert(s.view.appPicked);

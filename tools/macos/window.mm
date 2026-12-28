@@ -5,7 +5,6 @@
 #include <memory>
 #include <signal.h>
 #include <sys/stat.h>
-#include <unistd.h>
 
 using preview::Session;
 using namespace nbt::gui;
@@ -52,7 +51,7 @@ static bool input(Session &s, unichar key, bool down, bool repeated) {
         if (down) {
             s.ui.press(KeyDown);
         }
-    } else if (key == NSUpArrowFunctionKey || key == 'a') {
+    } else if (key == NSUpArrowFunctionKey || key == 'a' || key == NSLeftArrowFunctionKey) {
         if (down) {
             s.ui.press(KeyUp);
         }
@@ -65,10 +64,14 @@ static bool input(Session &s, unichar key, bool down, bool repeated) {
                 s.ui.release(button);
             }
         }
-    } else if (key == 27 || key == NSDeleteCharacter || key == NSLeftArrowFunctionKey ||
-               key == 'b') {
+    } else if (key == 27 || key == NSDeleteCharacter || key == 'b') {
         if (down && !repeated) {
+            // Let BACK cancel moves and dialogs without quitting from the launcher.
+            const bool atHome = s.ui.screen == Apps;
             s.ui.press(KeyBack);
+            if (atHome) {
+                s.ui.exitRequested = 0;
+            }
         }
     } else if (key == 't') {
         if (down && !repeated) {
@@ -88,9 +91,7 @@ static bool input(Session &s, unichar key, bool down, bool repeated) {
     return true;
 }
 
-// Take the same path as live key events, allowing replies and transitions to settle.
-// Advance a fixed clock for snapshots. Scheduler delays should never cause
-// the simulated phone indicator to appear earlier in one image than another.
+// Use a fixed clock so controller polling is reproducible between snapshots.
 static bool settle(Session &s, uint64_t &now) {
     for (int i = 0; i < 10; ++i) {
         const int result = s.tick(now);
@@ -110,11 +111,14 @@ static int snapshot(Session &s, const char *path, const char *keys) {
         return 1;
     }
     for (; *keys; ++keys) {
-        if (!input(s, *keys, true, false)) {
-            fprintf(stderr, "Unknown key '%c' (use a,d,e,o,b,m,u,t)\n", *keys);
+        const unichar key = *keys == '<'   ? NSLeftArrowFunctionKey
+                            : *keys == '>' ? NSRightArrowFunctionKey
+                                           : *keys;
+        if (!input(s, key, true, false)) {
+            fprintf(stderr, "Unknown key '%c' (use <,>,a,d,e,o,b,m,u,t)\n", *keys);
             return 2;
         }
-        input(s, *keys, false, false);
+        input(s, key, false, false);
         if (!settle(s, now)) {
             return 1;
         }
@@ -203,7 +207,7 @@ static void quitPreview(int) {
 }
 - (void)rightMouseDown:(NSEvent *)event {
     (void)event;
-    self.session->ui.press(KeyBack);
+    input(*self.session, 'b', true, false);
 }
 - (void)scrollWheel:(NSEvent *)event {
     if (event.momentumPhase != NSEventPhaseNone) {

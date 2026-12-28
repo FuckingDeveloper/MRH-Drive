@@ -12,6 +12,13 @@ unset NBT_SIM_ROOT MRH_STOCK
 "$bin" --snapshot "$out/settings.png" o
 "$bin" --snapshot "$out/home-again.png" da
 cmp "$out/home.png" "$out/home-again.png"
+"$bin" --snapshot "$out/right.png" '>'
+"$bin" --snapshot "$out/right-left.png" '><'
+"$bin" --snapshot "$out/from-settings.png" ob
+"$bin" --snapshot "$out/back-home.png" 'obb'
+cmp "$out/focus.png" "$out/right.png"
+cmp "$out/home.png" "$out/right-left.png"
+cmp "$out/from-settings.png" "$out/back-home.png"
 "$bin" --snapshot "$out/stock.png" t
 MRH_STOCK=1 "$bin" --snapshot "$out/initial-stock.png"
 cmp "$out/stock.png" "$out/initial-stock.png"
