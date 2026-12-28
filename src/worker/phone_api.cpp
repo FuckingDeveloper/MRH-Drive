@@ -28,14 +28,17 @@ void PhoneApi::address(const char *host, const char *bssid, bool usb) {
     snprintf(host_, sizeof(host_), "%s", host);
     snprintf(bssid_, sizeof(bssid_), "%s", bssid);
 }
-bool PhoneApi::initialize(bool door) {
+core::Status PhoneApi::initialize(bool door) {
     door_ = door;
-    if (!phones_.initialize() || !developers_.initialize()) {
-        return false;
+    if (!phones_.initialize()) {
+        return core::Status::error(errno ? errno : EIO, "the phones folder or the sync file");
+    }
+    if (!developers_.initialize()) {
+        return core::Status::error(errno ? errno : EIO, "the developers folder");
     }
     if (!door && nbt_fs_unlink(root_.legacy(), NBT_FS_PHONE_UPLOAD, "manager", NULL) &&
         errno != ENOENT) {
-        return false;
+        return core::Status::error(errno ? errno : EIO, "a package left by a phone");
     }
     snprintf(wakePath_, sizeof(wakePath_), "/dev/shmem/nbt-manager.wake");
     snprintf(heardPath_, sizeof(heardPath_), "/dev/shmem/nbt-manager.phone-heard");
@@ -48,12 +51,12 @@ bool PhoneApi::initialize(bool door) {
              .path(NBT_FS_PHONE_HEARD, "manager", NULL,
                    core::Span<char>(heardPath_, sizeof(heardPath_)))
              .ok()) {
-        return false;
+        return core::Status::error(EINVAL, "the phone record paths");
     }
 #endif
     core::Result<uint64_t> now = core::monotonicMs();
     heardMs_ = heardKeptMs_ = now.ok() ? phoneHeardRead(heardPath_, now.value()) : 0;
-    return true;
+    return core::Status();
 }
 void PhoneApi::heard(uint64_t now) {
     if (usb_) {

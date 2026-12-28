@@ -45,11 +45,13 @@ core::Status selectSlot(storage::ManagedRoot &root, SlotStore &store, nbt_manage
              static_cast<unsigned long long>(state.active.sequence), trial ? " (trial)" : "");
     // Each selection gets fresh attempts; a trial keeps counting toward rollback.
     if (!trial && state.restarts) {
+        // A full disk must not close the manager: the count stays, as in the supervisor.
         status = store.clearRestarts();
         if (!status.ok()) {
-            return status;
+            nbt_logf("restart count kept: %s (errno %d)", status.message(), status.code());
         }
         state.restarts = 0;
+        state.restart_epoch = 0;
     }
     return core::Status();
 }

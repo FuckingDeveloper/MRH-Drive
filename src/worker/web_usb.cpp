@@ -13,6 +13,9 @@ const uint64_t kAccessoryStartupMs = 5000; // the detached host acquires first
 }
 
 bool WebServer::startUsb() {
+    if (!ready_) {
+        return false;
+    }
     if (!storage::connectionAllowsUsb(storage::PhoneStore(worker_.root()).connectionMode())) {
         usbPaused_ = true; // Connection: Wi-Fi only or Off; never claim the cable
         usbModeBlocked_ = true;

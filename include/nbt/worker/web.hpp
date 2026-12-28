@@ -115,8 +115,13 @@ public:
         return api_;
     }
     core::Status initialize(bool door = false) {
-        return api_.initialize(door) ? core::Status()
-                                     : core::Status::error(5, "phone API initialization failed");
+        const core::Status status = api_.initialize(door);
+        ready_ = status.ok();
+        return status;
+    }
+    /* Phones can be served: without it nothing listens and no cable is taken. */
+    bool ready() const {
+        return ready_;
     }
     WebServer(const WebServer &) = delete;
     WebServer &operator=(const WebServer &) = delete;
@@ -166,6 +171,7 @@ private:
     bool appleSaved_;
     bool usbEnabled_;
     bool usbPaused_;
+    bool ready_ = false; // initialize() succeeded
     storage::ConnectionMode mode_;
     uint64_t nextModeMs_;
     bool usbModeBlocked_; // paused by the connection mode, not Release USB

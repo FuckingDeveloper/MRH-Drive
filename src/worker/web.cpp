@@ -96,7 +96,7 @@ bool WebServer::listeningOn(const char *interfaceName) const {
 }
 
 core::Status WebServer::open(unsigned index, const char *interfaceName, unsigned port) {
-    if (port > 65535 || !allowedInterface(interfaceName)) {
+    if (!ready_ || port > 65535 || !allowedInterface(interfaceName)) { // no phone store: none
         return core::Status::error(EINVAL, "invalid web listener");
     }
     Listener &l = listeners_[index];

@@ -266,8 +266,7 @@ int filesReply(UiController &ui, int kind, const char *reply, uint64_t now) {
                                  : kind == R_FILES_USB ? parseUsb(f, reply)
                                                        : !strcmp(reply, "OK"));
     if (!valid) {
-        ui.fail(1, text(T_WORKER_PROTOCOL_ERROR));
-        return -1;
+        return ui.protocolError(kind);
     }
     switch (kind) {
     case R_FILES:

@@ -273,22 +273,46 @@ class ManagerStageTests(unittest.TestCase):
         self.assertEqual(self.state()["phase"], "pending")
         self.assertEqual(int(self.state()["highwater"]), 5)
 
-    def test_manager_stage_refuses_pending_app_transaction_and_unsafe_record(self):
+    def test_manager_stage_names_a_leftover_app_transaction_and_an_unsafe_record(self):
+        # Neither refuses the update (NBTFoundry/manager#18: one application's files kept
+        # the fixed manager out); only an application being updated right now does.
         self.baseline()
         self.bridge_app()
         self.bridge_release(2)
+        holder = subprocess.Popen(["python3", "-c", "import fcntl, sys, time\n"
+                                   "f = open(sys.argv[1], 'a+b')\nfcntl.lockf(f, fcntl.LOCK_EX)\n"
+                                   "print('locked', flush=True)\ntime.sleep(60)\n",
+                                   self.root / "state/test/lock"], stdout=subprocess.PIPE)
+        try:
+            self.assertEqual(holder.stdout.readline(), b"locked\n")
+            (self.root / "state/test/lock").chmod(0o600)
+            result = self.stage("update")
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b"test: application update or recovery in progress", result.stderr)
+            self.assertEqual(self.state()["phase"], "stable")
+        finally:
+            holder.kill()
+            holder.wait()
+            holder.stdout.close()
         journal = self.root / "state/test/journal"
         journal.write_text("interrupted")
         journal.chmod(0o600)
-        self.assertIn(b"test: application update or recovery", self.stage("update").stderr)
+        result = self.stage("update")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b"Not checked: test: an interrupted update is left", result.stderr)
+        self.assertEqual(journal.read_text(), "interrupted")  # its own recovery's, untouched
+        self.assertEqual(self.state()["phase"], "pending")
+        self.assertEqual(run(STORE, self.root, "rollback", 1).returncode, 0)
         journal.unlink()
         record = self.root / "state/test/installed"
         victim = self.victim.read_bytes()
         record.unlink()
         record.symlink_to(self.victim)
-        self.assertIn(b"test: invalid installed record", self.stage("update").stderr)
+        result = self.stage("update")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b"Not checked: test: invalid installed record", result.stderr)
         self.assertEqual(self.victim.read_bytes(), victim)
-        self.assertEqual(self.state()["phase"], "stable")
+        self.assertEqual(self.state()["phase"], "pending")
 
     def test_initial_activation_retry_requires_complete_verified_slot(self):
         self.upload(1)
@@ -855,8 +879,10 @@ class ManagerStageTests(unittest.TestCase):
                 self.assertEqual(run(STORE, self.root, "rollback", 1).returncode, 0)
 
     def worker(self, healthy):
+        # Unhealthy: gone after HELLO. One that answers, `ERR list` too, is alive
+        # (tests/test_bad_state.py, test_manager_gui.py).
         path = Path(self.tmp.name) / ("worker-good" if healthy else "worker-bad")
-        reply = "APPS\\t0\\n" if healthy else "ERR list\\n"
+        reply = "APPS\\t0\\n"
         path.write_text('''#!/usr/bin/python3
 import os, sys
 fd, root = int(sys.argv[2]), sys.argv[4]
@@ -869,6 +895,7 @@ def line():
     return data
 if line() != b"HELLO 1\\n": sys.exit(1)
 os.write(fd, b"HELLO\\t1\\n")
+if not ''' + repr(healthy) + ''': sys.exit(1)
 open(root + "/worker-started", "w").close()
 while True:
     request = line()

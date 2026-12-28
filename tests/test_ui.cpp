@@ -575,7 +575,9 @@ static void test_application_needing_an_update(void) {
         CHECK(initUi(&other, "lo", 0) == 0);
         Request request;
         CHECK(other.nextRequest(now, request) == 1 && !strcmp(request.command, "LIST"));
-        CHECK(other.reply(bad[i], now) == -1);
+        /* ... the worker's, not the driver's: said, with Retry, and the worker stays. */
+        CHECK(other.reply(bad[i], now) == 1 && !other.fatal && other.screen == nbt::gui::Error &&
+              view_contains(&other, "Cannot list applications"));
     }
 }
 
@@ -884,11 +886,12 @@ static void test_open_after_install(void) {
     exchange(&car, "LIST", "APPS\t2\tother\tfresh");
     exchange(&car, "RUNNING status", "RUNNING\t1\tfresh");
     CHECK(!car.fatal && !car.listStale && car.running[1] && car.queued != nbt::gui::R_LIST);
-    /* Malformed is still fatal: a listed application twice, a bad name. */
+    /* Malformed is still an error, with Retry: a listed application twice, a bad name. */
     now += nbt::gui::kPollMs;
     Request request;
     CHECK(car.nextRequest(now, request) == 1 && !strcmp(request.command, "RUNNING status"));
-    CHECK(car.reply("RUNNING\t3\tfresh\tnew\tfresh", now) == -1 && car.fatal);
+    CHECK(car.reply("RUNNING\t3\tfresh\tnew\tfresh", now) == 1 && !car.fatal &&
+          car.screen == nbt::gui::Error);
 }
 
 /* An App shortcut's application starting (shortcut_ui.hpp): "Starting
@@ -2488,6 +2491,9 @@ static void test_pairing_timeout(void) {
     exchange(&none, "CANCEL", "OK");
 }
 
+/* A reply the GUI cannot read. To the driver's request (SESSION) it is fatal. To what the
+ * GUI asks by itself the worker answered, so it stays (NBTFoundry/manager#18): the lists say
+ * so with Retry, a STATUS is left out and asked again. */
 static void expect_fatal(const char *list_reply, const char *running_reply,
                          const char *session_reply, const char *status_reply) {
     UiController ui;
@@ -2495,16 +2501,22 @@ static void expect_fatal(const char *list_reply, const char *running_reply,
     unsigned timeout;
     CHECK(initUi(&ui, "lo", 0) == 0);
     CHECK(nextRequest(&ui, now, command, sizeof(command), &timeout) == 1);
-    if (list_reply) {
-        CHECK(replyUi(&ui, list_reply, now) == -1);
-        goto fatal;
+    if (list_reply || running_reply) {
+        if (running_reply) {
+            CHECK(replyUi(&ui, "APPS\t2\tdemo\ttest", now) == 0);
+            CHECK(nextRequest(&ui, now, command, sizeof(command), &timeout) == 1);
+        }
+        CHECK(replyUi(&ui, list_reply ? list_reply : running_reply, now) == 1);
+        CHECK(ui.screen == nbt::gui::Error && !ui.fatal && view_contains(&ui, "Retry") &&
+              view_contains(&ui, "Cannot list applications"));
+        press(&ui, nbt::gui::KeySelect, 1);
+        exchange(&ui, "LIST", "APPS\t0");
+        exchange(&ui, "RUNNING status", "RUNNING\t0");
+        CHECK(ui.screen == nbt::gui::Apps);
+        return;
     }
     CHECK(replyUi(&ui, "APPS\t2\tdemo\ttest", now) == 0);
     CHECK(nextRequest(&ui, now, command, sizeof(command), &timeout) == 1);
-    if (running_reply) {
-        CHECK(replyUi(&ui, running_reply, now) == -1);
-        goto fatal;
-    }
     CHECK(replyUi(&ui, "RUNNING\t0", now) == 0);
     ui.queued = nbt::gui::R_SESSION; /* as open_session */
     CHECK(nextRequest(&ui, now, command, sizeof(command), &timeout) == 1);
@@ -2514,7 +2526,12 @@ static void expect_fatal(const char *list_reply, const char *running_reply,
     }
     CHECK(replyUi(&ui, "SESSION\t127.0.0.1:1", now) == 0);
     CHECK(nextRequest(&ui, now, command, sizeof(command), &timeout) == 1);
-    CHECK(replyUi(&ui, status_reply, now) == -1);
+    {
+        const nbt::gui::Screen before = ui.screen;
+        CHECK(!strcmp(command, "STATUS") && replyUi(&ui, status_reply, now) == 1);
+        CHECK(ui.screen == before && before != nbt::gui::Error && !ui.fatal && !ui.outstanding);
+    }
+    return;
 fatal:
     CHECK(ui.screen == nbt::gui::Error && ui.fatal && view_contains(&ui, "protocol"));
     CHECK(!ui.hasWifi());

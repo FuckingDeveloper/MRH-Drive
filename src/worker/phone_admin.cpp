@@ -44,6 +44,9 @@ core::Status IpcDispatcher::handlePhone(const char *command, uint64_t now) {
         web_.releaseUsb();
         ok = phones.setUsbEnabled(false);
         snprintf(output, sizeof(output), "OK\n");
+    } else if (!web_.ready() && !strncmp(command, "PHONE OPEN", 10)) {
+        snprintf(output, sizeof(output), "ERR phones\n"); // no store to pair into (daemon.cpp)
+        ok = true;
     } else if (!strcmp(command, "PHONE OPEN USB") || !strcmp(command, "PHONE OPEN")) {
         // The mode forbids this transport: say which mode, not "USB busy" or a
         // Wi-Fi window no phone can reach (the car shows Connection is set to …).

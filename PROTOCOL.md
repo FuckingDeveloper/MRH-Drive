@@ -7,7 +7,7 @@ Commands in protocol 1:
 
 | Command | Purpose |
 | --- | --- |
-| `LIST` | List provisioned application IDs: `APPS`, a count (at most 64: one more is refused when it is installed), then the names. A name followed by `\|update` is an application this manager does not run until it is updated ("Disabled until updated"). |
+| `LIST` | List provisioned application IDs: `APPS`, a count (at most 64: one more is refused when it is installed), then the names. A name followed by `\|update` is an application this manager does not run until it is updated ("Disabled until updated"). One application never costs the others their place: a profile that is not the manager's own private file (a folder, a link, writable by others) is left out, never loaded, and the debug log names it, as it says how many are beyond the 64 listed; `REMOVE` takes either by name. `ERR list` only when the profiles' folder itself cannot be read. |
 | `SESSION <app> <interface> <port>` | Open a local install waiting session. Production uses `wfd0:8080`, coordinating MOST `0xA0.03` (`WLANState3` / `SelectWLANState3` / `WLANConfiguration`) and verifying `wfd0` link/IP readiness before replying (`ERR network-unavailable` on failure, leaving CarPlay `0xA0.01` / `uap0` untouched; the group stays on after `CANCEL`, expiry or exit, [docs/android-auto-wifi.md](docs/android-auto-wifi.md)); tests also permit `lo` and an ephemeral port. Reply: `SESSION\t<IPv4:port>`, then `\t<ssid>\t<passphrase>` when available. No HTTP credential is issued. Clear the response after use; show the passphrase only inside the Wi-Fi QR. |
 | `SESSION <interface> <port>` | Generic waiting session: the verified package names the application. A paired phone can also upload while the manager is on its main menu. |
 | `STATUS` | Return manager state, selected app, installed and proposed versions, proposed sequence, package digest and status text. A reviewed or installing package may add a ninth field (its developer key's name, `-` for the apps key), a tenth (`perm:<hex>:<hex>`, its permissions) and an eleventh (`run:<index>:<total>`, its place in a phone's update run, "Update runs", or in an update batch's installs; `batch:<count>` at a batch's review and `batch:<count>:<installed>` at its end, `recv:<received>:<count>` while its packages arrive, "Update batches"; the ninth and tenth are then always there). |
@@ -25,7 +25,7 @@ Commands in protocol 1:
 | `SET <app> <key> <value>` | Choose one of a declared setting's values; startup-only applications read it when they next start; live-settings apps can re-read the snapshot. `ERR settings` for an undeclared key or a value that is not one of its choices. |
 | `APPROVE <package-sha256> normal` | Approve the exact verified package: an application installs at any sequence, older or the same as the installed one too (the record's highwater keeps the highest); NBT Manager itself only goes forward. `recovery` in place of `normal` (managers before 0.20.2: an older release) is accepted and the same. Replies `OK installing` once accepted. |
 | `CANCEL` | Close the session, abort an upload in progress and discard its staged upload. |
-| `QUIT` | Stop the worker. |
+| `QUIT` | Stop the worker (status 0). The GUI never sends it: it closes its end of the channel, and the worker ends with status 0 too (`exit (control channel closed)` in the debug log). Any other end is a failure: status 1, the cause in the debug log (`exit (failed: <cause>, errno <n>), status 1`) and on standard error. |
 | `SETUP` | Bring the stable launcher and the iDrive plugin to the active, confirmed manager release (see "The manager's own installation"). It runs on the worker's job: the reply comes when it ends, and later commands wait for it. `SETUP\tcurrent`, `SETUP\tlauncher`, `SETUP\tplugin` or `SETUP\tboth` (what was replaced); `SETUP\ttrial` while an update is on trial and `SETUP\tbusy` during an application update, a verification or a copy (ask again later); `ERR setup`, with the reason in the debug log. |
 | `IDRIVE RESTART` | Restart iDrive (`OnOffDSICommander appreset`), which restarts this manager with it. Sent only when the driver chose Restart iDrive on the car. `OK` once started, `ERR restart`. |
 | `SSH ENABLE` | Start the head unit's SSH, telnet and qconn as root until the next restart, as an SSH unlock does: `OPT_DEBUG` (package 0, which hosts `inetd` and `qconn`) is requested to run on the process manager. Nothing is written on any filesystem, and the package's configured state is stopped, so a restart closes them again. Sent only when the driver chose Enable SSH in Settings > Tools ([docs/system-tools.md](docs/system-tools.md)). `OK` once requested, `ERR ssh`. |
@@ -71,6 +71,8 @@ In a generic session the upload is staged in `state/manager/session.upload`. Whe
 `APPROVE` is meaningful only after a session has verified a package, and is bound to that package's SHA-256. A client must not expose this command to HTTP. The worker recovers an application before selecting it for a session or starting it; startup does not currently scan and recover all provisioned applications.
 
 Running applications outlive the worker. `START` launches the worker binary as `--host <app>`, detached from the worker (double fork, own session). The host takes an exclusive lock on `state/<app>/host.lock` for its lifetime (a second host for the same application exits with status 3), recovers an interrupted transaction under the application's transaction lock, starts the application with the contract below and watches its heartbeats. It ends when the application exits or breaks the contract; on `SIGTERM` it first stops the application (`SIGTERM`, then `SIGKILL` after five seconds), reading its output meanwhile so that what it writes as it ends reaches its log. "Running" means the host lock is held, and the worker signals only the pid the kernel reports as its holder. If a host is killed, its application sees the heartbeat pipe close and exits.
+
+A command whose handler fails (a reply that does not fit, a value it cannot format) is answered `ERR internal`, logged, and the worker serves the next one. Only the channel itself ends the worker: a reply that cannot be written, input that is no command.
 
 Commands do not wait for an application to exit, so the control channel stays responsive. `STOP` sends `SIGTERM` to the host; the worker's loop sends `SIGKILL` to a host still running after eight seconds and reports failure after fifteen. `STATUS` reports `Stopping application` and then `Application stopped`. Installing over a running application stops its host first, checks the candidate's health as the worker's own child, then starts a new host for it; a failed candidate is restored and the previous version restarted in a host. After `OK installing`, the state is `3` (installing) while the worker stops a running application, installs the package, starts the candidate and checks its health. A failed candidate start or health check also stays in state `3` while the previous executable is restored. The outcome is state `4` or `5` with a message. `APPROVE` returns `ERR install` only when it is not accepted: wrong digest, no verified package, an expired session, or while the worker is still stopping an application that failed its lifecycle contract. Approval during a requested `STOP` is accepted, and the application stays stopped after installation. `START`, `STOP` and new sessions are refused while an installation is in progress. Worker shutdown still stops a child synchronously.
 
@@ -785,10 +787,16 @@ The GUI reads the iDrive controller over MOST ([docs/controller-input.md](docs/c
 
 The manager GUI accepts `--ready-fd`, `--lease-fd` and `--worker-fd` from the
 launcher. It holds the lease and emits a heartbeat only after the worker
-handshake and a successful `LIST` request. It repeats `LIST` while the channel
-is idle. Once ready, a worker's `ERR list` reply to that idle check still
-counts as a response for the heartbeat. The GUI exits with status 1 if the
-worker stops responding, sends a malformed reply or closes the channel. The
+handshake and an answered `LIST` request. It repeats `LIST` while the channel
+is idle. Any answer in time counts for the heartbeat, the first one too: a
+worker that answers `ERR list` is alive (up to 0.57.1 that first answer ended
+the GUI, and the launcher started both again for good, NBTFoundry/manager#18).
+A reply the GUI cannot read to a request it sends by itself (`LIST`,
+`RUNNING`, `STATUS`, `PROGRESS`, `PHONE STATUS`, `SETUP`, `FILES USB`) never
+ends the worker either: the lists show "Cannot list applications" with Retry,
+the others keep what the last good reply showed, and the debug log says so
+once. The GUI exits with status 1 if the worker stops responding or closes the
+channel, or sends a malformed reply to the driver's own request. The
 launcher stops the worker and restarts both. The GUI also exits when the readiness
 pipe closes. The ordinary unsupervised preview closes after 15
 seconds; the supervised preview currently closes after 45 seconds.
@@ -890,7 +898,7 @@ total request deadline of 10 minutes plus 1 ms per KiB of body. Each request own
 | Route | Body | Success body / behavior | Door |
 | --- | --- | --- | --- |
 | `GET /v1/nonce` | empty | `NBT-REQ-1\n`, next nonce in header | Yes |
-| `GET /v1/apps` | empty | `APPS\t<count>\n`, then `id\tversion\tsequence\t<0\|1 running>\n` per app (0-64; phone apps up to 0.12.0 take 16) | Yes |
+| `GET /v1/apps` | empty | `APPS\t<count>\n`, then `id\tversion\tsequence\t<0\|1 running>\n` per app (0-64; phone apps up to 0.12.0 take 16); an application whose installed record cannot be read is listed as `unknown`, sequence `0`, so the others stay and it can be uninstalled | Yes |
 | `POST /v1/settings/read` | `app\n` | `SETTINGS\t<count>\n`, then `key\|label\|value\|choice,choice\n` per setting | Yes |
 | `POST /v1/settings/set` | `app\tkey\tvalue\n` | `OK\n`; declared choice applied under the app transaction lock, without a car prompt | Yes |
 | `POST /v1/autostart` | `app\n`, or `app\t<on\|off>\n` | `AUTOSTART\t<off\|on>\t<ready\|blocked>\n`, or `OK\n` once saved (the pause stays until a start by hand); 400 for anything but an installed application and `on`/`off`, 409 while it is being updated ("Autostart") | Yes |

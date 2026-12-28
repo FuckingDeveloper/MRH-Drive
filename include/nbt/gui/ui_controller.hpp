@@ -165,7 +165,11 @@ public:
     int nextRequest(uint64_t nowMs, Request &request);
     /* The worker command for request `kind` (ui_commands.cpp): 0, else -1. */
     int formatCommand(int kind, char *command, size_t size);
+    /* 0: taken. 1: not understood, but to a request the GUI sends by itself (LIST, RUNNING,
+     * STATUS, PROGRESS, PHONE STATUS, SETUP, FILES USB): the worker answered, so it stays and
+     * the next one is asked. -1: a protocol error on the driver's own request, fatal. */
     int reply(const char *reply, uint64_t nowMs);
+    int protocolError(int kind);
     void requestFailed();
     /* Takes the worker's reply when it is there, else submits the next request. */
     void pump(WorkerChannel &channel);
@@ -343,6 +347,7 @@ public:
     unsigned deferredSerial = 0;
     uint64_t deferredMs = 0;
     int fatal;
+    unsigned unreadReplies = 0; // replies not understood since the last one that was
     int exitRequested;
     int handover;
     int appRun = 0;             // the handed-over application: 1 started, 2 seen running, 3 ended

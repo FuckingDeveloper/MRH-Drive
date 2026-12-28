@@ -403,10 +403,23 @@ int nbt_fs_manager_operation_lock(nbt_fs *fs);
  * an unlocked descriptor of the lock file when the lock's holder is this
  * process's parent; otherwise -1 with errno EBUSY. Closing it releases nothing. */
 int nbt_fs_manager_operation_parent(nbt_fs *fs);
+/* What a listing left out: one application's files never cost the others theirs. */
+typedef struct {
+    unsigned skipped; /* profiles that are no private file of the manager's: never trusted, never
+                         loaded */
+    unsigned dropped; /* safe ones beyond NBT_APP_LIST_MAX, the last by name */
+    char first_skipped[NBT_APP_NAME_MAX + 1]; /* the first skipped by name, to log and to remove */
+    int skipped_errno;                        /* why that one */
+} nbt_fs_list_report;
 /* The installed applications (their profiles), sorted, without the manager's
  * own (nbt/bundled.h). */
 /* Sorted by name; of more than NBT_APP_LIST_MAX, the first ones: a manager that still opens can
- * uninstall. The count, or -1. */
+ * uninstall. A profile that is not a private file of the manager's (a folder, a link, writable
+ * by others) is left out and the rest listed: REMOVE takes it by name (nbt_fs_app_remove). The
+ * count, or -1 when the profiles' folder itself cannot be read. */
 int nbt_fs_list_apps(nbt_fs *fs, char names[NBT_APP_LIST_MAX][NBT_APP_NAME_MAX + 1]);
+/* The same, saying in `report` (may be NULL) what it left out. */
+int nbt_fs_list_apps_report(nbt_fs *fs, char names[NBT_APP_LIST_MAX][NBT_APP_NAME_MAX + 1],
+                            nbt_fs_list_report *report);
 
 #endif

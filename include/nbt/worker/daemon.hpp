@@ -31,6 +31,9 @@ public:
 
 private:
     void logChanges();
+    /* The phone API, tried again while it cannot start: the worker runs without it. */
+    void startPhones(uint64_t nowMs);
+    core::Status pendingReply(uint64_t nowMs);
 
     storage::ManagedRoot root_;
     process::RealChildRunner children_;
@@ -46,6 +49,8 @@ private:
     bool loggedOpened_;
     char loggedMessage_[128];
     PhoneGroup phoneGroup_;
+    uint64_t nextPhonesMs_ = 0;
+    int phonesError_ = 0; // the cause last logged
 };
 
 int doorMain(const char *root, int argc, char **argv);

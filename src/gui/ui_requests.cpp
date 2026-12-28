@@ -30,7 +30,8 @@ int UiController::reply(const char *replyText, uint64_t nowMs) {
     const int kind = outstanding;
     outstanding = R_NONE;
     if (kind >= R_PHONE_STATUS) {
-        return phoneReply(*this, kind, replyText, nowMs);
+        const int taken = phoneReply(*this, kind, replyText, nowMs);
+        return taken < 0 && !fatal ? protocolError(kind) : taken;
     }
     switch (kind) {
     case R_LIST:
@@ -270,9 +271,7 @@ int UiController::reply(const char *replyText, uint64_t nowMs) {
     default:
         break;
     }
-    fail(1, text(T_WORKER_PROTOCOL_ERROR));
-    clearSecrets();
-    return -1;
+    return protocolError(kind);
 }
 
 void UiController::pump(WorkerChannel &channel) {
@@ -280,15 +279,22 @@ void UiController::pump(WorkerChannel &channel) {
     char command[kCommandMax];
     bool ok = false;
     if (channel.take(replyText, sizeof(replyText), &ok, command, sizeof(command))) {
-        if (ok) {
-            const core::Result<uint64_t> replyTime = core::monotonicMs();
-            if (replyTime.get() && !reply(replyText, replyTime.value())) {
-                return;
+        const core::Result<uint64_t> replyTime = core::monotonicMs();
+        const int taken = ok && replyTime.get() ? reply(replyText, replyTime.value()) : -1;
+        if (!taken) {
+            unreadReplies = 0;
+            return;
+        }
+        if (taken > 0) { // answered, so alive: said once, until a reply is read again
+            if (!unreadReplies++) {
+                nbt_logf("worker request %.*s: its reply not understood; the worker stays",
+                         static_cast<int>(strcspn(command, " ")), command);
             }
+            return;
         }
         nbt_logf("worker request %.*s failed%s", static_cast<int>(strcspn(command, " ")), command,
                  ok ? ": its reply not understood" : "");
-        channel.stop(); // a failed or garbled reply ends the channel, as it did the client
+        channel.stop(); // no reply, or a garbled one to the driver's request: both end
         requestFailed();
         return;
     }

@@ -16,7 +16,8 @@ public:
     bool door() const {
         return door_;
     }
-    bool initialize(bool door = false);
+    /* Names what failed: the worker then runs without phones and tries again (daemon.cpp). */
+    core::Status initialize(bool door = false);
     /* The listener a request came through: its address and access point (BSSID). */
     void address(const char *host, const char *bssid, bool usb = false);
     bool begin(const http::Request &request, uint64_t now);

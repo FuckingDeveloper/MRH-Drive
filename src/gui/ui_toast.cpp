@@ -89,6 +89,27 @@ void UiController::abortApp(TextId why) {
     }
 }
 
+/* A worker that answers lives: one reply the GUI cannot read, to a request it repeats by
+ * itself, never ends them both (NBTFoundry/manager#18: the launcher started them again, to
+ * the same reply, until a reinstall). The lists say so and offer Retry; the others keep
+ * what the last good reply showed. */
+int UiController::protocolError(int kind) {
+    if (kind == R_LIST || kind == R_RUNNING) {
+        fail(0, text(T_CANNOT_LIST));
+        return 1;
+    }
+    if (kind == R_STATUS || kind == R_PROGRESS || kind == R_PHONE_STATUS || kind == R_SETUP ||
+        kind == R_FILES_USB) {
+        if (kind == R_PHONE_STATUS && screen == Apps && !queued && !holding) {
+            queued = R_STATUS; // the rest of the second's round all the same
+        }
+        return 1;
+    }
+    fail(1, text(T_WORKER_PROTOCOL_ERROR));
+    clearSecrets();
+    return -1;
+}
+
 void UiController::requestFailed() {
     fail(1, text(T_WORKER_UNAVAILABLE));
     clearSecrets();

@@ -6,3 +6,6 @@ v0.56.1 tests/test_controller_feed.cpp: a finger resting on a number key (1) is 
 v0.56.1 tests/test_app_host.py: the same in one message (key 8 sent as pressed, 2); every other test in it is unchanged
 v0.56.1 tests/test_bridge.cpp: the list of what the manager offers has one more word, number-keys; every other test in it is unchanged
 v0.56.1 tests/test_release.py: the same list in a release's description; every other test in it is unchanged
+v0.57.1 tests/test_manager_gui.py: a worker that answers `ERR list` to the first LIST is alive and the GUI reports ready (NBTFoundry/manager#18); the unhealthy worker of test_supervised_gui_does_not_report_ready_when_worker_fails is a silent one. Every other test in it is unchanged
+v0.57.1 tests/test_manager_stage.py: the unhealthy worker of test_candidate_worker_failure_rolls_back ends after HELLO instead of answering `ERR list`; an application's leftover journal or invalid installed record no longer refuses a manager update, it is named (test_manager_stage_names_a_leftover_app_transaction_and_an_unsafe_record). Every other test in it is unchanged
+v0.57.1 tests/test_ui.cpp: a reply the menu cannot read to LIST, RUNNING or STATUS is no fatal protocol error any more: the lists show Cannot list applications with Retry, a STATUS is asked again. Replies to the driver's own requests stay fatal

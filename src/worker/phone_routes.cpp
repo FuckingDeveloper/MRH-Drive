@@ -31,14 +31,16 @@ int phoneApplications(Worker &worker, core::Span<char> out) {
     size_t used = 0;
     int listed = 0;
     for (; listed < count; ++listed) {
+        // One application's record never costs the phone its list: unreadable, it is
+        // listed as version "unknown", sequence 0, to be uninstalled or installed again.
         nbt_installed installed;
         core::Result<bool> running = worker.running(names[listed]);
-        if (!running.ok() || nbt_tx_installed(worker.root().legacy(), names[listed], &installed)) {
-            return 503;
-        }
-        const int n =
-            snprintf(row, sizeof(row), "%s\t%s\t%llu\t%d\n", names[listed], installed.version,
-                     static_cast<unsigned long long>(installed.sequence), running.value() ? 1 : 0);
+        const bool known = !nbt_tx_installed(worker.root().legacy(), names[listed], &installed) &&
+                           installed.version[0];
+        const int n = snprintf(row, sizeof(row), "%s\t%s\t%llu\t%d\n", names[listed],
+                               known ? installed.version : "unknown",
+                               known ? static_cast<unsigned long long>(installed.sequence) : 0ull,
+                               running.ok() && running.value() ? 1 : 0);
         if (n < 0 || static_cast<size_t>(n) >= sizeof(row)) {
             return 500;
         }

@@ -38,4 +38,8 @@ gone; the last release's own tests run against every change (docs/manager-releas
 | Updates everything at once from the phone | | `tests/test_transaction.py: test_an_update_batch_is_reviewed_once_as_a_list` |
 | Updates the manager; a bad update goes back by itself | | `tests/test_manager_stage.py: test_signed_initial_update_and_rollback` |
 | Removes an application and nothing else | | `tests/test_app_provision.py: test_uninstall_removes_everything_of_the_application_only` |
+| Opens the manager whatever an application left on the car (a 17th application, a broken profile or record), and updates it | 0.46.0 to 0.47.1 | `tests/test_bad_state.py: test_more_applications_than_the_list_holds`, `tests/test_bad_state.py: test_a_profile_that_is_a_symbolic_link`, `tests/test_bad_state.py: test_installed_records_that_cannot_be_read`, `tests/test_bad_state.py: test_an_interrupted_update_left_behind` |
+| Opens the manager when phones cannot be served or the disk is full | | `tests/test_bad_state.py: test_a_phones_folder_others_may_write`, `tests/test_bad_state.py: test_a_restart_count_that_cannot_be_cleared` |
+| Keeps the manager open when the worker answers something the menu cannot read | 0.46.0 to 0.47.1 | `tests/test_manager_gui.py: test_gui_keeps_a_worker_whose_answer_it_cannot_read`, `tests/test_session.cpp: test_a_failed_command_is_answered_and_the_worker_goes_on` |
+| Closes the manager without a crash report | | `tests/test_bad_state.py: test_the_gui_closing_its_channel_is_no_failure` |
 | Uses the number keys as a game's controls | | `tests/test_controller_feed.cpp`, `tests/test_capture_shim.py: test_active_shim_suppresses_expires_and_escapes` |

@@ -618,6 +618,8 @@ open(root + "/stopped", "w").close()
         self.assertEqual(result.returncode, 2)
 
     def test_supervised_gui_does_not_report_ready_when_worker_fails(self):
+        # A worker that says nothing: one that answers, `ERR list` too, is alive
+        # (test_gui_keeps_a_worker_whose_answer_it_cannot_read).
         try:
             left, right = socket.socketpair()
         except PermissionError:
@@ -626,14 +628,14 @@ open(root + "/stopped", "w").close()
         right.close()
         bad_worker = Path(self.tmp.name) / "bad-worker"
         bad_worker.write_text('''#!/usr/bin/python3
-import os
+import os, time
 fd = 3
 while os.read(fd, 1) != b"\\n":
     pass
 os.write(fd, b"HELLO\\t1\\n")
 while os.read(fd, 1) != b"\\n":
     pass
-os.write(fd, b"ERR list\\n")
+time.sleep(30)
 ''')
         bad_worker.chmod(0o700)
         lease = os.open(self.root / "lease", os.O_CREAT | os.O_RDWR, 0o600)
@@ -652,6 +654,124 @@ os.write(fd, b"ERR list\\n")
             for fd in (reader, writer, lease):
                 if fd >= 0:
                     os.close(fd)
+
+    def scripted_worker(self, request, reply, first=1, count=0):
+        """A worker that answers `reply` to `request`, from its `first` one on, `count`
+        times (0: always), and everything else as a healthy one; silent once
+        <root>/silent exists. Its requests are kept in <root>/requests."""
+        worker = Path(self.tmp.name) / "scripted-worker"
+        worker.write_text('''#!/usr/bin/python3
+import os, sys, time
+fd, root = int(sys.argv[2]), sys.argv[4]
+REQUEST, REPLY, FIRST, COUNT = %r, %r, %d, %d
+GOOD = {b"LIST": b"APPS\\t0", b"RUNNING status": b"RUNNING\\t0", b"SERVICES": b"SERVICES\\t0",
+        b"PHONE STATUS": b"PHONE\\tnone", b"SETUP": b"SETUP\\tcurrent",
+        b"STATUS": b"STATUS\\t0\\t-\\t-\\t-\\t0\\t-\\tIdle"}
+with open(root + "/starts", "a") as output:
+    output.write(str(os.getpid()) + "\\n")
+seen, pending = 0, b""
+while True:
+    data = os.read(fd, 1024)
+    if not data:
+        break
+    pending += data
+    while b"\\n" in pending:
+        line, pending = pending.split(b"\\n", 1)
+        with open(root + "/requests", "ab") as output:
+            output.write(line + b"\\n")
+        if os.path.exists(root + "/silent"):
+            time.sleep(30)
+        if line == b"HELLO 1":
+            os.write(fd, b"HELLO\\t1\\n")
+            continue
+        if line == REQUEST:
+            seen += 1
+            if seen >= FIRST and (not COUNT or seen < FIRST + COUNT):
+                os.write(fd, REPLY + b"\\n")
+                continue
+        if line not in GOOD:
+            sys.exit(1)
+        os.write(fd, GOOD[line] + b"\\n")
+open(root + "/stopped", "w").close()
+''' % (request, reply, first, count))
+        worker.chmod(0o700)
+        return worker
+
+    def supervised(self, worker):
+        """The GUI as the launcher starts it; (process, the heartbeat's reading end)."""
+        lease = os.open(self.root / "lease", os.O_CREAT | os.O_RDWR, 0o600)
+        reader, writer = os.pipe()
+        self.addCleanup(os.close, lease)
+        self.addCleanup(os.close, reader)
+        process = subprocess.Popen([GUI, "--test-root", self.root, "--test-worker", worker,
+                                    "--ready-fd", str(writer), "--lease-fd", str(lease)],
+                                   pass_fds=(writer, lease), env=self.env)
+        self.processes.append(process)
+        os.close(writer)
+        return process, reader
+
+    def test_gui_keeps_a_worker_whose_answer_it_cannot_read(self):
+        """NBTFoundry/manager#18: one `ERR list` to the first LIST and the GUI ended its
+        worker, for the launcher to start both again to the same answer. A worker that
+        answers is alive, whatever it says to what the GUI asks by itself; the menu shows
+        what it can."""
+        try:
+            left, right = socket.socketpair()
+        except PermissionError:
+            self.skipTest("sandbox blocks local socket traffic")
+        left.close()
+        right.close()
+        cases = (("the first LIST, the channel's", b"LIST", 1, 1, "screen loading -> apps"),
+                 ("the menu's LIST", b"LIST", 2, 1, "screen loading -> error: Cannot list applications"),
+                 ("every STATUS", b"STATUS", 1, 0, "screen loading -> apps"),
+                 ("every PHONE STATUS", b"PHONE STATUS", 1, 0, "screen loading -> apps"))
+        for what, request, first, count, shown in cases:
+            for reply in (b"ERR x", b"garbage %% not a reply"):
+                with self.subTest(request=what, reply=reply):
+                    for name in ("starts", "requests", "stopped", "lease"):
+                        (self.root / name).unlink(missing_ok=True)
+                    debug = self.root / "manager" / "debug.log"
+                    debug.write_text("")
+                    debug.chmod(0o600)
+                    process, reader = self.supervised(self.scripted_worker(request, reply, first, count))
+                    beats, until = 0, time.monotonic() + 4.5
+                    while time.monotonic() < until:  # never 3 s without one: the launcher's limit
+                        self.assertTrue(select.select([reader], [], [], 3)[0], debug.read_text())
+                        data = os.read(reader, 16)
+                        self.assertTrue(data and set(data) == {ord("R")}, debug.read_text())
+                        beats += len(data)
+                    self.assertGreaterEqual(beats, 3)
+                    self.assertIsNone(process.poll(), debug.read_text())
+                    self.assertIn(shown, debug.read_text())
+                    self.assertEqual(len((self.root / "starts").read_text().splitlines()), 1)
+                    self.assertFalse((self.root / "stopped").exists())
+                    asked = (self.root / "requests").read_bytes().splitlines()
+                    self.assertGreaterEqual(asked.count(request), first + 1)  # and asked again
+                    if count == 0:
+                        self.assertIn("its reply not understood; the worker stays", debug.read_text())
+                        self.assertIn(b"RUNNING status", asked[-8:])  # the menu's round goes on
+                    process.terminate()
+                    self.assertEqual(process.wait(timeout=10), 0)
+
+    def test_gui_ends_with_a_worker_that_goes_silent(self):
+        # ... while one that stops answering is still replaced: the GUI ends (status 1)
+        # and the launcher starts both again.
+        try:
+            left, right = socket.socketpair()
+        except PermissionError:
+            self.skipTest("sandbox blocks local socket traffic")
+        left.close()
+        right.close()
+        debug = self.root / "manager" / "debug.log"
+        debug.write_text("")
+        debug.chmod(0o600)
+        process, reader = self.supervised(self.scripted_worker(b"none", b"-"))
+        for _ in range(2):
+            self.assertTrue(select.select([reader], [], [], 8)[0])
+            self.assertEqual(os.read(reader, 1), b"R")
+        (self.root / "silent").touch()
+        self.assertEqual(process.wait(timeout=12), 1)
+        self.assertIn("exit (worker channel lost), status 1", debug.read_text())
 
     def test_worker_death_ends_the_gui_without_a_respawn(self):
         # The launcher owns the worker: the GUI never starts another one. A lost

@@ -246,11 +246,7 @@ int phoneReply(UiController &ui, int kind, const char *reply, uint64_t now) {
     } else {
         ok = false;
     }
-    if (ok) {
-        return 0;
-    }
-    ui.fail(1, text(T_WORKER_PROTOCOL_ERROR));
-    return -1;
+    return ok ? 0 : ui.protocolError(kind);
 }
 } // namespace gui
 } // namespace nbt

@@ -3,6 +3,7 @@
 
 #include "nbt/launcher/slot_fs.hpp"
 #include "nbt/launcher/stager.hpp"
+#include "nbt/log.h"
 #include "nbt/manager_store.h"
 #include "nbt/model/installed_record.hpp"
 #include "nbt/release.h"
@@ -131,25 +132,42 @@ int SlotVerifier::checkBridgeDependencies(nbt_fs *fs, const nbt_bridge_provider 
     char apps[NBT_APP_LIST_MAX][NBT_APP_NAME_MAX + 1];
     char reason[128];
     const int count = nbt_fs_list_apps(fs, apps);
+    // A manager update must always install (NBTFoundry/manager#18: the fixed release
+    // could not reach the cars). What cannot be inspected is named and left as it is.
     if (count < 0) {
-        return SlotFs::fail(error, errorSize, "cannot inspect installed applications");
+        nbt_logf("manager update: the applications cannot be listed (errno %d); none checked",
+                 errno);
+        if (warning && warningSize && !*warning) {
+            snprintf(warning, warningSize, "Not checked: the applications cannot be listed");
+        }
+        return 0;
     }
     for (int i = 0; i < count; ++i) {
         nbt_installed record;
+        const char *skipped = NULL;
         locks[i] = nbt_tx_lock(fs, apps[i]);
-        if (locks[i] < 0 || nbt_fs_exists(fs, NBT_FS_JOURNAL, apps[i], NULL) != 0 ||
-            nbt_fs_exists(fs, NBT_FS_JOURNAL_NEXT, apps[i], NULL) != 0) {
+        if (locks[i] < 0 && (errno == EAGAIN || errno == EACCES)) {
+            // Held by a process that runs now: the one refusal left, and it passes.
             if (error && errorSize) {
                 snprintf(error, errorSize, "%s: application update or recovery in progress",
                          apps[i]);
             }
             return -1;
         }
-        if (nbt_tx_installed(fs, apps[i], &record)) {
-            if (error && errorSize) {
-                snprintf(error, errorSize, "%s: invalid installed record", apps[i]);
+        if (locks[i] < 0) {
+            skipped = "its files cannot be locked";
+        } else if (nbt_fs_exists(fs, NBT_FS_JOURNAL, apps[i], NULL) != 0 ||
+                   nbt_fs_exists(fs, NBT_FS_JOURNAL_NEXT, apps[i], NULL) != 0) {
+            skipped = "an interrupted update is left"; // recovered at its next start
+        } else if (nbt_tx_installed(fs, apps[i], &record)) {
+            skipped = "invalid installed record";
+        }
+        if (skipped) {
+            nbt_logf("manager update: %s not checked: %s", apps[i], skipped);
+            if (warning && warningSize && !*warning) {
+                snprintf(warning, warningSize, "Not checked: %.40s: %s", apps[i], skipped);
             }
-            return -1;
+            continue;
         }
         // Not a refusal: the new release disables the application until it is
         // updated (app_compat.h), and staging names the first one.
