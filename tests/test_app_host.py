@@ -302,7 +302,11 @@ class FakeSpeed:
                 value = "" if self.turn % 2 else '{"speedActual":-1}'
             self.sequence += 1
             line = f"{self.sequence} {value}\n".encode() if value else b""
-            fd = os.open(self.path, os.O_WRONLY | os.O_CREAT, 0o600)
+            try:
+                # Never created: tearDown removes the folder while this still writes.
+                fd = os.open(self.path, os.O_WRONLY)
+            except FileNotFoundError:
+                return
             try:
                 os.write(fd, line)
                 os.ftruncate(fd, len(line))
@@ -1526,6 +1530,10 @@ event("exit")
         self.assertEqual(app_rules()[-1], "app close test")
         self.assertEqual(command("QUIT"), "OK")
 
+    # The manager reads the speed four times a second: long enough that a machine which stands still
+    # for a second (CI, 28 Dec 2026) does not hide a value from it, and well within a 0's 3 s.
+    SEEN = 1.6
+
     def test_bridge_18_diag_through_a_fake_gateway(self):
         """Bridge 1.8 `diag`: the application's requests reach the gateway over
         HSFZ only when its policy allows them; the speed is asked for as car
@@ -1595,7 +1603,7 @@ event("exit")
         want = self.root / "nbt-bridge1-test.want"
         self.wait_for(lambda: want.exists() and "driving.speedActual" in want.read_text())
         plugin.set(FakeSpeed.ZERO)  # a fresh 0 four times a second
-        time.sleep(0.8)
+        time.sleep(self.SEEN)
         self.assertEqual(ask(6), 0)  # the session before a clear
         self.assertEqual(ask(7), 0)
         unknown_since = time.monotonic()
@@ -1606,9 +1614,9 @@ event("exit")
         self.assertEqual(ask(9), 4)  # no 0 within 3 s
         self.assertEqual(len(refusals()), 1)  # logged at most every 10 s
         plugin.set(FakeSpeed.ZERO)
-        time.sleep(0.8)
+        time.sleep(self.SEEN)
         plugin.set('{"speedActual":12}')
-        time.sleep(0.6)
+        time.sleep(self.SEEN)
         plugin.set(FakeSpeed.UNKNOWN)
         time.sleep(0.3)
         self.assertEqual(ask(10), 4)  # a speed after the last 0
@@ -1616,7 +1624,7 @@ event("exit")
         time.sleep(0.6)
         self.assertEqual(ask(11), 4)  # moving
         plugin.set(FakeSpeed.ZERO)
-        time.sleep(0.8)
+        time.sleep(self.SEEN)
         self.assertEqual(ask(12), 0)  # standing still again
         self.wait_for(lambda: "malformed" in self.app_log())
         log = self.app_log()
