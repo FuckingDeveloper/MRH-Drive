@@ -2,6 +2,8 @@
 #include "session.hpp"
 #import <Cocoa/Cocoa.h>
 #include <memory>
+#include <signal.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 using preview::Session;
@@ -67,6 +69,10 @@ static bool input(Session &s, unichar key, bool down, bool repeated) {
         if (down && !repeated) {
             s.ui.press(KeyBack);
         }
+    } else if (key == 't') {
+        if (down && !repeated) {
+            s.toggleStyle();
+        }
     } else if (key == 'm') {
         if (down) {
             s.ui.home();
@@ -100,7 +106,7 @@ static int snapshot(Session &s, const char *path, const char *keys) {
     }
     for (; *keys; ++keys) {
         if (!input(s, *keys, true, false)) {
-            fprintf(stderr, "Unknown key '%c' (use a,d,e,o,b,m,u)\n", *keys);
+            fprintf(stderr, "Unknown key '%c' (use a,d,e,o,b,m,u,t)\n", *keys);
             return 2;
         }
         input(s, *keys, false, false);
@@ -109,6 +115,11 @@ static int snapshot(Session &s, const char *path, const char *keys) {
         }
     }
     return save(s, [NSString stringWithUTF8String:path]) ? 0 : 1;
+}
+
+static volatile sig_atomic_t stopping;
+static void quitPreview(int) {
+    stopping = 1;
 }
 
 @interface PreviewView : NSView <NSWindowDelegate>
@@ -124,9 +135,12 @@ static int snapshot(Session &s, const char *path, const char *keys) {
 - (void)drawRect:(NSRect)rect {
     (void)rect;
     [self.image drawInRect:self.bounds];
+    if (getenv("MRH_TRACE") && self.image) {
+        fprintf(stderr, "Frame drawn: %s\n", self.session->view.title);
+    }
 }
 - (void)refresh:(NSTimer *)timer {
-    const int result = self.session->tick();
+    const int result = stopping ? 2 : self.session->tick();
     if (result == 1) {
         self.image = bitmap(*self.session);
         [self setNeedsDisplay:YES];
@@ -195,6 +209,8 @@ static int snapshot(Session &s, const char *path, const char *keys) {
 @end
 
 static int window(Session &s) {
+    signal(SIGTERM, quitPreview);
+    signal(SIGINT, quitPreview);
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
     const NSSize screen = NSScreen.mainScreen.visibleFrame.size;
@@ -228,11 +244,33 @@ static int window(Session &s) {
     return 0;
 }
 
+bool makeDemo(NSString *root);
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc != 1 && ((argc != 3 && argc != 4) || strcmp(argv[1], "--snapshot"))) {
             fprintf(stderr, "Usage: mrh-preview [--snapshot OUTPUT.png [KEYS]]\n");
             return 2;
+        }
+        if (!getenv("NBT_SIM_ROOT") && !getenv("NBT_SIM_APPS")) {
+            NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:@"mrh.XXXXXX"];
+            char temp[PATH_MAX];
+            if (![root getFileSystemRepresentation:temp maxLength:sizeof(temp)] || !mkdtemp(temp)) {
+                return 1;
+            }
+            root = [NSString stringWithUTF8String:temp];
+            atexit_b(^{
+              [[NSFileManager defaultManager] removeItemAtPath:root error:nil];
+            });
+            mode_t saved = umask(0077);
+            bool ok = makeDemo(root);
+            umask(saved);
+            if (!ok || setenv("NBT_SIM_ROOT", temp, 1) ||
+                setenv("NBT_SIM_APPS",
+                       "android-auto|Connected,diagnostics,gauges,media-player,test", 1)) {
+                fprintf(stderr, "Cannot prepare demo fixtures\n");
+                return 1;
+            }
         }
         std::unique_ptr<Session> session(new Session());
         if (!session->start()) {

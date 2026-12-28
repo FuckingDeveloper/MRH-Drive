@@ -21,13 +21,18 @@ preview_src := tools/simulator $(addprefix src/gui/,$(preview_gui)) src/core/sys
 preview_src += src/storage/managed_root src/storage/path_open src/storage/path_policy src/storage/path_rules \
  src/storage/durable_text src/model/bundled src/model/permissions src/model/plugin_texts_name \
  src/model/files_policy src/log/log
-preview_obj := $(OBJ_DIR)/window.o $(addprefix $(OBJ_DIR)/testing/,$(addsuffix .o,$(preview_src)))
+preview_obj := $(OBJ_DIR)/window.o $(OBJ_DIR)/demo.o $(OBJ_DIR)/style.o $(OBJ_DIR)/sdk-theme.o \
+ $(addprefix $(OBJ_DIR)/testing/,$(addsuffix .o,$(preview_src)))
 .PHONY: preview
 preview: $(BUILD_DIR)/mrh-preview
 $(BUILD_DIR)/mrh-preview: $(preview_obj) $(GUI_LVGL_LIBS) $(SDK_TEXT_LIB)
 	$(CXX) -Wl,-dead_strip -framework Cocoa -o $@ $^ -lz
 -include $(preview_obj:.o=.d)
 $(OBJ_DIR)/testing/tools/simulator.o: CPPFLAGS += -DNBT_MACOS_PREVIEW
-$(OBJ_DIR)/window.o: tools/macos/window.mm $(call stamp,host)
+$(OBJ_DIR)/%.o: tools/macos/%.mm $(call stamp,host)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(NBT_CXXFLAGS) -fobjc-arc -MMD -MP -c $< -o $@
+
+# Provide the unmodified stock palette alongside a live preview override.
+$(OBJ_DIR)/sdk-theme.o: $(NBT_SDK_DIR)/ui/theme.cpp $(call stamp,host)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(NBT_CXXFLAGS) -Dpalette=originalPalette -MMD -MP -c $< -o $@

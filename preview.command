@@ -9,7 +9,7 @@ fi
 jobs=$(nproc 2>/dev/null || sysctl -n hw.ncpu)
 ref=$(cat sdk.ref)
 sdk=${NBT_SDK_DIR:-"$PWD/../sdk"}
-if [[ ! -d "$sdk/.git" && -z ${NBT_SDK_DIR:-} ]]; then
+if [[ -z ${NBT_SDK_DIR:-} && $(git -C "$sdk" rev-parse HEAD 2>/dev/null || true) != "$ref" ]]; then
     sdk="$PWD/build/preview-sdk-$ref"
     if [[ ! -d "$sdk/.git" ]]; then
         mkdir -p build
@@ -34,4 +34,7 @@ for module in lvgl EGL-Registry OpenGL-Registry; do
 done
 export NBT_SDK_DIR="$sdk"
 nice make -j "$jobs" -s -f tools/macos/preview.mk preview
+if [[ $# -eq 1 && "$1" == --watch ]]; then
+    exec python3 tools/macos/watch.py "$jobs"
+fi
 exec build/preview/mrh-preview "$@"

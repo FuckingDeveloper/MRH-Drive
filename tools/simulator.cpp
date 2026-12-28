@@ -566,6 +566,7 @@ int preview::Session::tick() {
     if (!ui.view(view).ok()) {
         return -1;
     }
+    applyStyle(now);
     nbt::gui::UiRenderer::prepare(view, now);
     if (!dirty && !(view != shown)) {
         return 0;

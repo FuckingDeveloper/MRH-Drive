@@ -6,13 +6,18 @@ bin=build/preview/mrh-preview
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 export NBT_SIM_FRAME=1440x540 NBT_LANGUAGE=en NBT_THEME=bmw NBT_SIM_APPS='media-player|Playing,test'
-unset NBT_SIM_ROOT
+unset NBT_SIM_ROOT MRH_STOCK
 "$bin" --snapshot "$out/home.png"
 "$bin" --snapshot "$out/focus.png" d
 "$bin" --snapshot "$out/settings.png" o
 "$bin" --snapshot "$out/home-again.png" da
 cmp "$out/home.png" "$out/home-again.png"
-for other in focus settings; do
+"$bin" --snapshot "$out/stock.png" t
+MRH_STOCK=1 "$bin" --snapshot "$out/initial-stock.png"
+cmp "$out/stock.png" "$out/initial-stock.png"
+"$bin" --snapshot "$out/reverted.png" tt
+cmp "$out/home.png" "$out/reverted.png"
+for other in focus settings stock; do
     if cmp -s "$out/home.png" "$out/$other.png"; then
         echo "No visual change for $other" >&2
         exit 1
@@ -25,6 +30,13 @@ for size in 1440x540 1280x480 720x270; do
 done
 if NBT_SIM_FRAME=1x1 "$bin" --snapshot "$out/bad.png" || "$bin" --snapshot "$out/bad.png" '?'; then
     echo "Expected invalid arguments to fail" >&2
+    exit 1
+fi
+unset NBT_SIM_APPS
+"$bin" --snapshot "$out/demo.png"
+"$bin" --snapshot "$out/demo-focus.png" d
+if cmp -s "$out/demo.png" "$out/demo-focus.png"; then
+    echo "Demo did not respond to navigation" >&2
     exit 1
 fi
 echo "Preview checks passed"

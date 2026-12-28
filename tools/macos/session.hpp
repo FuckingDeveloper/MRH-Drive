@@ -19,5 +19,7 @@ struct Session {
     int tick(); // -1 error, 0 unchanged, 1 redraw, 2 exit
     void click(int x, int y);
     void upload();
+    void toggleStyle();
+    void applyStyle(uint64_t now);
 };
 } // namespace preview
