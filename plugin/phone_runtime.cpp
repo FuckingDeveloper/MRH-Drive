@@ -4,6 +4,7 @@
 #include "car_data.hpp"
 #include "hmi_key.hpp"
 #include "launcher_spawn.hpp"
+#include "nbt/gui/telemetry.hpp"
 #include "nbt/log.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -46,12 +47,12 @@ bool enabled() {
 void PhoneRuntime::start(bmw::PluginApp *instance, uint64_t now) {
     app = instance;
     boot = now;
-    nextSample = now;
+    nextOrbit = nextSample = now;
     nextDoor = now + 15000;
     speedKnown = contextSafe = opening = false;
     bare.reset();
     call[0] = call[1] = false;
-    speedMs = contextMs = doorHealthyMs = 0;
+    speedMs = gearMs = contextMs = doorHealthyMs = 0;
     guardReset = shimChecked = autostartAsked = false;
     display.fd = -1;
     display.pid = 0;
@@ -150,6 +151,12 @@ PhoneStep PhoneRuntime::poll(uint64_t now, const gui::HmiHold &hold, bool runnin
         if (over == gui::PhoneShow::Aside) {
             return PhoneAside;
         }
+    }
+    if ((shown || (running && bare.on)) && now >= nextOrbit) {
+        nextOrbit = now + 200;
+        const gui::CarSample sample = {speedKnown ? speedMs : 0, gearMs, speedKnown ? speed : 0,
+                                       gear >= 0 ? static_cast<unsigned>(gear) : 0};
+        (void)gui::publishOrbit(now, sample);
     }
     if (now >= nextSample) {
         (void)nbt_log_open_path(NBT_LOG_PATH, "plugin");

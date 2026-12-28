@@ -47,6 +47,9 @@ static bool save(const Session &session, NSString *path) {
 }
 
 static bool input(Session &s, unichar key, bool down, bool repeated) {
+    if (s.view.orbit && s.drive.key(key, down, repeated)) {
+        return true;
+    }
     if (key == NSDownArrowFunctionKey || key == 'd' || key == NSRightArrowFunctionKey) {
         if (down) {
             s.ui.press(KeyDown);
@@ -119,7 +122,7 @@ static int snapshot(Session &s, const char *path, const char *keys) {
                             : *keys == '>' ? NSRightArrowFunctionKey
                                            : *keys;
         if (!input(s, key, true, false)) {
-            fprintf(stderr, "Unknown key '%c' (use <,>,a,d,e,o,b,m,u,t,0-7)\n", *keys);
+            fprintf(stderr, "Unknown key '%c' (use <,>,a,d,e,o,b,m,u,t,0-7,+,-,g,x)\n", *keys);
             return 2;
         }
         input(s, key, false, false);

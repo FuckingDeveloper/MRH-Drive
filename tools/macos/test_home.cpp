@@ -46,6 +46,28 @@ int main(int argc, char **) {
         assert(preview::design() == number && s.view.focus == 0);
         const auto initial = s.pixels;
         assert(s.view.orbit == (number == preview::Orbit));
+        if (s.view.orbit) {
+            assert(s.view.telemetry.simulated && s.view.telemetry.speed == 86 &&
+                   s.view.telemetry.gear == 8);
+            auto key = [&](unsigned k) {
+                assert(s.drive.key(k, true, false));
+                draw();
+            };
+            key('+');
+            assert(s.view.telemetry.speed == 91 && initial != s.pixels);
+            key('-');
+            key('x');
+            assert(!s.view.telemetry.hasSpeed && !s.view.telemetry.gear);
+            key('x');
+            for (unsigned i = 0; i < 11; ++i) {
+                key('g');
+                if (i == 3) {
+                    assert(s.view.telemetry.hasSpeed && !s.view.telemetry.speed &&
+                           s.view.telemetry.gear == 3);
+                }
+            }
+            assert(initial == s.pixels);
+        }
         struct Targets {
             int x, y, listX, listY, gearX, gearY;
         };

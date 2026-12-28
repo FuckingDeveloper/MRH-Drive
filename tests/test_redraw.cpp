@@ -101,6 +101,12 @@ void appMenuSteps(int theme, std::vector<Step> &steps) {
     }
     v.orbit = true;
     steps.push_back(Step{"Orbit last page", v, false});
+    v.telemetry = Telemetry{0, 3, true, false};
+    steps.push_back(Step{"Orbit stop", v, false});
+    v.telemetry = Telemetry{120, 11, true, false};
+    steps.push_back(Step{"Orbit moving", v, false});
+    v.telemetry = Telemetry();
+    steps.push_back(Step{"Orbit signal lost", v, false});
     v.focus = 7;
     strcpy(v.items[7], "Long title for a dashboard application");
     steps.push_back(Step{"Orbit page two", v, false});
@@ -329,7 +335,7 @@ void test_partial(size_t width, size_t height, int theme) {
             CHECK(UiRenderer::itemAt(static_cast<int>(width * 657 / 720),
                                      static_cast<int>(height * 21 / 270)) ==
                   static_cast<int>(s.view.appTiles + 1));
-            if (!strcmp(s.what, "Orbit title scroll")) {
+            if (!strcmp(s.what, "Orbit title scroll") || !strcmp(s.what, "Orbit moving")) {
                 CHECK(changed.width > 0 && changed.width < width / 2);
             }
         }

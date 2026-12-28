@@ -2,6 +2,7 @@
 #pragma once
 #include "nbt/gui/frame.hpp"
 #include "nbt/gui/ui_controller.hpp"
+#include "telemetry_demo.hpp"
 #include <vector>
 
 namespace preview {
@@ -13,6 +14,7 @@ struct Session {
     std::vector<unsigned char> pixels;
     int width = 1440;
     int height = 540;
+    DemoDrive drive;
     bool dirty = true;
     bool liveClock = false;
     int lastDesign = 0;

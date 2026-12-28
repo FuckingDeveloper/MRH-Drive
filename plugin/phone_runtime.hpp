@@ -19,7 +19,8 @@ namespace plugin {
 enum PhoneStep { PhoneNothing, PhoneOpen, PhoneGiveUp, PhoneShowBare, PhoneAside, PhoneFront };
 struct PhoneRuntime {
     bmw::PluginApp *app;
-    uint64_t boot, nextSample, nextDoor, speedMs, contextMs, openingMs, doorHealthyMs;
+    uint64_t nextOrbit;
+    uint64_t boot, nextSample, nextDoor, speedMs, gearMs, contextMs, openingMs, doorHealthyMs;
     bool guardReset, shimChecked, autostartAsked;
     unsigned speed;
     int context;   // iDrive's visible context, -1 unknown (for the log)

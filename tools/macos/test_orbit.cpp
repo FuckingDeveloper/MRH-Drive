@@ -48,6 +48,9 @@ int main() {
         UiRenderer::invalidate();
         for (size_t i = 0; i < v.itemCount; ++i) {
             v.focus = i;
+            v.telemetry = i == 8 ? Telemetry()
+                                 : Telemetry{static_cast<unsigned>(i * 32),
+                                             static_cast<unsigned>(i + 3), true, false};
             v.phoneLink = i == 1 ? PhoneLinkWifi : PhoneLinkUnknown;
             v.appPicked = i == 2;
             assert(renderer.render(v, NULL, frame).ok());

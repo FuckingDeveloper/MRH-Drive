@@ -131,6 +131,7 @@ private:
     GamepadInput gamepad_;
     LanguageWatch language_;
     ThemeWatch theme_;
+    OrbitReader telemetry_;
     TouchSocket touchSocket_;
     core::UniqueFd touchApp_;
     char touchTarget_[64];    // the application handed the panel, "" when none

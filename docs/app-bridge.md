@@ -717,11 +717,29 @@ LayerManagerControl. Declare `--bridge 1.17 --bridge-optional hold,panel`.
 
 ## The manager's own car data
 
-The manager itself reads two car-data names through its plugin,
-`driving.speedActual` and `hmi.graphicalContext`, with change subscriptions plus
-one-second asynchronous reads and bounded UTF-16 parsing, for the phone's wake
-gate ([phone-access.md](phone-access.md)). Applications granted `car-data` that
-name them get their values from the same subscriptions (component 6).
+The [plugin](../plugin/phone_car_values.cpp) watches speed, graphical context,
+gear, park assist and two call states with change subscriptions and one-second
+asynchronous reads for [phone wake](phone-access.md). Applications granted
+`car-data` that name these properties use the same subscriptions (component 6).
+
+The Orbit launcher displays `driving.speedActual` and `driving.gear`. No new CDS
+subscription, application grant or SDK wire change is required. The GUI and
+plugin must both support the [internal exchange](../src/gui/telemetry.cpp).
+The GUI shows unknown values with an older plugin. An older GUI never requests
+samples. Neither component uses these records for wake or parking decisions.
+
+- The visible Orbit grid refreshes `/dev/shmem/nbt-manager-orbit-request` once
+  per second with `startMs heartbeatMs`. The start time identifies this opening.
+  Leaving the grid sends two zeroes. A heartbeat expires after 2500 ms.
+- The [plugin](../plugin/phone_runtime.cpp) checks for requests at most once
+  per 200 ms while the manager is shown. It replies to a current request via
+  `/dev/shmem/nbt-manager-orbit-sample` with
+  `startMs speedMs speedKmh gearMs gearCode`. A zero timestamp means unknown.
+- Both records use [checked shared memory files](../src/gui/hmi_hold.cpp).
+  Each contains one LF-terminated line of canonical unsigned decimal numbers
+  separated by single spaces. Times are monotonic milliseconds. The GUI reads
+  at most once per 200 ms and rejects malformed or unrelated records. A cached
+  value expires 2500 ms after its own CDS callback, regardless of rereads.
 
 ### Application language
 

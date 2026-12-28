@@ -133,6 +133,34 @@ struct Scene {
         return !v.appActive[index] || box(screen, x(cx + 13), y(214), x(5), y(5), 0x62efc9,
                                           LV_OPA_COVER, LV_RADIUS_CIRCLE);
     }
+    bool instruments() const {
+        const auto &car = v.telemetry;
+        char digits[12] = "--";
+        if (car.hasSpeed) {
+            snprintf(digits, sizeof(digits), "%u", car.speed);
+        }
+        const lv_font_t *font = car.hasSpeed ? s.fonts.code : s.fonts.title;
+        if (text_width(digits, font) > x(90)) {
+            font = s.fonts.title;
+        }
+        auto *speed = label(screen, digits, font, car.hasSpeed ? snow : 0x92909f, x(12),
+                            y(232) - lv_font_get_line_height(font) / 2, x(91));
+        if (!speed) {
+            return false;
+        }
+        lv_obj_set_style_text_align(speed, LV_TEXT_ALIGN_RIGHT, 0);
+        if (!caption("km/h", s.fonts.line, 109, car.simulated ? 241 : 233, 48, 0xbfbfce)) {
+            return false;
+        }
+        if (car.simulated && !caption("DEMO", s.fonts.line, 109, 222, 53, coral)) {
+            return false;
+        }
+        if (!box(screen, x(163), y(219), ui::draw::px(1), y(27), 0xffffff, LV_OPA_30, 0)) {
+            return false;
+        }
+        return caption(gearLabel(car.gear), s.fonts.item, 166, 233, 45, car.gear ? snow : 0x92909f,
+                       true);
+    }
     bool position() const {
         char at[8], total[8];
         if (v.focus < v.appTiles) {
@@ -157,6 +185,13 @@ struct Scene {
     }
 };
 
+uint32_t telemetryKey(const Telemetry &car) {
+    auto key = hash_value(kSeed, car.speed);
+    key = hash_value(key, car.gear);
+    key = hash_value(key, car.hasSpeed);
+    return hash_value(key, car.simulated);
+}
+
 uint32_t dockKey(const UiView &v) {
     uint32_t key = hash_value(kSeed, v.focus);
     key = hash_value(key, v.appPicked);
@@ -166,6 +201,12 @@ uint32_t dockKey(const UiView &v) {
         key = hash_value(key, v.appIcons[i]);
     }
     return key;
+}
+
+uint32_t titleKey(const UiView &v) {
+    uint32_t key = hash_text(dockKey(v), v.items[v.focus]);
+    key = hash_text(key, v.lineCount ? v.lines[0] : NULL);
+    return hash_text(key, v.appControls);
 }
 
 int draw(void *context, const ui::DrawContext &where) {
@@ -192,7 +233,7 @@ int draw(void *context, const ui::DrawContext &where) {
             return -1;
         }
     }
-    if (!panel.title() || !panel.position() || !panel.button(657, false) ||
+    if (!panel.instruments() || !panel.title() || !panel.position() || !panel.button(657, false) ||
         !panel.button(693, true)) {
         return -1;
     }
@@ -208,15 +249,17 @@ int draw(void *context, const ui::DrawContext &where) {
     auto &d = s.next;
     d.header.area = panel.bounds(550, 0, 170, 39);
     d.lines.area = d.custom.area = none();
-    d.rows = 3;
+    d.rows = 4;
     d.first = 0;
     d.list = area(0, 0, width, height);
     d.row[0].area = panel.bounds(16, 74, 218, 101);
-    d.row[0].key = hash_value(d.custom.key, s.p->name_tick);
+    d.row[0].key = hash_value(titleKey(v), s.p->name_tick);
     d.row[1].area = panel.bounds(530, 137, 135, 60);
     d.row[1].key = hash_value(kSeed, v.focus);
     d.row[2].area = panel.bounds(205, 200, 310, 70);
     d.row[2].key = dockKey(v);
+    d.row[3].area = panel.bounds(0, 193, 213, 77);
+    d.row[3].key = telemetryKey(v.telemetry);
     s.row_height = height;
     s.rows_in_sight = 1;
     return 0;
@@ -226,9 +269,7 @@ int draw(void *context, const ui::DrawContext &where) {
 void orbitPage(const UiView &v, ui::Page &page, ui::Custom &custom) {
     custom.context = const_cast<UiView *>(&v);
     custom.draw = draw;
-    uint32_t key = hash_text(dockKey(v), v.items[v.focus]);
-    key = hash_text(key, v.lineCount ? v.lines[0] : NULL);
-    custom.key = hash_text(key, v.appControls);
+    custom.key = hash_value(titleKey(v), telemetryKey(v.telemetry));
     page.line_count = 0;
     page.aside = NULL;
     page.custom = &custom;

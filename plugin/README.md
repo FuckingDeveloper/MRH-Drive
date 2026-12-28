@@ -131,9 +131,11 @@ automatic starts) gives its claim back: in 0.18.6 three such refusals right afte
 without a door until the next boot. The launcher verifies and starts only the known-good slot's worker,
 with a private readiness handshake, then releases its operation lock.
 
-`phone_runtime.cpp` subscribes to `driving.speedActual` and
-`hmi.graphicalContext`, and requests both once a second with the same delegates
-because the subscription interval is a debounce limit. `framework.hpp` records
+The [phone runtime](phone_car_values.cpp) subscribes to speed, graphical context,
+gear, park assist and two call states. It requests them once a second with the
+same delegates because the subscription interval is a debounce limit. The
+[Orbit display](../docs/app-bridge.md#the-managers-own-car-data) reuses the
+existing speed and gear callbacks. `framework.hpp` records
 the three CDS add/get/remove ABI signatures, checked against the shipped
 `libAppFramework.A.so` (SHA-256
 `75aff211cfe29e904cdc8545bf8f4e9174c132dc0469e0a7ef84296391ada69f`).

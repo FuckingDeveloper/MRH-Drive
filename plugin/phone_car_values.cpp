@@ -47,8 +47,9 @@ bool PhoneRuntime::onContext(void *self, const bmw::BasicString<unsigned short> 
 }
 bool PhoneRuntime::onGear(void *self, const bmw::BasicString<unsigned short> &value) {
     CarData::offer("driving.gear", value);
-    static_cast<PhoneRuntime *>(self)->carValue(value, "gear",
-                                                static_cast<PhoneRuntime *>(self)->gear);
+    PhoneRuntime &runtime = *static_cast<PhoneRuntime *>(self);
+    runtime.carValue(value, "gear", runtime.gear);
+    runtime.gearMs = runtime.gear < 0 ? 0 : nowMs();
     return true;
 }
 bool PhoneRuntime::onPdc(void *self, const bmw::BasicString<unsigned short> &value) {

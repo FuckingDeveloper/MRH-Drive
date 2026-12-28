@@ -189,6 +189,7 @@ int GuiSession::stepWorkerAndUi() {
     if (!ui_.view(view_).ok()) {
         return -1;
     }
+    view_.telemetry = telemetry_.poll(live && !hidden_ && view_.orbit, nowMs_);
     volumeOsd_.setTheme(view_.theme);
     UiRenderer::prepare(view_, nowMs_);
     // A change waits for the next frame slot (waitInput wakes for it).

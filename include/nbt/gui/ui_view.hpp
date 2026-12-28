@@ -5,6 +5,7 @@
 #define NBT_GUI_UI_VIEW_HPP
 
 #include "nbt/bridge.h"
+#include "nbt/gui/telemetry.hpp"
 
 #include <stddef.h>
 
@@ -108,6 +109,7 @@ struct UiView {
     bool appViewSelector; // last two logical items: Settings and the view selector
     bool appGrid;
     bool orbit; // shared launcher layout, independent of SDK palettes
+    Telemetry telemetry;
     bool appPicked;
     size_t appTiles;
     unsigned char appIcons[kAppsMax]; // zero is the letter fallback

@@ -692,6 +692,9 @@ int preview::Session::tick(uint64_t now) {
     if (!ui.view(view).ok()) {
         return -1;
     }
+    if (view.orbit) {
+        view.telemetry = drive.at(now);
+    }
     applyStyle(now);
     nbt::gui::UiRenderer::prepare(view, now);
     if (!dirty && !(view != shown)) {
