@@ -40,7 +40,9 @@ int backdrop(const Palette &c, lv_obj_t *screen, int32_t w, int32_t h, int32_t h
     if (!preview::useHome()) {
         return stock_backdrop(c, screen, w, h, header);
     }
-    if (!preview::wallpaper(screen, c, w, h) || !box(screen, 0, 0, w, h, c.deep, LV_OPA_30, 0)) {
+    if (!preview::wallpaper(screen, c, w, h) ||
+        !box(screen, 0, 0, w, h, c.deep, preview::design() > preview::Apple ? LV_OPA_50 : LV_OPA_30,
+             0)) {
         return -1;
     }
     if (preview::hasBack()) {
@@ -73,13 +75,22 @@ int stock_list(State &, lv_obj_t *, int32_t, int32_t, int32_t);
 
 bool glass(lv_obj_t *parent, int x, int y, int w, int h, int radius, uint32_t color, lv_opa_t fill,
            bool focus) {
+    const bool styled = preview::design() > preview::Apple;
+    const auto &c = palette(kThemeBmw);
+    if (styled && h > px(30)) {
+        radius = px(c.radius);
+    }
     auto *surface = box(parent, x, y, w, h, color, fill, radius);
     if (!surface) {
         return false;
     }
     lv_obj_set_style_border_width(surface, focus ? px(2) : 1, 0);
-    lv_obj_set_style_border_color(surface, lv_color_white(), 0);
-    lv_obj_set_style_border_opa(surface, focus ? LV_OPA_COVER : LV_OPA_20, 0);
+    lv_obj_set_style_border_color(surface, styled ? lv_color_hex(c.accent) : lv_color_white(), 0);
+    lv_obj_set_style_border_opa(surface,
+                                focus                                              ? LV_OPA_COVER
+                                : styled && preview::design() == preview::Vector84 ? LV_OPA_60
+                                                                                   : LV_OPA_20,
+                                0);
     return true;
 }
 
@@ -171,6 +182,10 @@ int list(State &s, lv_obj_t *screen, int32_t right, int32_t top, int32_t bottom)
     const int left = margin;
     const int width = w - 2 * margin;
     const int available = bottom - top - px(8);
+    if (v.screen == gui::Choice && count == 12 && v.itemCount == count &&
+        !strncmp(v.items[0], "apple design", 12) && available >= px(132) && width >= px(520)) {
+        return swatches(s, screen, left, top, width, available);
+    }
     if (v.screen == gui::SettingsSections && (count == 6 || count == 7) && available >= px(130)) {
         return sections(s, screen, left, top, width, available);
     }

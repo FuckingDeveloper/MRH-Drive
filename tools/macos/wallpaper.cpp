@@ -11,6 +11,7 @@ constexpr int maxWidth = 1920, maxHeight = 720;
 uint32_t pixels[maxWidth * maxHeight];
 lv_image_dsc_t image;
 uint32_t base, deep, accent;
+Design painted = Stock;
 
 uint32_t blend(uint32_t from, uint32_t to, float t) {
     t = std::min(1.0f, std::max(0.0f, t));
@@ -55,13 +56,18 @@ void paint(const nbt::ui::Palette &c, int w, int h) {
 }
 } // namespace
 
-bool wallpaper(lv_obj_t *screen, const nbt::ui::Palette &c, int w, int h) {
+const uint32_t *background(const nbt::ui::Palette &c, int w, int h) {
     if (w < 1 || h < 1 || w > maxWidth || h > maxHeight) {
-        return false;
+        return nullptr;
     }
     if (image.header.w != w || image.header.h != h || base != c.background || deep != c.deep ||
-        accent != c.accent) {
-        paint(c, w, h);
+        accent != c.accent || painted != design()) {
+        painted = design();
+        if (design() > Apple) {
+            landscape(pixels, w, h, design());
+        } else {
+            paint(c, w, h);
+        }
         base = c.background;
         deep = c.deep;
         accent = c.accent;
@@ -72,6 +78,13 @@ bool wallpaper(lv_obj_t *screen, const nbt::ui::Palette &c, int w, int h) {
         image.header.stride = w * 4;
         image.data_size = w * h * 4;
         image.data = reinterpret_cast<const uint8_t *>(pixels);
+    }
+    return pixels;
+}
+
+bool wallpaper(lv_obj_t *screen, const nbt::ui::Palette &c, int w, int h) {
+    if (!background(c, w, h)) {
+        return false;
     }
     lv_obj_t *wall = lv_image_create(screen);
     if (!wall) {

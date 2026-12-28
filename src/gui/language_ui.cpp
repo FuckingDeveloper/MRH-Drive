@@ -6,6 +6,9 @@
 #include "nbt/log.h"
 #include "nbt/model/theme.hpp"
 
+#ifdef NBT_MACOS_PREVIEW
+#include "themes.hpp"
+#endif
 #include <stdio.h>
 #include <string.h>
 
@@ -131,8 +134,8 @@ const char *settingLabel(const UiController &ui, const nbt_setting &setting) {
 
 const char *settingChoice(const UiController &ui, const char *choice) {
 #ifdef NBT_MACOS_PREVIEW
-    if (ui.managerSettings() && !strcmp(choice, "apple")) {
-        return "apple design";
+    if (ui.managerSettings() && preview::lookup(choice) != preview::Stock) {
+        return preview::name(preview::lookup(choice));
     }
 #endif
     static const struct {

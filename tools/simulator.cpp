@@ -94,7 +94,7 @@ static const char *const manager_declared[] = {
     "release|Hand back controller|off|off,on",
     "native_audio|Native audio|interrupt|interrupt,media",
 #ifdef NBT_MACOS_PREVIEW
-    "theme|Theme|apple|apple,auto,bmw,mini,supra"
+    "theme|Theme|apple|apple,aurum,orbit,slate,mint,nimbus,vector84,horizon,auto,bmw,mini,supra"
 #else
     "theme|Theme|auto|auto,bmw,mini,supra"
 #endif
@@ -177,11 +177,11 @@ static void sim_language(nbt::gui::UiController &ui) {
 static void sim_theme(const char *value) {
     const char *setting = value ? value : getenv("NBT_THEME");
 #ifdef NBT_MACOS_PREVIEW
-    const bool apple =
-        (!setting || !strcmp(setting, "apple") || !strcmp(setting, "apple design")) &&
-        (value || !getenv("MRH_STOCK"));
-    preview::chooseApple(apple);
-    if (!setting || !strcmp(setting, "apple") || !strcmp(setting, "apple design")) {
+    const auto design = !value && getenv("MRH_STOCK")
+                            ? preview::Stock
+                            : preview::lookup(setting ? setting : "apple");
+    preview::choose(design);
+    if (design != preview::Stock || !setting || preview::lookup(setting) != preview::Stock) {
         setting = "bmw";
     }
 #endif
@@ -198,8 +198,8 @@ static void sim_theme(const char *value) {
         strcpy(manager_settings.items[index].value, nbt::model::themeSettingCode(choice));
     }
 #ifdef NBT_MACOS_PREVIEW
-    if (index >= 0 && apple) {
-        strcpy(manager_settings.items[index].value, "apple");
+    if (index >= 0 && design != preview::Stock) {
+        strcpy(manager_settings.items[index].value, preview::code(design));
     }
 #endif
     nbt::gui::setCurrentTheme(nbt::model::themeEffective(choice, car));
@@ -580,20 +580,32 @@ bool preview::Session::start() {
 }
 
 void preview::Session::toggleStyle() {
+    if (design() != Stock) {
+        lastDesign = design();
+    }
+    switchTheme(design() == Stock ? lastDesign : Stock);
+}
+
+void preview::Session::switchTheme(int number) {
     const int index = nbt_settings_find(&manager_settings, "theme");
-    if (index < 0) {
+    if (index < 0 || number < Stock || number >= Designs) {
         return;
     }
-    const char *selected = manager_settings.items[index].value;
-    if (strcmp(selected, "apple")) {
-        strcpy(comparison, selected);
-        sim_theme("apple");
-    } else {
-        sim_theme(comparison);
+    if (design() == Stock) {
+        strcpy(comparison, manager_settings.items[index].value);
     }
+    sim_theme(number == Stock ? comparison : code(static_cast<Design>(number)));
     const int row = nbt_settings_find(&ui.settings, "theme");
     if (ui.managerSettings() && row >= 0) {
-        strcpy(ui.settings.items[row].value, manager_settings.items[index].value);
+        auto &setting = ui.settings.items[row];
+        strcpy(setting.value, manager_settings.items[index].value);
+        if (ui.screen == nbt::gui::Choice && ui.settingIndex == static_cast<size_t>(row)) {
+            for (size_t i = 0; i < setting.choice_count; ++i) {
+                if (!strcmp(setting.value, setting.choices[i])) {
+                    ui.focus = i;
+                }
+            }
+        }
     }
     dirty = true;
 }
@@ -650,6 +662,7 @@ void preview::Session::click(int x, int y) {
 }
 
 int preview::Session::tick(uint64_t now) {
+    liveClock = !now;
     if (!now) {
         const auto clock = nbt::core::monotonicMs();
         if (!clock.get()) {

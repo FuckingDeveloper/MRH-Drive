@@ -73,6 +73,10 @@ static bool input(Session &s, unichar key, bool down, bool repeated) {
                 s.ui.exitRequested = 0;
             }
         }
+    } else if (key >= '0' && key <= '7') {
+        if (down && !repeated) {
+            s.switchTheme(key - '0');
+        }
     } else if (key == 't') {
         if (down && !repeated) {
             s.toggleStyle();
@@ -115,7 +119,7 @@ static int snapshot(Session &s, const char *path, const char *keys) {
                             : *keys == '>' ? NSRightArrowFunctionKey
                                            : *keys;
         if (!input(s, key, true, false)) {
-            fprintf(stderr, "Unknown key '%c' (use <,>,a,d,e,o,b,m,u,t)\n", *keys);
+            fprintf(stderr, "Unknown key '%c' (use <,>,a,d,e,o,b,m,u,t,0-7)\n", *keys);
             return 2;
         }
         input(s, key, false, false);

@@ -5,7 +5,7 @@
 
 namespace {
 using namespace nbt::gui;
-constexpr CGFloat width = 324, height = 414;
+constexpr CGFloat width = 324, height = 445;
 
 NSString *string(const char *text) {
     return [NSString stringWithUTF8String:text] ?: @"";
@@ -46,6 +46,9 @@ NSString *tip(const UiView &v) {
             return @"Нажми Enter, чтобы сменить вид меню.";
         }
         return @"O открывает настройки приложения. Удерживай Enter для перестановки.";
+    }
+    if (v.screen == Choice && v.itemCount == 12 && !strncmp(v.items[0], "apple design", 12)) {
+        return @"0 — apple design. Клавиши 1–7 сразу включают новую тему на этом экране.";
     }
     switch (v.screen) {
     case SettingsSections:
@@ -135,9 +138,9 @@ NSTextField *label(NSView *view, CGFloat x, CGFloat y, CGFloat w, CGFloat h, CGF
     _tip.maximumNumberOfLines = 3;
     NSArray *rows = @[
         @[ @"← ↑ ↓ →", @"Перемещение" ], @[ @"Enter", @"Выбрать" ], @[ @"Esc", @"Назад" ],
-        @[ @"O", @"Настройки приложения" ], @[ @"T", @"Сравнить темы" ],
-        @[ @"S", @"Сохранить кадр" ], @[ @"H", @"Скрыть или вернуть окно" ],
-        @[ @"Q", @"Выйти из превью" ]
+        @[ @"O", @"Настройки приложения" ], @[ @"0 – 7", @"Выбрать тему" ],
+        @[ @"T", @"Штатный вид / своя тема" ], @[ @"S", @"Сохранить кадр" ],
+        @[ @"H", @"Скрыть или вернуть окно" ], @[ @"Q", @"Выйти из превью" ]
     ];
     CGFloat top = 156;
     for (NSArray *row in rows) {
@@ -191,7 +194,8 @@ NSTextField *label(NSView *view, CGFloat x, CGFloat y, CGFloat w, CGFloat h, CGF
 }
 - (void)updateSession:(const preview::Session &)session {
     const auto &v = session.view;
-    NSString *name = preview::useHome() ? @"apple design" : string(nbt::model::themeName(v.theme));
+    NSString *name = preview::useHome() ? string(preview::name(preview::design()))
+                                        : string(nbt::model::themeName(v.theme));
     NSString *theme =
         [NSString stringWithFormat:@"%@   ·   %d × %d", name, session.width, session.height];
     NSString *title = string(v.modal.shown ? v.modal.title : v.title);

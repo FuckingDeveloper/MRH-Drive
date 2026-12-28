@@ -25,7 +25,12 @@ extern "C" {
 #define NBT_SETTINGS_MAX 12
 #define NBT_SETTINGS_VALUES_MAX                                                                    \
     (12 + NBT_SETTINGS_MAX * (NBT_SETTING_KEY_MAX + NBT_SETTING_CHOICE_MAX + 2))
+#ifdef NBT_MACOS_PREVIEW
+// The isolated desktop build also lists its eight local designs.
+#define NBT_SETTING_CHOICES_MAX 12
+#else
 #define NBT_SETTING_CHOICES_MAX 6
+#endif
 #define NBT_SETTING_KEY_MAX 16
 #define NBT_SETTING_LABEL_MAX 24
 #define NBT_SETTING_CHOICE_MAX 12

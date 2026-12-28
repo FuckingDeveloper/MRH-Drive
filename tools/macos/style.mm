@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "home.hpp"
+#include "nbt/gui/settings_sections.hpp"
 #include "nbt/gui/ui_renderer.hpp"
 #include "session.hpp"
 #import <Foundation/Foundation.h>
@@ -12,13 +13,21 @@ const Palette &originalPalette(Theme theme);
 namespace {
 Palette custom;
 char title[64];
-bool loaded, stock, hints;
+bool loaded, hints;
+preview::Design selected = preview::Apple;
+char clockLabel[6] = "09:35";
 const nbt::gui::UiView *active;
 uint64_t nextCheck;
 } // namespace
 
 const Palette &palette(Theme theme) {
-    return loaded && !stock && theme == kThemeBmw ? custom : originalPalette(theme);
+    if (selected == preview::Stock || theme != kThemeBmw) {
+        return originalPalette(theme);
+    }
+    if (selected == preview::Apple && loaded) {
+        return custom;
+    }
+    return preview::colors(selected);
 }
 } // namespace ui
 } // namespace nbt
@@ -72,8 +81,14 @@ static bool readStyle(NSData *data) {
     return true;
 }
 
-void chooseApple(bool enabled) {
-    stock = !enabled;
+Design design() {
+    return selected;
+}
+const char *clockText() {
+    return clockLabel;
+}
+void choose(Design d) {
+    selected = d;
     nbt::gui::UiRenderer::invalidate();
 }
 
@@ -83,6 +98,10 @@ const nbt::gui::UiView &currentView() {
 
 void Session::applyStyle(uint64_t now) {
     active = &view;
+    if (view.screen == nbt::gui::Settings && ui.managerSettings() &&
+        ui.settingsSection == nbt::gui::SectionDisplay && view.lineCount) {
+        snprintf(view.lines[view.lineCount - 1], sizeof(view.lines[0]), "Preview   /   0 - 7");
+    }
     if (now >= nextCheck) {
         nextCheck = now + 250;
         NSString *path = @"tools/macos/drive.json";
@@ -99,7 +118,18 @@ void Session::applyStyle(uint64_t now) {
             }
         }
     }
-    if (loaded && !stock && view.theme == kThemeBmw && view.screen == nbt::gui::Apps) {
+    if (selected == Nimbus && view.screen == nbt::gui::Apps && liveClock) {
+        time_t t = time(nullptr);
+        struct tm local;
+        char value[6];
+        if (localtime_r(&t, &local) && strftime(value, sizeof(value), "%H:%M", &local) &&
+            strcmp(value, clockLabel)) {
+            strcpy(clockLabel, value);
+            dirty = true;
+            nbt::gui::UiRenderer::invalidate();
+        }
+    }
+    if (loaded && useHome() && view.theme == kThemeBmw && view.screen == nbt::gui::Apps) {
         snprintf(view.title, sizeof(view.title), "%s", title);
     }
 }
@@ -108,6 +138,6 @@ bool showHints() {
     return nbt::ui::hints;
 }
 bool useHome() {
-    return nbt::ui::loaded && !nbt::ui::stock;
+    return selected != Stock;
 }
 } // namespace preview

@@ -65,4 +65,16 @@ if cmp -s "$out/demo-tabs.png" "$out/demo-settings.png"; then
     echo "Header controls lack distinct focus" >&2
     exit 1
 fi
+themes=(apple aurum orbit slate mint nimbus vector84 horizon)
+for key in "${!themes[@]}"; do
+    "$bin" --snapshot "$out/$key.png" "$key"
+    NBT_THEME="${themes[$key]}" "$bin" --snapshot "$out/by-name.png"
+    cmp "$out/$key.png" "$out/by-name.png"
+    "$bin" --snapshot "$out/roundtrip.png" "${key}><tt"
+    cmp "$out/$key.png" "$out/roundtrip.png"
+    if [[ $key != 0 ]] && cmp -s "$out/0.png" "$out/$key.png"; then
+        echo "Missing design ${themes[$key]}" >&2
+        exit 1
+    fi
+done
 echo "Preview checks passed"

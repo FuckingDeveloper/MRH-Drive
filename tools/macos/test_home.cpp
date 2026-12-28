@@ -35,6 +35,52 @@ int main(int argc, char **) {
     const int y = scale * (multiple ? 20 : 29), list = w - 78 * scale, settings = w - 39 * scale;
     const int count = multiple ? 12 : 5;
     assert(s.view.appGrid && s.view.appTiles == static_cast<size_t>(count));
+    for (int number = 1; number < preview::Designs; ++number) {
+        s.switchTheme(number);
+        draw();
+        assert(preview::design() == number && s.view.focus == 0);
+        const auto initial = s.pixels;
+        const int row = number == preview::Slate  ? h / 3
+                        : number == preview::Mint ? h / 4
+                                                  : h * 86 / 100;
+        assert(UiRenderer::itemAt(w / 8, row) == 0);
+        assert(UiRenderer::itemAt(642 * w / 720, 21 * h / 270) == count + 1);
+        assert(UiRenderer::itemAt(681 * w / 720, 21 * h / 270) == count);
+        for (int i = 1; i <= count + 2; ++i) {
+            s.ui.press(KeyDown);
+            now += 34;
+            assert(s.tick(now) == 1);
+            assert(s.view.screen == Apps && !s.ui.wantsExit());
+            if (i == 1) {
+                assert(initial != s.pixels);
+            }
+            if (multiple && (i == 5 || i == 10)) {
+                assert(UiRenderer::itemAt(w / 8, row) == i);
+            }
+        }
+        draw();
+        assert(s.view.focus == 0 && s.pixels == initial);
+        s.toggleStyle();
+        draw();
+        assert(preview::design() == preview::Stock);
+        s.toggleStyle();
+        draw();
+        assert(preview::design() == number && s.pixels == initial);
+        s.click(642 * w / 720, 21 * h / 270);
+        s.ui.release(KeySelect);
+        draw();
+        assert(!s.view.appGrid);
+        s.ui.press(KeySelect);
+        s.ui.release(KeySelect);
+        draw();
+        assert(s.view.appGrid);
+        s.ui.press(KeyDown);
+        s.ui.press(KeyDown);
+        draw();
+        assert(s.view.focus == 0);
+    }
+    s.switchTheme(0);
+    draw();
     assert(UiRenderer::itemAt(list, y) == count + 1);
     assert(UiRenderer::itemAt(settings, y) == count);
     assert(UiRenderer::itemAt(0, 0) < 0);
@@ -107,16 +153,28 @@ int main(int argc, char **) {
     assert(s.view.screen == Settings && strstr(s.view.items[0], "apple design"));
     click(w / 2, 88 * scale);
     assert(s.view.screen == Choice && strstr(s.view.items[0], "apple design"));
+    assert(s.view.itemCount == 12);
+    for (int i = 1; i <= 7; ++i) {
+        assert(strstr(s.view.items[i], preview::name(static_cast<preview::Design>(i))));
+        int x = w * (1 + 2 * (i % 4)) / 8;
+        int y = (99 + 63 * (i / 4)) * scale;
+        assert(UiRenderer::itemAt(x, y) == i);
+        click(x, y);
+        assert(s.view.screen == Settings && preview::design() == i);
+        press(KeySelect);
+        assert(s.view.screen == Choice && s.view.focus == static_cast<size_t>(i));
+    }
     press(KeyDown);
     press(KeyDown);
     press(KeySelect);
     assert(s.view.screen == Settings && !preview::useHome());
     press(KeySelect);
-    assert(s.view.screen == Choice && s.view.focus == 2);
-    press(KeyUp);
-    press(KeyUp);
+    assert(s.view.screen == Choice && s.view.focus == 9);
+    for (int i = 0; i < 9; ++i) {
+        press(KeyUp);
+    }
     press(KeySelect);
-    assert(s.view.screen == Settings && preview::useHome());
+    assert(s.view.screen == Settings && preview::design() == preview::Apple);
     click(w / 2, 127 * scale);
     assert(s.view.screen == LanguagePick);
     for (int step = 0; step < 10; ++step) {

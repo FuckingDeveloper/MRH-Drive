@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "menus.hpp"
 #include "nbt/ui/draw.hpp"
+#include "themes.hpp"
 #include <algorithm>
 namespace nbt {
 namespace ui {
@@ -45,13 +46,18 @@ const Path glyphs[6][3] = {
 bool symbol(lv_obj_t *screen, int x, int y, int i) {
     static const uint32_t colors[] = {0x2796ff, 0x9664fa, 0xf64e7e, 0x22be92, 0xff9836, 0x7087ac};
     static lv_point_precise_t points[6][3][12];
-    auto *tile = box(screen, x, y, px(36), px(36), colors[i], LV_OPA_COVER, px(10));
+    const bool styled = preview::design() > preview::Apple;
+    const auto &c = palette(kThemeBmw);
+    auto *tile = box(screen, x, y, px(36), px(36), styled ? c.accent : colors[i],
+                     styled ? LV_OPA_10 : LV_OPA_COVER, px(styled ? std::min(10, c.radius) : 10));
     if (!tile) {
         return false;
     }
     lv_obj_set_style_bg_grad_color(
         tile, lv_color_mix(lv_color_hex(colors[i]), lv_color_hex(0x001343), 150), 0);
-    lv_obj_set_style_bg_grad_dir(tile, LV_GRAD_DIR_VER, 0);
+    if (!styled) {
+        lv_obj_set_style_bg_grad_dir(tile, LV_GRAD_DIR_VER, 0);
+    }
     for (int k = 0; k < 3; ++k) {
         const auto &path = glyphs[i][k];
         if (!path.count) {
@@ -66,7 +72,7 @@ bool symbol(lv_obj_t *screen, int x, int y, int i) {
             return false;
         }
         lv_line_set_points(line, points[i][k], path.count);
-        lv_obj_set_style_line_color(line, lv_color_white(), 0);
+        lv_obj_set_style_line_color(line, styled ? lv_color_hex(c.accent) : lv_color_white(), 0);
         lv_obj_set_style_line_width(line, px(2), 0);
         lv_obj_set_style_line_rounded(line, true, 0);
     }

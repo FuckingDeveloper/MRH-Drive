@@ -4,7 +4,6 @@
 #include "home.hpp"
 #include "menus.hpp"
 #include "nbt/gui/app_icons.hpp"
-#include "nbt/gui/ui_view.hpp"
 #include "nbt/ui/draw.hpp"
 #include <algorithm>
 #include <cctype>
@@ -223,6 +222,9 @@ int grid(State &s, lv_obj_t *screen, int32_t right, int32_t top, int32_t bottom)
         return stock_grid(s, screen, right, top, bottom);
     }
     const int w = right + px(draw::kMargin), h = bottom + px(draw::kMargin);
+    if (preview::design() > preview::Apple) {
+        return dashboard(s, screen, w, h);
+    }
     const size_t columns = std::min(n, size_t(5)), rows = (n + columns - 1) / columns;
     const size_t visible = std::min(rows, size_t(2));
     const bool compact = rows > 1;

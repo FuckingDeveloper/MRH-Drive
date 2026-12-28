@@ -14,6 +14,9 @@ struct Session {
     int width = 1440;
     int height = 540;
     bool dirty = true;
+    bool liveClock = false;
+    int lastDesign = 0;
+    void switchTheme(int index);
     char comparison[13] = "bmw";
 
     bool start();
