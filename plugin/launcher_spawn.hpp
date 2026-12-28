@@ -22,6 +22,8 @@ void signalGui(nbt::gui::HoldSignal signal);
  * mask, its PATH plus iDrive's environment. Output goes to the enabled debug
  * log, else nowhere. */
 bool spawnLauncher(const char *mode = "--open", bool includePreload = true);
+/* With lifeBegin()'s answer: the launcher beside iDrive (nbt/launcher/idrive_watch.hpp). */
+void watchStart(bool wanted);
 
 } // namespace plugin
 } // namespace nbt

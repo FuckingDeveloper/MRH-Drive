@@ -49,11 +49,7 @@ bool startAllowed() {
     }
     storage::StartRecord record;
     (void)unlink(guardBeatPath());
-    if (!storage::guardBegin(guardFolder(), getpid(), record)) {
-        return false;
-    }
-    (void)spawnLauncher("--watch-idrive", false);
-    return true;
+    return storage::guardBegin(guardFolder(), getpid(), record);
 }
 
 void startProven() {
@@ -71,9 +67,10 @@ void beat(uint64_t now) {
 }
 } // namespace
 
-void lifeBegin() {
+bool lifeBegin() {
     finalizing = 0;
     allowed = startAllowed();
+    return allowed && guardFolder();
 }
 
 bool lifeOpen(uint64_t now) {

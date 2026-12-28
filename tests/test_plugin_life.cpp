@@ -6,7 +6,6 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <string>
 #include <unistd.h>
 
@@ -22,12 +21,6 @@ namespace nbt {
 namespace plugin {
 void logError(const char *message, int error) { // launcher_spawn.cpp's, without the launcher
     fprintf(stderr, "%s (errno %d)\n", message, error);
-}
-static int watchers = 0;
-bool spawnLauncher(const char *mode, bool includePreload) {
-    CHECK(!strcmp(mode, "--watch-idrive") && !includePreload);
-    ++watchers;
-    return true;
 }
 } // namespace plugin
 } // namespace nbt
@@ -48,8 +41,8 @@ static void testGuard() {
     CHECK(!setenv("NBT_TEST_GUARD_FOLDER", place, 1));
     CHECK(!setenv("NBT_TEST_PLUGIN_BEAT", beat.c_str(), 1));
     nbt::storage::StartRecord record;
-    lifeBegin();
-    CHECK(watchers == 1 && nbt::storage::guardRead(place, record) && record.idrive == getpid());
+    CHECK(lifeBegin()); // to be watched
+    CHECK(nbt::storage::guardRead(place, record) && record.idrive == getpid());
     CHECK(!nbt::storage::guardBeatRead(beat.c_str())); // silent until onInit
     CHECK(lifeOpen(1000) && nbt::storage::guardBeatRead(beat.c_str()) == 1000);
     lifePoll(2000);
@@ -64,14 +57,13 @@ static void testGuard() {
     CHECK(lifeOpen(1000) && nbt::storage::guardRead(place, record));
     lifeFinish(); // iDrive stops by itself
     CHECK(!nbt::storage::guardRead(place, record));
-    watchers = 0;
     for (int i = 0; i < 2; ++i) {
-        lifeBegin();
+        CHECK(lifeBegin());
         CHECK(lifeOpen(1000) && nbt::storage::guardRead(place, record));
         CHECK(nbt::storage::guardNoteCrash(place, record.start));
     }
-    lifeBegin();
-    CHECK(!lifeOpen(1000) && watchers == 2);
+    CHECK(!lifeBegin());
+    CHECK(!lifeOpen(1000));
     lifeFinish(); // proves nothing
     CHECK(nbt::storage::guardRead(place, record));
     lifeBegin();
@@ -82,6 +74,7 @@ static void testGuard() {
 
 int main() {
     testGuard();
+    CHECK(!lifeBegin()); // a unit without the guard
     lifeBegin();
     CHECK(lifeOpen(1000) && !stopped());
     lifePoll(2000);

@@ -100,5 +100,11 @@ bool spawnLauncher(const char *mode, bool includePreload) {
     return true;
 }
 
+void watchStart(bool wanted) {
+    if (wanted) {
+        (void)spawnLauncher("--watch-idrive", false);
+    }
+}
+
 } // namespace plugin
 } // namespace nbt

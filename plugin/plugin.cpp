@@ -288,7 +288,7 @@ bmw::PluginApp *create(bmw::IDispatcher &dispatcher, const char *name, const bmw
     if (instance) {
         return NULL;
     }
-    nbt::plugin::lifeBegin();
+    nbt::plugin::watchStart(nbt::plugin::lifeBegin());
     memset(objectStorage, 0, sizeof(objectStorage));
     bmw::PluginApp *app = new (objectStorage)
         bmw::PluginApp(dispatcher, bmw::BasicString<char>(name ? name : "NbtManager"),

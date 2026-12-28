@@ -8,8 +8,8 @@
 namespace nbt {
 namespace plugin {
 
-/* iDrive creates the plugin. */
-void lifeBegin();
+/* iDrive creates the plugin. True: the launcher is to run beside this start (--watch-idrive). */
+bool lifeBegin();
 /* onInit: from here the start counts, and the manager's files are in place. False:
  * this start goes without the plugin's work, as iDrive did not survive the last ones
  * (nbt/storage/start_guard.hpp; EntryNav2: unit_storage.hpp). */
