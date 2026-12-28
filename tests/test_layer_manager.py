@@ -829,5 +829,172 @@ class LayerManagerTests(unittest.TestCase):
         self.assertTrue(all(line == "LD_PRELOAD=absent" for line in lines))
 
 
+class LingeringToolTests(unittest.TestCase):
+    """The launcher and the GUI it starts, both real, while LayerManagerControl answers and
+    then takes seconds to end. Cars, 0.53.0 to 0.57.1 (crash-intake #46): "manager GUI
+    heartbeat or lease lost" in `closing.done (run.panel)` and `closing.panel`. The GUI waited
+    for the tool's end without a beat and without a limit; the launcher stops a GUI silent
+    for 3 s, and the plugin takes one whose line is 1.5 s old as gone."""
+
+    @classmethod
+    def setUpClass(cls):
+        import test_manager_stage  # a signed release in a managed root, as the launcher needs
+        cls.stage_tests = test_manager_stage.ManagerStageTests
+        cls.launcher = test_manager_stage.LAUNCHER
+        cls.stage_tests.setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.stage_tests.tearDownClass()
+
+    def setUp(self):
+        self.stage = self.stage_tests("baseline")
+        self.stage.setUp()
+        self.addCleanup(self.stage.tearDown)
+        self.stage.baseline()
+        self.root = self.stage.root
+        self.debug = self.root / "manager/debug.log"
+        self.debug.write_text("")
+        self.debug.chmod(0o600)
+        self.report = self.root / "state/manager/crash.0"
+        self.hold = FakeHold(self.stage.tmp.name).start()
+        self.addCleanup(self.hold.stop)
+        lm = fake_layer_manager(self.stage.tmp.name, bound_after=1)
+        self.state_path = Path(lm["NBT_FAKE_LM_STATE"])
+        self.lingering = Path(lm["NBT_FAKE_LM_STATE"] + ".lingering")
+        self.addCleanup(self.end_tools)
+        env = dict(os.environ, NBT_TEST_MANAGER_ROOT=str(self.root), NBT_TEST_MANAGER_GUI=str(GUI),
+                   NBT_TEST_MANAGER_WORKER=str(self.stage.worker(True)), **self.hold.env, **lm)
+        self.process = subprocess.Popen([self.launcher, "--open"], env=env, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL)
+        self.addCleanup(self.end_launcher)
+        self.wait_for(lambda: "GUI ready after" in self.debug.read_text())
+        self.wait_for(lambda: "surface 1290: on the panel" in self.debug.read_text())
+        time.sleep(1.5)  # shown and watched: a check of the panel each second from here
+
+    def end_launcher(self):
+        if self.process.poll() is None:
+            self.process.send_signal(signal.SIGTERM)
+            try:
+                self.process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=10)
+
+    def tools(self):
+        """The pids of the calls that lingered, ended or not."""
+        return [int(pid) for pid in self.lingering.read_text().split()] if self.lingering.exists() else []
+
+    def end_tools(self):
+        for pid in self.tools():
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+    def wait_for(self, predicate, timeout=10):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if predicate():
+                return
+            time.sleep(0.05)
+        self.fail("timed out; the log:\n" + self.debug.read_text())
+
+    def order(self):
+        return json.loads(self.state_path.read_text())["order"]
+
+    def linger(self, seconds, on="", once=False):
+        state = json.loads(self.state_path.read_text())
+        state.update(linger_s=seconds, linger_on=on)
+        if once:
+            token = Path(self.stage.tmp.name) / "linger-once"
+            token.touch()
+            state["linger_once"] = str(token)
+        self.put_state(state)
+
+    def put_state(self, state):
+        temporary = self.state_path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(state))
+        os.replace(temporary, self.state_path)
+
+    def watch(self, seconds, until=lambda: False):
+        """The GUI for `seconds` (or `until`): the oldest its liveness line got, in ms. Fails as
+        soon as the launcher reports a crash."""
+        oldest = 0
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline and not until():
+            if self.report.exists():
+                self.fail("the launcher reported a crash:\n" + self.report.read_text())
+            try:
+                beat = int(self.hold.liveness.read_text().split()[1])
+                oldest = max(oldest, time.monotonic_ns() // 1000000 - beat)
+            except (OSError, IndexError, ValueError):
+                pass  # between two writes
+            time.sleep(0.05)
+        return oldest
+
+    def assert_kept(self, oldest):
+        """One GUI all along, alive to the plugin, on the panel."""
+        text = self.debug.read_text()
+        self.assertFalse(self.report.exists(), text)
+        self.assertEqual((text.count("GUI started, pid"), text.count("GUI ready after")), (1, 1), text)
+        self.assertLess(oldest, 1500)
+        self.assertIsNone(self.process.poll())
+        self.assertEqual(self.order(), [1290])
+        for line in ("another surface took the panel", "no longer on the panel", "its window is gone",
+                     "exit ("):
+            self.assertNotIn(line, text)
+
+    def test_gui_keeps_its_heartbeat_while_a_tool_takes_4_s_to_end(self):
+        self.linger(4.0, on="get layer", once=True)
+        oldest = self.watch(8)
+        self.assertEqual(len(self.tools()), 1)  # it did happen
+        self.assert_kept(oldest)
+        # ... and closes as ever: iDrive has its panel back.
+        self.hold.send("aside")
+        self.assertEqual(self.process.wait(timeout=20), 0)
+        self.assertEqual(self.order(), [256])
+        self.assertFalse(self.report.exists())
+
+    def test_gui_stays_and_closes_while_every_tool_takes_4_s_to_end(self):
+        self.linger(4.0)
+        oldest = self.watch(9)
+        self.assertGreaterEqual(len(self.tools()), 3)
+        self.assert_kept(oldest)
+        # MENU: the GUI closes by itself, every call of its closing lingering too
+        # (`closing.panel` in the cars' reports), and iDrive has its panel back.
+        self.hold.send("aside")
+        self.watch(40, until=lambda: self.process.poll() is not None)
+        self.assertEqual(self.process.poll(), 0, self.debug.read_text())
+        text = self.debug.read_text()
+        self.assertFalse(self.report.exists(), text)
+        self.assertIn("exit (iDrive left the manager), status 0", text)
+        self.assertIn("manager closed", text)
+        self.assertEqual(text.count("GUI started, pid"), 1)
+        self.assertEqual(self.order(), [256])
+
+    def test_no_answer_about_its_window_does_not_take_the_manager_off_the_panel(self):
+        """Two questions in a row that LayerManager did not answer counted as "its window is
+        gone": the manager closed as if another surface had taken the panel."""
+        state = json.loads(self.state_path.read_text())
+        self.put_state(dict(state, hang_s=10, hang_on="get surface 1290"))
+        oldest = self.watch(10)
+        self.assert_kept(oldest)
+        self.put_state(state)
+        self.hold.send("aside")
+        self.assertEqual(self.process.wait(timeout=20), 0)
+        self.assertEqual(self.order(), [256])
+        self.assertFalse(self.report.exists())
+
+    def test_a_tool_that_never_ends_is_ended_and_the_gui_stays(self):
+        self.linger(3600, on="get layer", once=True)
+        self.watch(5, until=lambda: self.tools())
+        (tool,) = self.tools()
+        # Left behind at first, ended once it is 10 s old, and collected: no process, no zombie.
+        oldest = self.watch(20, until=lambda: not Path("/proc/%d" % tool).exists())
+        self.assertFalse(Path("/proc/%d" % tool).exists())
+        self.assert_kept(max(oldest, self.watch(2)))
+
+
 if __name__ == "__main__":
     unittest.main()

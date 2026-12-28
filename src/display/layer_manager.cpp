@@ -105,21 +105,29 @@ bool panelAcceptsSwap(const long *ids, int count) {
 
 } // namespace
 
-long long nativeSurface(int surface) {
+long long nativeSurface(int surface, bool *answered) {
     char id[16], output[4096];
     snprintf(id, sizeof(id), "%d", surface);
+    bool unused = false;
+    // A tool that ended on a signal ran and said nothing, as before. One that was not
+    // started or gave no answer in time leaves the question open.
+    bool &said = answered ? *answered : unused;
     if (platform::unit().screen == platform::kWayland) {
         // Never `get surface` there: about a window that is closing, it ends the unit's
         // compositor and iDrive with it (docs/entrynav2.md). A listed surface has its window.
         const char *const list[] = {"get", "surfaces", NULL};
         char line[32];
         snprintf(line, sizeof(line), "- Surface %d (", surface);
-        return control(list, output, sizeof(output)) >= 0 && strstr(output, line) ? surface : -1;
+        const bool ran = control(list, output, sizeof(output)) >= 0;
+        said = ran || errno == EIO;
+        return ran && strstr(output, line) ? surface : -1;
     }
     const char *const args[] = {"get", "surface", id, NULL};
     if (control(args, output, sizeof(output)) < 0) {
+        said = errno == EIO;
         return -1;
     }
+    said = true;
     // 4294967295 (or nothing) means no window is bound yet.
     const char field[] = "native surface:";
     const char *native = strstr(output, field);
@@ -128,8 +136,14 @@ long long nativeSurface(int surface) {
 }
 
 bool surfaceBound(int surface) {
-    NBT_ON_WAL(surfaceBound(surface))
-    return nativeSurface(surface) > 0;
+    return surfaceWindow(surface) > 0;
+}
+
+int surfaceWindow(int surface) {
+    NBT_ON_WAL(surfaceBound(surface) ? 1 : 0)
+    bool answered = false;
+    const bool bound = nativeSurface(surface, &answered) > 0;
+    return answered ? (bound ? 1 : 0) : -1;
 }
 
 bool panelSize(int &width, int &height) {

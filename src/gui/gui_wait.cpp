@@ -90,6 +90,7 @@ void GuiSession::closeSession() {
     }
     setStage("closing.panel");
     panel_.clear();
+    display::endTools(); // a call that never ended does not outlive the GUI
     display::setWaitHook(NULL, NULL);
     setStage("closing.screen");
     volumeOsd_.stop();

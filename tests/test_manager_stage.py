@@ -1158,6 +1158,80 @@ time.sleep(0.3)
         self.baseline()
         self.assert_gui_closes_without_restart()
 
+    def worker_and_gui(self, worker_status, gui_closes):
+        """A worker that ends with `worker_status` once its channel closes (or, with a GUI that
+        never closes it, by itself after a second, the first time), and a GUI that beats."""
+        worker = Path(self.tmp.name) / "worker-ends"
+        worker.write_text('''#!/usr/bin/python3
+import os, select, sys
+fd, root = int(sys.argv[2]), sys.argv[4]
+first = not os.path.exists(root + "/worker-ran")
+open(root + "/worker-ran", "w").close()
+closes = %r
+while closes or first:
+    if not select.select([fd], [], [], None if closes else 1.0)[0] or not os.read(fd, 64):
+        sys.exit(%d)
+while os.read(fd, 64):
+    pass
+''' % (gui_closes, worker_status))
+        gui = Path(self.tmp.name) / "gui-beats"
+        gui.write_text('''#!/usr/bin/python3
+import fcntl, os, sys, time
+root = sys.argv[sys.argv.index("--test-root") + 1]
+worker = int(sys.argv[sys.argv.index("--worker-fd") + 1])
+with open(root + "/gui-starts", "a") as output:
+    output.write("start\\n")
+fcntl.lockf(4, fcntl.LOCK_SH | fcntl.LOCK_NB)
+beats = 0
+while %r or beats < 5:
+    os.write(3, b"R")
+    time.sleep(0.2)
+    beats += 1
+os.close(worker)  # closing: the worker ends at once, this GUI a second later
+for _ in range(5):
+    os.write(3, b"R")
+    time.sleep(0.2)
+''' % (not gui_closes))
+        for script in (worker, gui):
+            script.chmod(0o700)
+        return worker, gui
+
+    def test_worker_ending_before_the_gui_at_a_close_is_a_close(self):
+        """The launcher looked between the two ends of a normal close: the worker was gone
+        (its status was 1), the GUI still closing, and it reported "manager worker exited
+        with status 1" and started both again."""
+        self.baseline()
+        debug = self.root / "manager/debug.log"
+        debug.write_text("")
+        debug.chmod(0o600)
+        worker, gui = self.worker_and_gui(1, gui_closes=True)
+        process = self.launch(worker, gui)
+        try:
+            self.assertEqual(process.wait(timeout=15), 0)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=10)
+        self.assertFalse((self.root / "state/manager/crash.0").exists())
+        self.assertEqual((self.root / "gui-starts").read_text(), "start\n")
+        text = debug.read_text()
+        self.assertIn("worker exited with status 1", text)  # it did end first
+        self.assertLess(text.index("worker exited with status 1"), text.index("GUI closed"))
+        self.assertIn("manager closed", text)
+
+    def test_worker_gone_under_a_gui_that_runs_on_is_the_workers_failure(self):
+        self.baseline()
+        worker, gui = self.worker_and_gui(7, gui_closes=False)
+        process = self.launch(worker, gui)
+        try:
+            self.wait_for(lambda: (self.root / "state/manager/crash.0").exists(), timeout=15)
+            self.wait_for(lambda: (self.root / "gui-starts").read_text() == "start\n" * 2)
+            header = (self.root / "state/manager/crash.0").read_text().partition("\n\n")[0]
+            self.assertIn("Ended: manager worker exited with status 7", header.splitlines())
+        finally:
+            process.send_signal(signal.SIGTERM)
+            process.wait(timeout=15)
+
     def test_clean_close_during_trial_leaves_rollback_for_next_launch(self):
         self.baseline()
         self.upload(2)
