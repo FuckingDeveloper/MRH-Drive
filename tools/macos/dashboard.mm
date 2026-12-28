@@ -97,110 +97,6 @@ void Deck::icon(int i, double x, double y, double size) const {
     CGDataProviderRelease(provider);
     CGColorSpaceRelease(cs);
 }
-void Deck::tile(int i, Rect r, double radius) {
-    cells[i] = r;
-    if (focused(i)) {
-        box(r, radius, v.appPicked ? 0xff9638 : c.accent, 1, 1.8);
-    }
-    if (v.appActive[first + i]) {
-        disk(NSMaxX(r) - 10, NSMinY(r) + 10, 2.4, design() == Vector84 ? 0xc7ff80 : 0x61e2ac);
-    }
-}
-void Deck::header() {
-    const auto d = design();
-    RGB accent = c.accent;
-    const bool mono = d == Vector84;
-    double x = 22;
-    if (d == Horizon) {
-        for (auto color : {0x52beff, 0x4141ff, 0xfe3934}) {
-            line({x, 26}, {x + 5, 16}, color, 3.8);
-            x += 5;
-        }
-        x += 10;
-    }
-    text(str(v.title), x, 21, 87, 13, white, .28, false, mono);
-    line({x + 92, 16}, {x + 92, 26}, white, .6, .35);
-    text(str(name(d)).uppercaseString, x + 104, 21, 133, 10, accent, .28, false, true);
-    if (v.appPicked || (v.appControls[0] && v.lineCount)) {
-        NSString *status = str(v.lines[0]);
-        NSString *prefix = [label(active) stringByAppendingString:@" · "];
-        if (!v.appPicked && [status hasPrefix:prefix]) {
-            status = [status substringFromIndex:prefix.length];
-        }
-        text(status, 297, 21, 233, 11, white, .1, true);
-    }
-    if (v.appTiles > 5) {
-        text([NSString stringWithFormat:@"%d / %zu", first / 5 + 1, (v.appTiles + 4) / 5], 552, 21,
-             60, 11, accent, .25, true, true);
-    }
-    for (int k = 0; k < 2; ++k) {
-        bool on = v.focus == v.appTiles + (k ? 0 : 1);
-        double cx = k ? 681 : 642;
-        RGB color = on ? black : white;
-        box(NSMakeRect(cx - 15, 6, 30, 30), mono ? 2 : 15, on ? accent : white, on ? 1 : .095);
-        if (k) {
-            for (int j = 0; j < 8; ++j) {
-                double a = j * M_PI / 4;
-                line({cx + 5 * cos(a), 21 + 5 * sin(a)}, {cx + 7 * cos(a), 21 + 7 * sin(a)}, color,
-                     2);
-            }
-            disk(cx, 21, 5, color, 1, 2);
-        } else {
-            for (int j = -1; j <= 1; ++j) {
-                double y = 21 + j * 4;
-                disk(cx - 6, y, 1, color);
-                line({cx - 2, y}, {cx + 6, y}, color, 1.3);
-            }
-        }
-    }
-}
-void Deck::hero() {
-    if (design() == Horizon) {
-        text(@"MY APPS", 37, 85, 200, 11, 0xfe725f, .3);
-        text(label(active), 35, 119, 380, 34, white, -.24);
-        for (int i = 0; i < count; ++i) {
-            box(NSMakeRect(38 + 21 * i, 155, 17, 1.8), 0, i == active ? 0x5dc3ff : white,
-                i == active ? 1 : .28);
-        }
-    } else {
-        text([NSString stringWithFormat:@"%02d   /   %02zu", first + active + 1, v.appTiles], 36,
-             82, 160, 11, c.accent, .24, false, true);
-        text(label(active), 34, 114, 332, 33, white, .32);
-        line({37, 145}, {91, 145}, c.accent, 2);
-        roadster();
-    }
-    dock();
-}
-void Deck::dock() {
-    auto d = design();
-    bool gold = d == Aurum, bmw = d == Horizon, retro = d == Vector84;
-    double step = 674. / count;
-    if (bmw) {
-        box(NSMakeRect(0, 201, 720, 69), 0, 0x02040a, .88);
-    }
-    for (int i = 0; i < count; ++i) {
-        double x = 23 + step * i;
-        Rect r = NSMakeRect(x + 3, 207, step - 6, 50);
-        bool on = focused(i);
-        if (retro || gold) {
-            box(r, gold ? 7 : 1, on ? c.accent : c.panel, on ? .17 : .68);
-            box(r, gold ? 7 : 1, c.accent, .3, .6);
-            text([NSString stringWithFormat:@"%02d", first + i + 1], x + 13, 221, 40, 9, c.accent,
-                 .3, false, true);
-            text(label(i), x + 12, 240, step - 23, 13, white, .23, false, retro);
-        } else {
-            if (!bmw || on) {
-                box(r, bmw ? 2 : 12, on ? c.highlight : 0x191925, on ? .84 : .74);
-            }
-            if (bmw && on) {
-                box(NSMakeRect(x + 4, 205, step - 8, 2), 1, c.accent);
-            }
-            icon(i, x + 23, 232, 26);
-            text(label(i), x + 43, 232, step - 51, 12, white, .18);
-        }
-        tile(i, r, gold ? 7 : bmw || retro ? 1 : 12);
-    }
-}
 } // namespace dash
 } // namespace preview
 
@@ -213,7 +109,7 @@ int dashboard(PageRenderer::State &s, lv_obj_t *screen, int width, int height) {
     const int n = static_cast<int>(v.appTiles);
     const int active = v.focus < v.appTiles ? static_cast<int>(v.focus) : 0;
     const int first = active / 5 * 5;
-    dash::Deck deck{v, s.colors, first, std::min(5, n - first), active - first, {}};
+    dash::Deck deck{v, s.colors, first, std::min(5, n - first), active - first, {}, {}};
     static uint32_t buffer[1920 * 720];
     static lv_image_dsc_t image;
     const auto *bg = background(s.colors, width, height);
@@ -240,7 +136,7 @@ int dashboard(PageRenderer::State &s, lv_obj_t *screen, int width, int height) {
     [NSGraphicsContext saveGraphicsState];
     [NSGraphicsContext
         setCurrentContext:[NSGraphicsContext graphicsContextWithCGContext:context flipped:YES]];
-    deck.header();
+
     switch (design()) {
     case Aurum:
         deck.gold();
@@ -257,9 +153,13 @@ int dashboard(PageRenderer::State &s, lv_obj_t *screen, int width, int height) {
     case Vector84:
         deck.retro();
         break;
+    case Orbit:
+        deck.orbit();
+        break;
     default:
-        deck.hero();
+        deck.horizon();
     }
+    deck.indicator();
     [NSGraphicsContext restoreGraphicsState];
     CGContextRelease(context);
     image.header.magic = LV_IMAGE_HEADER_MAGIC;
@@ -280,14 +180,18 @@ int dashboard(PageRenderer::State &s, lv_obj_t *screen, int width, int height) {
     d.first = first;
     s.row_height = height;
     s.rows_in_sight = 1;
-    s.target(area(int(627 * sx), int(6 * sy), int(30 * sx), int(30 * sy)), Hit::kTab, 1);
-    s.target(area(int(666 * sx), int(6 * sy), int(30 * sx), int(30 * sy)), Hit::kSlot,
-             s.p->gear_slot());
-    for (int i = 0; i < deck.count; ++i) {
-        auto r = deck.cells[i];
+    auto target = [&](NSRect r, Hit::Kind kind, size_t item) {
         s.target(area(int(NSMinX(r) * sx), int(NSMinY(r) * sy), int(NSWidth(r) * sx),
                       int(NSHeight(r) * sy)),
-                 Hit::kSlot, first + i);
+                 kind, item);
+    };
+    target(deck.buttons[0], Hit::kTab, 1);
+    target(deck.buttons[1], Hit::kSlot, s.p->gear_slot());
+    for (int i = 0; i < deck.count; ++i) {
+        target(deck.cells[i], Hit::kSlot, first + i);
+    }
+    if (design() == Horizon) {
+        target(dash::horizonPanel(), Hit::kSlot, active);
     }
     // A single canvas includes both focused artwork and its shortcut.
     d.custom.area = d.list;

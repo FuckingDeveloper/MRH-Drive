@@ -16,13 +16,13 @@ preview_gui := app_aside app_hold app_icons app_menu app_menu_view autostart_ui 
  shortcut_launch shortcut_record shortcut_ui status_page status_update text text_tables theme \
  tools_ui ui_commands ui_controller ui_input ui_renderer ui_requests ui_view view_builder \
  volume_pill wifi_code worker_text
-preview_src := $(addprefix tools/macos/,themes swatches scenes menus sections home wallpaper) tools/simulator \
+preview_src := $(addprefix tools/macos/,themes swatches menus sections home wallpaper) tools/simulator \
  $(addprefix src/gui/,$(preview_gui)) src/core/system src/core/text src/sdk/settings \
  src/model/language src/model/theme src/storage/presentation
 preview_src += src/storage/managed_root src/storage/path_open src/storage/path_policy src/storage/path_rules \
  src/storage/durable_text src/model/bundled src/model/permissions src/model/plugin_texts_name \
  src/model/files_policy src/log/log
-preview_obj := $(addprefix $(OBJ_DIR)/,dashboard.o instruments.o cards.o window.o help.o demo.o style.o \
+preview_obj := $(addprefix $(OBJ_DIR)/,dashboard.o artwork.o controls.o panoramas.o instruments.o cards.o window.o help.o demo.o style.o \
  sdk-theme.o sdk-grid.o sdk-list.o sdk-decor.o) \
  $(addprefix $(OBJ_DIR)/testing/,$(addsuffix .o,$(preview_src)))
 .PHONY: preview

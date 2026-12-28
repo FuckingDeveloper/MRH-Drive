@@ -45,6 +45,10 @@ NSString *tip(const UiView &v) {
         if (v.focus > v.appTiles) {
             return @"Нажми Enter, чтобы сменить вид меню.";
         }
+        if (v.appGrid && preview::design() > preview::Apple) {
+            return @"Приборы, карта, музыка и погода — демо. Enter открывает выбранный пункт, O — "
+                   @"его настройки.";
+        }
         return @"O открывает настройки приложения. Удерживай Enter для перестановки.";
     }
     if (v.screen == Choice && v.itemCount == 12 && !strncmp(v.items[0], "apple design", 12)) {

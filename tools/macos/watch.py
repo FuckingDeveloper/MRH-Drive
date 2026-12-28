@@ -14,7 +14,7 @@ def revision():
     for folder in (Path("tools/macos"), Path("src/gui"), Path("include/nbt/gui"),
                    sdk / "ui", sdk / "include/nbt/ui"):
         paths.extend(p for p in folder.rglob("*")
-                     if p.suffix in {".c", ".cpp", ".mm", ".h", ".hpp", ".mk"})
+                     if p.suffix in {".c", ".cpp", ".mm", ".h", ".hpp", ".mk", ".png"})
     result = {}
     for path in paths:
         try:

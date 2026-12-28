@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+#include "home.hpp"
 #include "menus.hpp"
 #include "nbt/ui/draw.hpp"
 #include "themes.hpp"
@@ -29,30 +30,45 @@ int swatches(PageRenderer::State &s, lv_obj_t *parent, int left, int top, int wi
                    LV_OPA_90, focused)) {
             return -1;
         }
-        const int side = px(24);
-        auto *chip = draw::box(parent, x + px(9), y + (h - side) / 2, side, side, sample.accent,
-                               LV_OPA_COVER, px(6));
-        if (!chip) {
-            return -1;
+        const int inset = px(3);
+        auto *img = custom ? preview::thumbnail(i, w - 2 * inset, h - 2 * inset) : nullptr;
+        if (img) {
+            auto *tile = lv_image_create(parent);
+            if (!tile) {
+                return -1;
+            }
+            lv_image_set_src(tile, img);
+            lv_obj_set_pos(tile, x + inset, y + inset);
         }
-        lv_obj_set_style_bg_grad_color(chip, lv_color_hex(sample.highlight), 0);
-        lv_obj_set_style_bg_grad_dir(chip, LV_GRAD_DIR_VER, 0);
+        const int baseline = y + (img ? h - px(6) - lv_font_get_line_height(s.fonts.line)
+                                      : (h - lv_font_get_line_height(s.fonts.line)) / 2);
+        if (!img) {
+            const int side = px(20);
+            auto *chip = draw::box(parent, x + px(10), y + (h - side) / 2, side, side,
+                                   sample.accent, LV_OPA_COVER, px(5));
+            if (!chip) {
+                return -1;
+            }
+            lv_obj_set_style_bg_grad_color(chip, lv_color_hex(sample.highlight), 0);
+            lv_obj_set_style_bg_grad_dir(chip, LV_GRAD_DIR_VER, 0);
+        }
         if (custom) {
             char digit[] = {static_cast<char>('0' + i), 0};
-            auto *number = draw::label(parent, digit, s.fonts.line, 0x080a10, x + px(9),
-                                       y + (h - lv_font_get_line_height(s.fonts.line)) / 2, side);
+            auto *number = draw::label(parent, digit, s.fonts.line, img ? sample.accent : 0x080a10,
+                                       x + px(10), baseline, px(20));
             if (!number) {
                 return -1;
             }
             lv_obj_set_style_text_align(number, LV_TEXT_ALIGN_CENTER, 0);
         }
         const char *label = custom ? preview::name(static_cast<preview::Design>(i)) : item.text;
-        if (!draw::label(parent, label, s.fonts.line, s.colors.foreground, x + px(39),
-                         y + (h - lv_font_get_line_height(s.fonts.line)) / 2, w - px(44))) {
+        const int indent = px(img ? 34 : 39);
+        if (!draw::label(parent, label, s.fonts.line, img ? 0xffffff : s.colors.foreground,
+                         x + indent, baseline, w - indent - px(4))) {
             return -1;
         }
         if (custom && static_cast<int>(i) == preview::design() &&
-            !draw::box(parent, x + px(39), y + h - px(8), px(25), px(2), s.colors.accent,
+            !draw::box(parent, x + indent, y + h - px(5), px(25), px(2), s.colors.accent,
                        LV_OPA_COVER, px(1))) {
             return -1;
         }

@@ -16,6 +16,7 @@ char title[64];
 bool loaded, hints;
 preview::Design selected = preview::Apple;
 char clockLabel[6] = "09:35";
+char dateLabel[64] = "Saturday   |   Jun 29";
 const nbt::gui::UiView *active;
 uint64_t nextCheck;
 } // namespace
@@ -84,6 +85,9 @@ static bool readStyle(NSData *data) {
 Design design() {
     return selected;
 }
+const char *calendarText() {
+    return dateLabel;
+}
 const char *clockText() {
     return clockLabel;
 }
@@ -118,13 +122,15 @@ void Session::applyStyle(uint64_t now) {
             }
         }
     }
-    if (selected == Nimbus && view.screen == nbt::gui::Apps && liveClock) {
+    if (selected > Apple && view.screen == nbt::gui::Apps && liveClock) {
         time_t t = time(nullptr);
         struct tm local;
-        char value[6];
+        char value[6], date[64];
         if (localtime_r(&t, &local) && strftime(value, sizeof(value), "%H:%M", &local) &&
-            strcmp(value, clockLabel)) {
+            strftime(date, sizeof(date), "%A   |   %b %e", &local) &&
+            (strcmp(value, clockLabel) || strcmp(date, dateLabel))) {
             strcpy(clockLabel, value);
+            strcpy(dateLabel, date);
             dirty = true;
             nbt::gui::UiRenderer::invalidate();
         }

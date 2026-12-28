@@ -4,37 +4,7 @@
 namespace preview {
 namespace dash {
 namespace {
-constexpr RGB brass = 0xfbc379, amber = 0xffaa34, led = 0xd6ff97;
-void ring(double x, double y, double r, bool main, double level) {
-    disk(x, y, r + 3, 0x15120f);
-    disk(x, y, r + 2, brass, .16, .5);
-    disk(x, y, r, 0x060607);
-    disk(x, y, r - 4, brass, .16, .6);
-    for (int i = 0; i < 121; ++i) {
-        double t = i / 120.;
-        double a = t * 4.92 + 2.25;
-        double l = r - (i % 10 == 0 ? 10 : 7);
-        line({x + l * cos(a), y + l * sin(a)}, {x + (r - 5) * cos(a), y + (r - 5) * sin(a)}, brass,
-             i % 10 == 0 ? 1 : .5, t <= level ? .95 : .23);
-    }
-    for (int i = 0; i < 230; ++i) {
-        double t = i / 230., a = t * 6.2831853;
-        double s = .5 + .5 * cos(a * 3 + 1);
-        line({x + r * cos(a), y + r * sin(a)}, {x + r * cos(a + .028), y + r * sin(a + .028)},
-             brass, .85, .07 + .75 * s * s);
-    }
-    double a = level * 4.92 + 2.25;
-    double px = x + (r - 4) * cos(a), py = y + (r - 4) * sin(a);
-    for (int i = 14; i > 1; --i) {
-        disk(px, py, i, 0xff9a22, .036);
-    }
-    disk(px, py, 1.8, 0xffecb2);
-    if (main) {
-        disk(x, y, r - 13, brass, .14, .5);
-        disk(x, y, r - 16, brass, .055, .5);
-    }
-}
-
+constexpr RGB amber = 0xffaa34, led = 0xd6ff97;
 void number(double x, double y, int digit) {
     const int bits[] = {63, 6, 91, 79, 102, 109, 125, 7, 127, 111};
     for (int i = 0; i < 7; ++i) {
@@ -61,7 +31,7 @@ void number(double x, double y, int digit) {
 void coupe() {
     [NSGraphicsContext saveGraphicsState];
     auto ctx = NSGraphicsContext.currentContext.CGContext;
-    CGContextTranslateCTM(ctx, 159, 142);
+    CGContextTranslateCTM(ctx, 183, 142);
     for (int side : {-1, 1}) {
         CGContextSaveGState(ctx);
         CGContextScaleCTM(ctx, 1, side);
@@ -94,59 +64,90 @@ void coupe() {
     [NSGraphicsContext restoreGraphicsState];
 }
 } // namespace
-void Deck::gold() {
-    int running = 0;
-    for (size_t i = 0; i < v.appTiles; ++i) {
-        running += v.appActive[i];
-    }
-    ring(171, 116, 54, false, (first + active + 1.) / v.appTiles);
-    ring(549, 116, 54, false, running / double(v.appTiles));
-    ring(360, 118, 76, true, (active + 1.) / count);
-    text(@"INDEX", 120, 96, 102, 9, brass, .24, true, true);
-    text([NSString stringWithFormat:@"%02d", first + active + 1], 122, 123, 98, 31, white, -.34,
-         true);
-    text(@"ACTIVE", 498, 96, 102, 9, brass, .24, true, true);
-    text([NSString stringWithFormat:@"%02d", running], 500, 123, 98, 31, white, -.34, true);
-    icon(active, 360, 102, 39);
-    text(label(active), 302, 142, 116, 15, white, .15, true);
-    dock();
-}
 void Deck::retro() {
-    RGB panel = 0x100f09;
-    box(NSMakeRect(26, 45, 668, 151), 1, amber, .7, .9);
-    double level = (first + active + 1.) / v.appTiles;
-    for (int j = 0; j < 110; ++j) {
-        double x = 37 + j * 5.9;
-        double h = 6 + 14 * std::min(j / 58., 1.);
-        RGB color = j >= 91 ? 0xff3d14 : amber;
-        box(NSMakeRect(x, 73 - h, 4, h), 0, color, j < 110 * level ? .94 : .14);
-    }
-    line({26, 80}, {694, 80}, amber, .7, .75);
-    for (double x : {288., 431.}) {
-        line({x, 80}, {x, 196}, amber, .65, .82);
-    }
-    text(@"SYSTEM   /   01", 41, 94, 158, 10, amber, .3, false, true);
-    coupe();
-    for (int i = 0; i < 5; ++i) {
-        box(NSMakeRect(43 + i * 48, 183, 39, 4), 0, amber, i == active ? 1 : .18);
-    }
-    box(NSMakeRect(298, 90, 123, 96), 3, 0x102e21);
-    text(@"APP SELECT", 300, 102, 119, 10, led, .34, true, true);
-    number(326, 117, (first + active + 1) / 10);
-    number(366, 117, (first + active + 1) % 10);
-    text(label(active).uppercaseString, 447, 108, 231, 20, amber, .4, false, true);
-    text(@"CHANNEL MATRIX", 448, 135, 205, 10, amber, .3, false, true);
-    box(NSMakeRect(447, 146, 230, 37), 1, panel);
-    for (int i = 0; i < 29; ++i) {
-        for (int j = 0; j < 4; ++j) {
-            double t = .4 + .34 * sin(i * .36 + active) + .17 * sin(i * 1.41);
-            box(NSMakeRect(449 + i * 8, 174 - j * 8, 5.5, 5.5), 0, j == 3 ? 0xff4018 : amber,
-                t > j * .25 ? .96 : .18);
+    constexpr RGB red = 0xf8371a, paper = 0xffc957;
+    Rect body = NSMakeRect(13, 13, 694, 244);
+    box(body, 3, 0x0d0915);
+    box(body, 3, amber, .75, .9);
+    for (double x : {216., 503.}) {
+        for (int i = 0; i < 42; i++) {
+            int v1 = x < 300 ? 41 - i : i;
+            double offset = x < 300 ? x - 4.45 * i : x + 4.45 * i;
+            box(NSMakeRect(offset, 21, 3.8, 23), 0, red, v1 < (x < 300 ? 32 : 21) ? .76 : .16);
         }
     }
-    dock();
-    for (int y = 0; y < 270; y += 2) {
-        line({0., double(y)}, {720., double(y)}, 0, .4, .18);
+    text(@"M R H    /    8 4", 263, 24, 194, 12, paper, .4, true, true);
+    text(@"RPM", 230, 36, 72, 12, amber, .3, true, true);
+    text(@"KM/H", 419, 36, 74, 12, amber, .3, true, true);
+    tools(655, 62, 32);
+    line({13, 51}, {707, 51}, amber, .7, .8);
+    line({13, 76}, {707, 76}, amber, .7, .8);
+    for (double x : {76., 290., 429., 478.}) {
+        line({x, 76}, {x, 213}, amber, .7, .8);
+    }
+    for (int i = 0; i < 9; ++i) {
+        double x = 32 + i * 43.;
+        text([NSString stringWithFormat:@"%d", i], x, 65, 21, 10, amber, .24, true, true);
+        for (int j = 0; j < 4; ++j) {
+            line({x + 15 + j * 10, 52}, {x + 15 + j * 10, 55}, amber, .8);
+        }
+    }
+    text(@"120 KM/H", 478, 64, 126, 12, paper, .35, true, true);
+    for (int i = 0; i < 3; i++) {
+        text(@[ @"MODE", @"MAP", @"ABS" ][i], 21, 93 + i * 42, 48, 9, amber, .31, true, true);
+        box(NSMakeRect(29, 102 + i * 42, 32, 18), 0, red, .19);
+        text(@[ @"4", @"1", @"ON" ][i], 26, 111 + i * 42, 38, 12, red, .6, true, true);
+    }
+    text(@"ACTIVE AERO", 86, 91, 124, 10, amber, .3, false, true);
+    text(@"REAR", 223, 91, 52, 10, red, .4, true, true);
+    coupe();
+    for (int i = 0; i < 4; i++) {
+        line({100., 191 + i * 3.}, {267., 191 + i * 3.}, red, .5, .75);
+    }
+    text(@"CHANNEL", 297, 93, 126, 11, amber, .25, true, true);
+    Rect lcd = NSMakeRect(307, 103, 106, 81);
+    box(lcd, 5, 0x184733);
+    [NSGraphicsContext saveGraphicsState];
+    [[NSBezierPath bezierPathWithRoundedRect:lcd xRadius:5 yRadius:5] addClip];
+    gradient(lcd, 0x1b7d50, 0x032821, 25, .85, .85);
+    [NSGraphicsContext restoreGraphicsState];
+    box(lcd, 5, led, .28, .7);
+    number(327, 112, ((first + active + 1) / 10) % 10);
+    number(367, 112, (first + active + 1) % 10);
+    text(@"SELECT", 306, 197, 108, 10, led, .28, true, true);
+    text(@"kPa", 434, 94, 38, 10, amber, .3, true, true);
+    for (int i = 0; i < 22; i++) {
+        box(NSMakeRect(439, 197 - 4.3 * i, 29, 3.1), 0, red, i < 15 ? .83 : .19);
+    }
+    text(@"G-FORCE", 486, 92, 84, 10, paper, .31, false, true);
+    for (int j = 0; j < 6; ++j) {
+        for (int i = 0; i < 10; ++i) {
+            disk(494 + i * 10, 108 + j * 9, 1.15, red, .37);
+        }
+    }
+    disk(544, 132, 3.2, amber);
+    for (int i = 0; i < 3; i++) {
+        text(@[ @"OIL TEMP", @"FUEL", @"VOLT" ][i], 604, 101 + i * 23, 69, 9, paper, .26, false,
+             true);
+        text(@[ @"94", @"68", @"14.3" ][i], 661, 101 + i * 23, 38, 11, red, .46, true, true);
+    }
+    line({478, 165}, {707, 165}, amber, .6);
+    text(label(active).uppercaseString, 487, 189, 208, 19, paper, .48, true, true);
+    line({13, 213}, {707, 213}, amber, .8);
+    double width = 694. / count;
+    for (int i = 0; i < count; ++i) {
+        double x = 13 + width * i;
+        cells[i] = NSMakeRect(x, 213, width, 44);
+        line({x, 213}, {x, 257}, amber, .7, .8);
+        if (focused(i)) {
+            box(NSInsetRect(cells[i], 3, 3), 0, focusColor(), .22);
+            box(NSInsetRect(cells[i], 3, 3), 0, focusColor(), 1, .9);
+        }
+        text(label(i).uppercaseString, x + 6, 235, width - 12, 11, focused(i) ? led : paper, .42,
+             true, true);
+    }
+    for (int y = 14; y < 256; y += 2) {
+        line({14., double(y)}, {706., double(y)}, 0, .43, .22);
     }
 }
 } // namespace dash

@@ -40,12 +40,40 @@ int main(int argc, char **) {
         draw();
         assert(preview::design() == number && s.view.focus == 0);
         const auto initial = s.pixels;
-        const int row = number == preview::Slate  ? h / 3
-                        : number == preview::Mint ? h / 4
-                                                  : h * 86 / 100;
-        assert(UiRenderer::itemAt(w / 8, row) == 0);
-        assert(UiRenderer::itemAt(642 * w / 720, 21 * h / 270) == count + 1);
-        assert(UiRenderer::itemAt(681 * w / 720, 21 * h / 270) == count);
+        struct Targets {
+            int x, y, listX, listY, gearX, gearY;
+        };
+        const Targets targets[] = {{219, 135, 655, 244, 692, 244}, {329, 241, 657, 19, 693, 19},
+                                   {25, 27, 25, 218, 25, 252},     {25, 25, 25, 218, 25, 252},
+                                   {25, 26, 25, 218, 25, 252},     {82, 235, 655, 62, 687, 62},
+                                   {272, 246, 462, 246, 498, 246}};
+        static_assert(sizeof(targets) / sizeof(*targets) == preview::Designs - 1, "Missing design");
+        const auto &pos = targets[number - 1];
+        const int row = pos.y * h / 270, toggleX = pos.listX * w / 720,
+                  toggleY = pos.listY * h / 270;
+        auto checkPage = [&](int start) {
+            const int x = number == preview::Horizon && start == 10 ? 329 : pos.x;
+            assert(UiRenderer::itemAt(x * w / 720, row) == start);
+            bool found[5] = {};
+            for (int y = 0; y < h; y += 8) {
+                for (int col = 0; col < w; col += 8) {
+                    int hit = UiRenderer::itemAt(col, y);
+                    if (hit >= 0 && hit < count) {
+                        assert(hit >= start && hit < start + 5);
+                        found[hit - start] = true;
+                    }
+                }
+            }
+            for (int k = 0; k < 5 && start + k < count; ++k) {
+                assert(found[k]);
+            }
+        };
+        checkPage(0);
+        if (number == preview::Horizon) {
+            assert(UiRenderer::itemAt(115 * w / 720, 185 * h / 270) == 0);
+        }
+        assert(UiRenderer::itemAt(toggleX, toggleY) == count + 1);
+        assert(UiRenderer::itemAt(pos.gearX * w / 720, pos.gearY * h / 270) == count);
         for (int i = 1; i <= count + 2; ++i) {
             s.ui.press(KeyDown);
             now += 34;
@@ -55,7 +83,7 @@ int main(int argc, char **) {
                 assert(initial != s.pixels);
             }
             if (multiple && (i == 5 || i == 10)) {
-                assert(UiRenderer::itemAt(w / 8, row) == i);
+                checkPage(i);
             }
         }
         draw();
@@ -66,7 +94,7 @@ int main(int argc, char **) {
         s.toggleStyle();
         draw();
         assert(preview::design() == number && s.pixels == initial);
-        s.click(642 * w / 720, 21 * h / 270);
+        s.click(toggleX, toggleY);
         s.ui.release(KeySelect);
         draw();
         assert(!s.view.appGrid);

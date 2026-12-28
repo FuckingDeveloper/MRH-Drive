@@ -7,6 +7,7 @@
 
 namespace preview {
 bool useHome();
+const lv_image_dsc_t *thumbnail(int index, int width, int height);
 
 const nbt::gui::UiView &currentView();
 bool hasBack();
