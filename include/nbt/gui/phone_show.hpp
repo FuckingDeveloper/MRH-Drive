@@ -31,7 +31,14 @@ namespace gui {
  * The car switching on is no such change: from the welcome screen iDrive
  * shows its first screen, which becomes the one watched. Over the welcome
  * screen the plugin hands iDrive a MENU press for that (plugin/hmi_key.hpp):
- * iDrive keeps it until a key, and Bluetooth waits for it. Host-testable. */
+ * iDrive keeps it until a key, and Bluetooth waits for it.
+ *
+ * A number key an application leaves to iDrive (capability number-keys) runs
+ * its favourite there. One for the screen iDrive is on already (CarPlay under
+ * an application opened from CarPlay) changes nothing the plugin can watch:
+ * kShowChangedMs after such a press with the screen unchanged, the manager
+ * steps aside as for a change, so the driver sees what the key chose (0.57.0,
+ * 0.57.1: nothing happened, the application stayed). Host-testable. */
 static const int kWelcomeScreen = 1171; // CHmiWelcomeActivity's state (NBTevo_Y21432J)
 static const unsigned kShowChangedMs = 1000;
 
@@ -42,26 +49,38 @@ struct PhoneShow {
     int screen;  // iDrive's screen under it
     int changed; // another screen seen since changedMs, else -1
     uint64_t changedMs;
+    uint64_t keyMs; // the last number key's press accounted for (not after: none waits)
+    bool key;       // one pressed since the window was shown waits for iDrive's screen
+    bool byKey;     // the last Aside was for such a key (the log)
 
     void reset() {
-        on = false;
+        on = key = byKey = false;
         screen = changed = -1;
-        changedMs = 0;
+        changedMs = keyMs = 0;
     }
     /* `opening`: the phone's open runs. `ready`: the GUI runs, its hold is
      * open. `reached`: iDrive is on the manager's states already (an
      * application of ours held it): the hold shows the window. `safe`: no
      * camera view, reverse gear or park assist. `context`: iDrive's visible
-     * screen, -1 unknown. */
-    Action poll(uint64_t now, bool opening, bool ready, bool reached, bool safe, int context) {
+     * screen, -1 unknown. `pressMs`: when a number key that iDrive got was last
+     * pressed (not merely touched; the capture shim's
+     * NBT_CAPTURE_NATIVE_FAVOURITE), 0 never or from an older shim. */
+    Action poll(uint64_t now, bool opening, bool ready, bool reached, bool safe, int context,
+                uint64_t pressMs = 0) {
         if (!on) {
             if (opening && ready && !reached && safe) {
                 on = true;
                 screen = context;
                 changed = -1;
+                key = byKey = false;
+                keyMs = pressMs > now ? pressMs : now; // presses up to now opened it at most
                 return Show;
             }
             return None;
+        }
+        if (pressMs > keyMs) {
+            keyMs = pressMs;
+            key = true;
         }
         if (reached) {
             on = false;
@@ -77,6 +96,11 @@ struct PhoneShow {
         }
         if (context < 0 || context == screen) {
             changed = -1;
+            if (key && now >= keyMs && now - keyMs >= kShowChangedMs) {
+                on = false; // the favourite ran on the screen iDrive was on
+                byKey = true;
+                return Aside;
+            }
             return None;
         }
         if (screen < 0) {

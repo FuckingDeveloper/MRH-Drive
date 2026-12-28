@@ -488,7 +488,9 @@ it with `show`, optional and of any bridge minor: a press then runs the
 driver's favourite, as in iDrive's own menus. A long press stores nothing there:
 iDrive finds nothing to store under the application (simulator, 25 Dec). When
 the favourite opens a screen of iDrive's, the application steps aside as for
-any other key of iDrive's. Games and emulators, whose controls these keys are,
+any other key of iDrive's; shown without a hold (over iDrive's own screen), it
+also steps aside a second after a press that leaves that screen as it is
+(`nbt/gui/phone_show.hpp`). Games and emulators, whose controls these keys are,
 do not declare it, and nothing changes for them.
 
 - The application's host writes `/dev/shmem/nbt-number-keys`, `NBTKEYS1 <pid>`,

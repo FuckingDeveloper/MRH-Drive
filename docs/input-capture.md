@@ -124,6 +124,24 @@ surface on the panel, a fresh heartbeat, a live GUI process), the active build
   application that declares `number-keys`: a whole press then goes to iDrive
   ([app-bridge.md](app-bridge.md#number-keys)).
 
+A number key's record in the diagnostic ring (forwarded or held) names the key
+furthest down and its state in its detail byte, `(key 1 to 8) << 4 | state` (1
+touched, 2 pressed, 0 all up); the debug log shows it (`... fkt=0x0c02 ... key 3
+pressed`).
+
+**Keys that reach iDrive** (capture off, a number key left to it, or an
+application holding iDrive itself) leave a native-key record whose detail says
+what the key means for the driver's intent (`nbt_capture_native_key`,
+`NBT_CAPTURE_NATIVE_*` in `nbt/capture/protocol.h`): 2 MENU or a mode key pressed
+(a hard key slot that is neither BACK nor OPTION, in the layout the plugin gave
+for the BACK keep, the default slots before), 3 a number key pressed, 4 the
+centre stack's AM/FM or MODE (payload unknown: press and release alike), 1
+anything else (push, tilt, BACK, OPTION, releases, a finger on a number key,
+eject, skip), 0 from a shim older than this. The plugin reads them for an
+application's return after a call or a camera
+([controller-input.md](controller-input.md), "Coming back after an
+interruption") and for the manager shown without a hold ("Phone opening").
+
 `nbt_capture_classify_bytes` and `is_input_message` decide. Volume is never held:
 AudioMaster 0x20 (0xC08), the centre stack's volume button 0xC01 and the rear
 volume functions are not candidates. The observer build forwards everything and

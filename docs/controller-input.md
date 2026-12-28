@@ -342,7 +342,9 @@ too (`include/nbt/gui/touch_input.hpp`, `src/gui/gui_touch.cpp`):
   travelled; a swipe to the right over a quarter of the panel is BACK.
 - **Coordinates** are panel pixels, scaled to the frame the GUI draws.
 - **Applications** can opt into [touch input](app-bridge.md#touch-input) with
-  bridge 1.10. Input goes to the app while its surface is shown. Without it,
+  bridge 1.10. Input goes to the app while its surface is shown, again after
+  iDrive took its focus for a moment and gave it back (`pause`, then `show`,
+  the app on the panel throughout: its channel is found again). Without it,
   touches do nothing from the application's start until iDrive has the screen:
   iDrive works on under the application, and a finger there would open its
   menus and leave the application (0.55.0 and older).
@@ -437,6 +439,14 @@ popup, then event 54 from it): iDrive refuses that while its welcome screen
   visible screen changing for a second (a call, NAV, a warning, its popups)
   too. From the welcome screen, iDrive's first screen after the car switches
   on is no such change: it becomes the one watched.
+- A number key that the shown application leaves to iDrive (`number-keys`) and
+  whose favourite is the screen iDrive is on already changes nothing to watch:
+  a second after such a press (state 2, not a finger resting on the key) with
+  the screen unchanged, the manager steps aside all the same, so the driver
+  sees what the key chose (issue 17: shortcut 6, CarPlay, over iDrive's CarPlay
+  screen did nothing). With a hold nothing changes: iDrive leaving the blank
+  state tells the plugin. A shim that does not report presses (an older one
+  still loaded): as before, until iDrive starts again.
 - iDrive's welcome screen stays until iDrive gets a key, and Bluetooth waits
   for it: over that screen the capture shim hands iDrive one MENU press, so it
   goes on to its menu under the manager ("A key for iDrive" in
@@ -471,9 +481,20 @@ comes back by itself, the same way for all of them (`nbt/gui/app_return.hpp`,
 - After an interruption without a car signal, iDrive can restore the app by
   returning to the plugin's blank state or refocusing its inert parent.
   Manager waits while the car still needs the screen.
-- A native key observed within 1.5 seconds before the app steps aside or
-  while it waits suppresses automatic recovery. iDrive can still return
-  directly to the blank state.
+- A key by which the driver chose another function of iDrive's, pressed within
+  1.5 seconds before the app steps aside or while it waits, suppresses automatic
+  recovery; iDrive can still return directly to the blank state. The capture shim
+  classes each key that reaches iDrive (`nbt_capture_native_key`, the record's
+  detail): only MENU and the mode keys (COM, MEDIA, NAV, MAP: a hard key slot that
+  is neither BACK nor OPTION) are such a choice. A number key pressed and the
+  centre stack's AM/FM and MODE keys are one unless the car needed the screen
+  at that poll or the one before (a station chosen during a call is none). The
+  knob's push, turn and tilt, BACK, OPTION, any release and a finger resting on
+  a number key never are: a call accepted or ended with the knob, or a camera
+  view moved with it, brings the app back (0.55.0 to 0.57.1: any key that reached
+  iDrive kept it away, an app's own push a second before the call included). A
+  key from a shim that does not class it (an older one still loaded) is no
+  choice either, as up to 0.54.
 - The phone opened the manager over it: it comes back once the manager closed.
 - Shown by the manager (`show`): the GUI paused it and named it in
   `/dev/shmem/nbt-manager.app-return`, unless it had just ended; the manager
@@ -485,4 +506,5 @@ comes back by itself, the same way for all of them (`nbt/gui/app_return.hpp`,
   wait.
 
 Log (plugin): `<app> left the screen (iDrive took it)`, `<app> comes back: the
-car no longer needs the screen`, `call on line <n>: started`.
+car no longer needs the screen`, `call on line <n>: started`, `phone wake: a
+number key ran in iDrive on the same screen; the manager aside`.

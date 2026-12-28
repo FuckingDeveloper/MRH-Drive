@@ -316,6 +316,57 @@ static void test_phone_show(void) {
     CHECK(s.poll(1250, false, true, true, true, 50002) == S::Held && !s.on);
 }
 
+/* A number key an application leaves to iDrive, pressed while the window is shown
+ * without a hold (issue 17, 0.57.0: shortcut 6 = CarPlay over iDrive's CarPlay
+ * screen did nothing, the second time). poll(..., context, pressMs). */
+static void test_phone_show_number_key(void) {
+    typedef nbt::gui::PhoneShow S;
+    S s;
+    s.reset();
+    /* The key that opened the application (pressed before it showed) is none. */
+    CHECK(s.poll(10000, true, true, false, true, 2287, 9000) == S::Show && !s.key);
+    CHECK(s.poll(10250, false, true, false, true, 2287, 9000) == S::None);
+    CHECK(s.poll(15000, false, true, false, true, 2287, 9000) == S::None && s.on);
+    /* Pressed over an unchanged screen: aside a second after the press. */
+    CHECK(s.poll(20250, false, true, false, true, 2287, 20100) == S::None && s.key);
+    CHECK(s.poll(21000, false, true, false, true, 2287, 20100) == S::None && s.on);
+    CHECK(s.poll(21100, false, true, false, true, 2287, 20100) == S::Aside && !s.on && s.byKey);
+    /* The application again over the same screen, the key again: aside again. */
+    CHECK(s.poll(30000, true, true, false, true, 2287, 20100) == S::Show && !s.byKey);
+    CHECK(s.poll(31250, false, true, false, true, 2287, 20100) == S::None && s.on && !s.key);
+    CHECK(s.poll(40000, false, true, false, true, 2287, 39900) == S::None);
+    CHECK(s.poll(40900, false, true, false, true, 2287, 39900) == S::Aside && s.byKey);
+    /* A finger resting on a key is no press: the shim reports none (pressMs
+     * stays), as an older shim never does (0). */
+    CHECK(s.poll(50000, true, true, false, true, 2287, 39900) == S::Show);
+    CHECK(s.poll(60000, false, true, false, true, 2287, 39900) == S::None);
+    CHECK(s.poll(600000, false, true, false, true, 2287, 0) == S::None && s.on && !s.key);
+    /* The favourite changes iDrive's screen: aside as for any change, a second
+     * after the new screen (not for the key), and the welcome screen's rule stays. */
+    CHECK(s.poll(700000, false, true, false, true, 2287, 699900) == S::None && s.key);
+    CHECK(s.poll(700250, false, true, false, true, 40, 699900) == S::None);
+    CHECK(s.poll(701000, false, true, false, true, 40, 699900) == S::None && s.on);
+    CHECK(s.poll(701250, false, true, false, true, 40, 699900) == S::Aside && !s.byKey);
+    /* The screen not known: a press still shows the driver iDrive. */
+    CHECK(s.poll(800000, true, true, false, true, -1, 699900) == S::Show);
+    CHECK(s.poll(801000, false, true, false, true, -1, 800500) == S::None);
+    CHECK(s.poll(801500, false, true, false, true, -1, 800500) == S::Aside && s.byKey);
+    /* With a hold (iDrive on the manager's states) nothing changes: never on,
+     * and a window taken over by the hold is the hold's. */
+    s.reset();
+    CHECK(s.poll(1000, true, true, true, true, 50002, 0) == S::None && !s.on);
+    CHECK(s.poll(5000, false, true, true, true, 50002, 4000) == S::None && !s.on);
+    CHECK(s.poll(9000, false, true, true, true, 50002, 4000) == S::None && !s.on);
+    CHECK(s.poll(10000, true, true, false, true, 3, 4000) == S::Show);
+    CHECK(s.poll(11000, false, true, true, true, 50002, 10500) == S::Held && !s.on);
+    CHECK(s.poll(12000, false, true, true, true, 50002, 10500) == S::None);
+    /* The manager closed with a press waiting, a camera view: as before. */
+    CHECK(s.poll(20000, true, true, false, true, 3, 10500) == S::Show);
+    CHECK(s.poll(20500, false, false, false, true, 3, 20400) == S::None && !s.on);
+    CHECK(s.poll(30000, true, true, false, true, 3, 20400) == S::Show);
+    CHECK(s.poll(30500, false, true, false, false, 3, 30400) == S::Aside && !s.byKey);
+}
+
 static void test_signal_file(void) {
     static const char *bad[] = {"",
                                 "aside\n",
@@ -655,6 +706,7 @@ int main(void) {
     test_refused_focus_and_failed_start();
     test_phone_open();
     test_phone_show();
+    test_phone_show_number_key();
     test_signal_file();
     test_liveness();
     test_shmem_hardening();

@@ -403,6 +403,36 @@ int main(int argc, char **argv) {
         if (nbt_fake_dsi_base_count() != count + (expect_active ? 0u : 1u)) {
             return 35;
         }
+        /* The ring says what each message of the last press was (key 3 touched,
+         * pressed, touched, released), and of the one that reached iDrive that
+         * a favourite was pressed: the plugin sends the manager aside for it. */
+        {
+            static const uint8_t detail[] = {0x31, 0x32, 0x31, 0x00};
+            static const uint8_t native[] = {NBT_CAPTURE_NATIVE_PLAIN, NBT_CAPTURE_NATIVE_FAVOURITE,
+                                             NBT_CAPTURE_NATIVE_PLAIN, NBT_CAPTURE_NATIVE_PLAIN};
+            nbt_capture_diag_shm ring;
+            uint32_t seq, seen = 0;
+            /* No ring: another process than iDrive (the end says so, 13). */
+            const int ring_read = nbt_capture_diag_read(diag_path, &ring) == 0;
+            if (ring_read && ring.write_seq < 9u) {
+                return 36;
+            }
+            /* Per message a forwarded record then the native key's; the knob's last. */
+            for (seq = ring.write_seq - 8u; ring_read && seq < ring.write_seq; ++seq) {
+                const nbt_capture_diag_slot *slot = &ring.slots[seq % NBT_CAPTURE_DIAG_SLOTS];
+                const uint32_t at = seen / 2u;
+                const int forwarded = seen % 2u == 0u;
+                if (slot->seq != seq || slot->fblock != 0x15 || slot->fkt != 0x0C02 ||
+                    slot->kind !=
+                        (forwarded ? NBT_CAPTURE_DIAG_OBSERVE : NBT_CAPTURE_DIAG_NATIVE_KEY) ||
+                    slot->detail != (forwarded ? detail[at] : native[at])) {
+                    fprintf(stderr, "number keys, record %u: kind %u detail 0x%02x\n", seen,
+                            (unsigned)slot->kind, (unsigned)slot->detail);
+                    return 37;
+                }
+                ++seen;
+            }
+        }
         (void)unlink(keys_path);
     }
 

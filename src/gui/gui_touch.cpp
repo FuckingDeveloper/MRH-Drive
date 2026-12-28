@@ -11,6 +11,7 @@
 
 #include "nbt/touch/input.hpp"
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 namespace nbt {
@@ -38,6 +39,14 @@ void GuiSession::endAppTouch() {
     }
     touchTarget_[0] = 0;
     touchResetPending_ = false;
+}
+
+/* The application on the panel (ui_.target) gets the touches: its channel is
+ * tried from now on (connectAppTouch). */
+void GuiSession::beginAppTouch() {
+    snprintf(touchTarget_, sizeof(touchTarget_), "%s", ui_.target);
+    touchSinceMs_ = touchConnectMs_ = nowMs_;
+    connectAppTouch();
 }
 
 void GuiSession::endTouch() {

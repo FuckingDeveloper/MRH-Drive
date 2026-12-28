@@ -52,8 +52,10 @@ struct PhoneRuntime {
     /* Once a second, every 100 ms while probing, every 250 ms while a hold
      * runs. `hold`, `running`: the manager's hold and whether its GUI runs.
      * `heldApp`: the application of ours holding iDrive (its window on the
-     * panel), else NULL. */
-    PhoneStep poll(uint64_t now, const gui::HmiHold &hold, bool running, const char *heldApp);
+     * panel), else NULL. `pressMs`: the last number key press iDrive got
+     * (gui::PhoneShow), 0 none. */
+    PhoneStep poll(uint64_t now, const gui::HmiHold &hold, bool running, const char *heldApp,
+                   uint64_t pressMs);
     bool probing() const {
         return display.fd >= 0;
     }

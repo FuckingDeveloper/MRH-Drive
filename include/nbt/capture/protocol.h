@@ -101,11 +101,25 @@ typedef enum {
      * held too, the older controller's event; 0 let through, the knob's). */
     NBT_CAPTURE_DIAG_BACK = 10,
     NBT_CAPTURE_DIAG_BLUETOOTH_MEDIA = 11,
+    /* A controller or centre-stack key that reached iDrive: detail one of
+     * NBT_CAPTURE_NATIVE_* below (0 from an older shim). */
     NBT_CAPTURE_DIAG_NATIVE_KEY = 12,
     /* OPTION kept from iDrive while an application holds its screen, as
      * NBT_CAPTURE_DIAG_BACK. */
     NBT_CAPTURE_DIAG_OPTION = 13
 } nbt_capture_diag_kind;
+
+/* What a key that reached iDrive says of the driver's intent
+ * (nbt_capture_native_key, nbt/capture/classifier.h): the detail of an
+ * NBT_CAPTURE_DIAG_NATIVE_KEY record. Only MODE says "the driver chose another
+ * function of iDrive's"; FAVOURITE and SOURCE may have (nbt/gui/app_return.hpp). */
+#define NBT_CAPTURE_NATIVE_UNKNOWN 0u /* an older shim: any of the below */
+/* The knob's push or tilt, BACK, OPTION, any key's release, a finger resting on
+ * a number key, eject, skip: iDrive's own screen takes it. */
+#define NBT_CAPTURE_NATIVE_PLAIN 1u
+#define NBT_CAPTURE_NATIVE_MODE 2u      /* MENU or a mode key (COM, MEDIA, NAV, MAP) pressed */
+#define NBT_CAPTURE_NATIVE_FAVOURITE 3u /* a number key pressed: its favourite runs */
+#define NBT_CAPTURE_NATIVE_SOURCE 4u    /* the centre stack's AM/FM or MODE key, press or release */
 
 /* Versioned bounded control record written by GUI and read by shim. */
 typedef struct {
@@ -146,6 +160,11 @@ typedef struct {
     uint8_t has_hard_back;
     uint8_t hard_back_held;
     uint8_t favourites_down; /* any favourite key touched or pressed */
+    /* The favourite key furthest down, (key 1 to 8) << 4 | its state (1 touched,
+     * 2 pressed), 0 with every key up: the detail of the message's forwarded
+     * or held record (0 from an older shim). */
+    uint8_t favourite;
+    uint8_t hard_keys; /* the controller's hard key slots down, a bit per slot */
 } nbt_capture_packet;
 
 /* Lock-free shared-memory diagnostic ring slot (32 bytes). */
@@ -159,7 +178,10 @@ typedef struct {
     uint64_t generation;
     uint16_t fkt;
     uint8_t fblock; /* 0 from shims before dev115 (then "reserved") */
-    uint8_t detail; /* escape, dropped hold: BACK held, 100 ms units, 255 = 25.5 s or more */
+    /* Escape, dropped hold: BACK held, 100 ms units, 255 = 25.5 s or more. The
+     * favourite keys (0x15, 0xC02) forwarded or held: nbt_capture_packet's
+     * `favourite`. A native key: NBT_CAPTURE_NATIVE_*. */
+    uint8_t detail;
     uint32_t seq_end;
 } nbt_capture_diag_slot;
 

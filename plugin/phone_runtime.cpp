@@ -122,7 +122,7 @@ void PhoneRuntime::answer(gui::PhoneWake &wake, gui::PhoneWakeState state, const
              context, gear, pdc);
 }
 PhoneStep PhoneRuntime::poll(uint64_t now, const gui::HmiHold &hold, bool running,
-                             const char *heldApp) {
+                             const char *heldApp, uint64_t pressMs) {
     if (!app) {
         return PhoneNothing;
     }
@@ -134,7 +134,7 @@ PhoneStep PhoneRuntime::poll(uint64_t now, const gui::HmiHold &hold, bool runnin
     const bool safe = !parking && (contextSafe || context < 0);
     const gui::PhoneShow::Action over =
         bare.poll(now, (opening && !kKeysReachIdrive) || hold.unanswered, ready,
-                  hold.parent || hold.blank, safe, context);
+                  hold.parent || hold.blank, safe, context, pressMs);
     if (over == gui::PhoneShow::Show) {
         if (hold.unanswered) {
             nbt_logf(
@@ -146,7 +146,8 @@ PhoneStep PhoneRuntime::poll(uint64_t now, const gui::HmiHold &hold, bool runnin
     if (over != gui::PhoneShow::None) {
         nbt_logf("phone wake: %s (screen %d, gear %d, PDC %d)",
                  over == gui::PhoneShow::Held ? "iDrive holds the manager now"
-                                              : "iDrive needs its screen; the manager aside",
+                 : bare.byKey ? "a number key ran in iDrive on the same screen; the manager aside"
+                              : "iDrive needs its screen; the manager aside",
                  context, gear, pdc);
         if (over == gui::PhoneShow::Aside) {
             return PhoneAside;

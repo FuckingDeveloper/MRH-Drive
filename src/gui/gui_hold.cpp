@@ -68,7 +68,15 @@ int GuiSession::pollHoldSignal(bool &shouldExit) {
 #endif
         return screen_.setVisible(false).ok() ? 0 : -1;
     }
-    return hidden_ && !panel_.active(display::kAppSurface) ? showManager() : 0;
+    if (panel_.active(display::kAppSurface)) {
+        // The pause before ended the application's touch (endTouch) and left it
+        // the panel: its channel again, or its touches stay dropped.
+        if (ui_.target[0] && !touchTarget_[0]) {
+            beginAppTouch();
+        }
+        return 0;
+    }
+    return hidden_ ? showManager() : 0;
 }
 // The phone asked for the manager while it runs: one that handed the panel to
 // an application takes it back, the application paused as when iDrive takes
@@ -190,9 +198,7 @@ void GuiSession::handOver() {
     endAppTouch();
     // Its host opens the touch channel as it starts the application, after
     // the worker's answer that brought us here: connected by serviceTouch.
-    snprintf(touchTarget_, sizeof(touchTarget_), "%s", ui_.target);
-    touchSinceMs_ = touchConnectMs_ = nowMs_;
-    connectAppTouch();
+    beginAppTouch();
     panel_.place(display::kAppSurface, nowMs_);
     (void)screen_.setVisible(false);
     hidden_ = true;

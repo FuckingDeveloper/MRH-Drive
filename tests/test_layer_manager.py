@@ -409,6 +409,56 @@ class LayerManagerTests(unittest.TestCase):
                 sender.sendto(datagram, address)
             self.assertIsNone(frame(0.3))
 
+    def test_shown_app_has_its_touch_back_after_a_pause(self):
+        """iDrive takes its focus for a moment (a Bluetooth track's update) and gives it back:
+        pause, then show, the application on the panel throughout. Its touches were dropped
+        from then on (0.55.1; before, they went to iDrive under it)."""
+        from test_manager_gui import ManagerGuiTests
+        self.put_state(dict(self.state(), bound_after=1))
+        self.hold.start()
+        worker, env = self.app_env(2500)
+        endpoint = self.root / "state/test/touch"
+        endpoint.parent.mkdir(parents=True)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                probe.bind(("127.0.0.1", 0))
+                address = probe.getsockname()
+            env["NBT_TEST_TOUCH_PORT"] = str(address[1])
+            self.start(worker, env)
+            self.wait_for(lambda: "handing the panel to test" in self.debug.read_text())
+            time.sleep(0.3)
+            os.mkfifo(endpoint, 0o600)
+            app = os.open(endpoint, os.O_RDONLY | os.O_NONBLOCK)
+            self.addCleanup(os.close, app)
+
+            def frame(seconds=5):
+                if not select.select([app], [], [], seconds)[0]:
+                    return None
+                header = os.read(app, 12)
+                return header + os.read(app, 6 * header[2]) if header else None
+
+            def touched(x, y, finger):
+                for datagram in ManagerGuiTests.touch_datagrams(x, y, finger, 0):
+                    sender.sendto(datagram, address)
+                got = frame()
+                self.assertIsNotNone(got, "the application got no touch")
+                return struct.unpack("<BBBBIHHBBHH", got)[2:3] + struct.unpack("<BBBBIHHBBHH", got)[9:]
+
+            self.wait_for(lambda: "touch: taken for the shown application" in self.debug.read_text())
+            self.assertEqual(frame()[2], 0)  # fresh focus
+            self.assertEqual(touched(1300, 520, 1), (1, 1300, 520))
+            self.hold.send("pause")
+            self.wait_for(lambda: "iDrive signal pause; test on the panel" in self.debug.read_text())
+            self.assertEqual(frame()[2], 0)  # the finger still down is cancelled
+            self.assertEqual(self.state()["order"], [1291])  # it keeps the panel
+            time.sleep(0.3)
+            self.hold.send("show")
+            self.wait_for(lambda: self.debug.read_text().count("iDrive signal show") == 2)
+            self.wait_for(lambda: self.debug.read_text().count("touch: taken for the shown application") == 2)
+            self.assertEqual(frame()[2], 0)  # fresh focus again
+            self.assertEqual(touched(700, 260, 2), (1, 700, 260))
+            self.assertIsNone(self.process.poll())
+
     def idrive_touch(self, env):
         """iDrive's own socket on the touch port, bound before the manager's as in the
         car. Returns `finger()`: a finger down on the panel; whether iDrive felt it."""

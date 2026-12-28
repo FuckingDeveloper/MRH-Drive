@@ -13,7 +13,7 @@ ACTIVE_SO = BUILD / "libnbt-capture-active.so"
 
 
 class CaptureShimTests(unittest.TestCase):
-    def run_shim(self, preload, mode="observer", exe_name="capture-shim-test", hmi_env=b""):
+    def run_shim(self, preload, mode="observer", exe_name="capture-shim-test", hmi_env=b"", program=SHIM_TEST):
         with tempfile.TemporaryDirectory() as tmp:
             t = Path(tmp)
             if hmi_env:
@@ -30,7 +30,7 @@ class CaptureShimTests(unittest.TestCase):
             env["NBT_TEST_DSI_BASE_LIB"] = str(BUILD / "libfake_dsi_base.so")
             env["NBT_TEST_NUMBER_KEYS"] = str(t / "keys")
             env["NBT_FAKE_DSI_BASE_LOG"] = str(t / "forward.log")
-            args = [str(SHIM_TEST)] + (["active"] if mode == "active" else [])
+            args = [str(program)] + (["active"] if mode == "active" else [])
             res = subprocess.run(args, env=env, capture_output=True, text=True, check=False)
             res.hmi_env_left = (t / "hmi.env").exists()
             return res, t
@@ -108,6 +108,12 @@ class CaptureShimTests(unittest.TestCase):
         res, _ = self.run_shim(ACTIVE_SO, mode="active")
         self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
         self.assertIn("capture-shim-test: OK", res.stdout)
+
+    def test_a_call_handled_with_the_controller_brings_the_application_back(self):
+        # The controller's messages through the real shim, its ring, the plugin's reader and
+        # the tracker, for an application the manager shows and one that holds iDrive.
+        res, _ = self.run_shim(ACTIVE_SO, exe_name="return-chain-test", program=BUILD / "return-chain-test")
+        self.assertEqual((res.returncode, res.stdout.strip()), (0, "return-chain-test: OK"), res.stderr)
 
     def test_wrong_process_forwards_everything_in_active_mode(self):
         # Matching NBT_TEST_CAPTURE_EXE="HmiMain3D" against test binary "capture-shim-test"

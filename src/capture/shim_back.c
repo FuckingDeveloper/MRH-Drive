@@ -119,3 +119,27 @@ int nbt_shim_back_hold(const nbt_dsi_c_stream *stream, uint64_t now_ms, nbt_capt
     pthread_mutex_unlock(&g_back_lock);
     return hold || option_hold;
 }
+
+uint8_t nbt_shim_plain_keys(const nbt_dsi_c_stream *stream, nbt_capture_packet *packet) {
+    nbt_capture_keys_layout layout = {0x03u, 0x01u, 1u, 1u, 2u, 2u};
+    nbt_capture_back_layout back;
+    nbt_capture_control ctrl;
+    uint8_t option;
+    pthread_mutex_lock(&g_back_lock);
+    if (g_have_layout) {
+        layout = g_layout;
+    }
+    pthread_mutex_unlock(&g_back_lock);
+    back.knob_instance = layout.knob_instance;
+    back.ccs_instance = layout.ccs_instance;
+    back.knob_back_slot = layout.knob_back_slot;
+    back.ccs_back_slot = layout.ccs_back_slot;
+    nbt_capture_back_control(&back, &ctrl); /* its BACK slots are below NBT_CCS_SLOTS */
+    (void)nbt_capture_inspect_stream(stream, &ctrl, packet);
+    if (packet->fkt == 0x0C20u) { /* the older controller's keys */
+        option = layout.ccs_option_slot;
+        return (uint8_t)(1u << ctrl.ccs_back_slot | (option < NBT_CCS_SLOTS ? 1u << option : 0u));
+    }
+    option = layout.knob_option_slot;
+    return (uint8_t)(1u << ctrl.knob_back_slot | (option < NBT_CCS_SLOTS ? 1u << option : 0u));
+}

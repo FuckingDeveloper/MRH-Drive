@@ -821,6 +821,100 @@ static int test_number_keys(void) {
     CHECK(nbt_number_keys_step(&owner, 1, 1) && nbt_number_keys_step(&owner, 1, 0) &&
           nbt_number_keys_step(&owner, 0, 0)); /* iDrive's to its release */
     CHECK(!nbt_number_keys_step(&owner, 0, 0) && nbt_number_keys_step(&owner, 0, 1));
+
+    /* What the shim records of a number key (its forwarded or held record's
+     * detail): key 3 touched, pressed, touched, released; and what a press
+     * that reached iDrive says (the native key record's). */
+    unsigned char msg[64];
+    nbt_capture_packet pkt;
+    static const unsigned char states[] = {1, 2, 1, 0};
+    static const unsigned char details[] = {0x31, 0x32, 0x31, 0x00};
+    for (size_t i = 0; i < sizeof(states); ++i) {
+        unsigned char keys[8] = {0, 0, states[i], 0, 0, 0, 0, 0};
+        const size_t n =
+            build_dsi_most(msg, 0x80000001u, 0, 2, 1, 0x15, 0x0C, 0x0C02, 0x0C, keys, 8);
+        CHECK(nbt_capture_classify_bytes(msg, n, NULL, &pkt) == 0 && pkt.favourite == details[i]);
+        CHECK(nbt_capture_native_key(&pkt, 0) ==
+              (states[i] == 2 ? NBT_CAPTURE_NATIVE_FAVOURITE : NBT_CAPTURE_NATIVE_PLAIN));
+    }
+    const unsigned char two[8] = {1, 0, 0, 0, 0, 0, 0, 2}; /* the one pressed is named */
+    size_t n = build_dsi_most(msg, 0x80000001u, 0, 2, 1, 0x15, 0x0C, 0x0C02, 0x0C, two, 8);
+    CHECK(nbt_capture_classify_bytes(msg, n, NULL, &pkt) == 0 && pkt.favourite == 0x82);
+    return 0;
+}
+
+/* What a key that reached iDrive says of the driver's intent
+ * (nbt_capture_native_key): only MENU or a mode key is a choice of another
+ * function of iDrive's. */
+static int test_native_key_class(void) {
+    unsigned char msg[64];
+    nbt_capture_packet pkt;
+    const uint8_t plain = 1u << 1 | 1u << 2; /* BACK and OPTION, the default slots */
+    static const uint8_t kKnob[7] = {
+        NBT_CAPTURE_NATIVE_MODE, NBT_CAPTURE_NATIVE_PLAIN, NBT_CAPTURE_NATIVE_PLAIN,
+        NBT_CAPTURE_NATIVE_MODE, NBT_CAPTURE_NATIVE_MODE,  NBT_CAPTURE_NATIVE_MODE,
+        NBT_CAPTURE_NATIVE_MODE}; /* MENU BACK OPTION COM MEDIA NAV MAP */
+    for (unsigned slot = 0; slot < 7; ++slot) {
+        unsigned char keys[8] = {0, 0, 0, 0, 0, 0, 0, 0x07};
+        keys[slot] = 1;
+        for (unsigned fkt = 0x0C47; fkt <= 0x0C4F; fkt += 8) {
+            const size_t n =
+                build_dsi_most(msg, 0x80000001u, 0, 2, 1, 0xE5, 0x03, static_cast<uint16_t>(fkt),
+                               0x0C, keys, fkt == 0x0C47 ? 7 : 8);
+            CHECK(nbt_capture_classify_bytes(msg, n, NULL, &pkt) == 0 &&
+                  pkt.hard_keys == 1u << slot &&
+                  nbt_capture_native_key(&pkt, plain) == kKnob[slot]);
+        }
+        /* The older controller: an event for each key, its bit in the key cluster. */
+        const unsigned char down[7] = {0, 0, 0, 1, 0, 0, static_cast<unsigned char>(1u << slot)};
+        const unsigned char up[7] = {0, 0, 0, 0, 0, 0, static_cast<unsigned char>(1u << slot)};
+        size_t n = build_dsi_most(msg, 0x80000001u, 0, 2, 1, 0xE5, 0x01, 0x0C20, 0x0C, down, 7);
+        CHECK(nbt_capture_classify_bytes(msg, n, NULL, &pkt) == 0 &&
+              nbt_capture_native_key(&pkt, plain) == kKnob[slot]);
+        n = build_dsi_most(msg, 0x80000001u, 0, 2, 1, 0xE5, 0x01, 0x0C20, 0x0C, up, 7);
+        CHECK(nbt_capture_classify_bytes(msg, n, NULL, &pkt) == 0 && !pkt.hard_keys &&
+              nbt_capture_native_key(&pkt, plain) == NBT_CAPTURE_NATIVE_PLAIN);
+    }
+    /* A release (every key up), the push and the tilts, and the knob itself. */
+    const unsigned char none[7] = {0, 0, 0, 0, 0, 0, 0};
+    size_t n = build_dsi_most(msg, 0x80000001u, 0, 2, 1, 0xE5, 0x03, 0x0C47, 0x0C, none, 7);
+    CHECK(nbt_capture_classify_bytes(msg, n, NULL, &pkt) == 0 &&
+          nbt_capture_native_key(&pkt, plain) == NBT_CAPTURE_NATIVE_PLAIN);
+    const unsigned char push[7] = {0, 0, 0, 1, 0, 0x1E, 1}, tilt[7] = {0, 0, 0, 1, 8, 0x1D, 0};
+    n = build_dsi_most(msg, 0x80000001u, 0, 2, 1, 0xE5, 0x01, 0x0C20, 0x0C, push, 7);
+    CHECK(nbt_capture_classify_bytes(msg, n, NULL, &pkt) == 0 && pkt.is_candidate &&
+          nbt_capture_native_key(&pkt, plain) == NBT_CAPTURE_NATIVE_PLAIN);
+    n = build_dsi_most(msg, 0x80000001u, 0, 2, 1, 0xE5, 0x01, 0x0C20, 0x0C, tilt, 7);
+    CHECK(nbt_capture_classify_bytes(msg, n, NULL, &pkt) == 0 &&
+          nbt_capture_native_key(&pkt, plain) == NBT_CAPTURE_NATIVE_PLAIN);
+    const unsigned char knob[5] = {0, 0, 1, 1, 4};
+    n = build_dsi_most(msg, 0x80000001u, 0, 2, 1, 0xE5, 0x03, 0x0C46, 0x0C, knob, 5);
+    CHECK(nbt_capture_classify_bytes(msg, n, NULL, &pkt) == 0 &&
+          nbt_capture_native_key(&pkt, plain) == NBT_CAPTURE_NATIVE_PLAIN);
+    /* Another layout (manager/controller.conf): BACK on slot 4, OPTION on 0. */
+    nbt_capture_back_layout layout = {0x03, 0x01, 4, 4};
+    nbt_capture_control ctrl;
+    nbt_capture_back_control(&layout, &ctrl);
+    const unsigned char slot4[7] = {0, 0, 0, 0, 1, 0, 0}, slot1[7] = {0, 1, 0, 0, 0, 0, 0};
+    n = build_dsi_most(msg, 0x80000001u, 0, 2, 1, 0xE5, 0x03, 0x0C47, 0x0C, slot4, 7);
+    CHECK(nbt_capture_classify_bytes(msg, n, &ctrl, &pkt) == 0 &&
+          nbt_capture_native_key(&pkt, 1u << 4 | 1u << 0) == NBT_CAPTURE_NATIVE_PLAIN);
+    n = build_dsi_most(msg, 0x80000001u, 0, 2, 1, 0xE5, 0x03, 0x0C47, 0x0C, slot1, 7);
+    CHECK(nbt_capture_classify_bytes(msg, n, &ctrl, &pkt) == 0 &&
+          nbt_capture_native_key(&pkt, 1u << 4 | 1u << 0) == NBT_CAPTURE_NATIVE_MODE);
+    /* The centre stack: AM/FM and MODE may show a source's screen; eject,
+     * skip, the audio key and the volume button choose none. */
+    static const uint8_t kStack[7] = {NBT_CAPTURE_NATIVE_PLAIN,  NBT_CAPTURE_NATIVE_PLAIN,
+                                      NBT_CAPTURE_NATIVE_SOURCE, NBT_CAPTURE_NATIVE_PLAIN,
+                                      NBT_CAPTURE_NATIVE_PLAIN,  NBT_CAPTURE_NATIVE_SOURCE,
+                                      NBT_CAPTURE_NATIVE_PLAIN}; /* C01 ... C07, C02 all up */
+    for (unsigned fkt = 0x0C01; fkt <= 0x0C07; ++fkt) {
+        n = build_dsi_most(msg, 0x80000001u, 0, 2, 1, 0x15, 0x0C, static_cast<uint16_t>(fkt), 0x0C,
+                           none, 1);
+        CHECK(nbt_capture_classify_bytes(msg, n, NULL, &pkt) == 0 &&
+              nbt_capture_native_key(&pkt, plain) == kStack[fkt - 0x0C01]);
+    }
+    CHECK(nbt_capture_native_key(NULL, 0) == NBT_CAPTURE_NATIVE_PLAIN);
     return 0;
 }
 
@@ -828,7 +922,8 @@ int main(void) {
     if (test_control_format_parse_and_shmem() || test_classifier_and_escape() ||
         test_diag_ring_overrun() || test_capture_watch() || test_route_note_and_table() ||
         test_table_published() || test_table_told() || test_table_told_guidance() ||
-        test_key_for_idrive() || test_back_keep() || test_option_keep() || test_number_keys()) {
+        test_key_for_idrive() || test_back_keep() || test_option_keep() || test_number_keys() ||
+        test_native_key_class()) {
         return 1;
     }
     puts("capture-test: OK");

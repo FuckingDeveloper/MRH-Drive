@@ -103,6 +103,7 @@ private:
     void serviceTouch();
     void endTouch();
     void endAppTouch();
+    void beginAppTouch();
     void setTouchOwner(TouchOwner owner);
     void forwardTouch(const TouchSample &sample);
     void connectAppTouch();

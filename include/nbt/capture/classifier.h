@@ -31,6 +31,12 @@ int nbt_capture_classify_bytes(const unsigned char *bytes, size_t length,
 int nbt_capture_inspect_stream(const nbt_dsi_c_stream *stream, const nbt_capture_control *ctrl,
                                nbt_capture_packet *out);
 
+/* What a status message that reached iDrive says of the driver's intent: one
+ * of NBT_CAPTURE_NATIVE_* (protocol.h). `packet` as classified with the
+ * controller's layout; `plain_slots`, a bit per hard key slot of its controller
+ * that chooses no function of iDrive's (BACK's and OPTION's). */
+uint8_t nbt_capture_native_key(const nbt_capture_packet *packet, uint8_t plain_slots);
+
 nbt_capture_decision nbt_capture_evaluate(const nbt_capture_packet *pkt,
                                           const nbt_capture_control *ctrl, int authorized,
                                           int observer_mode, uint64_t now_ms,

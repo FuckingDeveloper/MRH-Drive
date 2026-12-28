@@ -35,8 +35,8 @@ void AppReturn::reset() {
     app_[0] = 0;
     kind_ = ReturnNone;
     cause_ = ReturnForCar;
-    leftMs_ = busyMs_ = busySinceMs_ = calmMs_ = 0;
-    carSeen_ = oursSeen_ = driverChose_ = false;
+    leftMs_ = busyMs_ = busySinceMs_ = calmMs_ = maybeSeenMs_ = maybeFreeMs_ = 0;
+    carSeen_ = oursSeen_ = driverChose_ = wasBusy_ = false;
 }
 void AppReturn::left(const char *app, ReturnKind kind, ReturnCause cause, uint64_t now) {
     if (!app || !app[0] || strlen(app) > NBT_HOLD_APP_MAX || kind == ReturnNone) {
@@ -54,8 +54,21 @@ void AppReturn::cancel() {
     app_[0] = 0;
     kind_ = ReturnNone;
 }
-ReturnKind AppReturn::poll(uint64_t now, bool busy, bool ours, bool blank, uint64_t keyMs,
-                           uint64_t parentMs) {
+// The key came after the application left, or just before: it is why it left.
+bool AppReturn::chose(uint64_t keyMs) const {
+    return keyMs && (keyMs >= leftMs_ || leftMs_ - keyMs <= kFocusLossKeyMs);
+}
+ReturnKind AppReturn::poll(uint64_t now, bool busy, bool ours, bool blank, uint64_t choiceMs,
+                           uint64_t parentMs, uint64_t maybeMs) {
+    // A number key over iDrive's call screen or a camera view (seen at this poll
+    // or the one before) chose no screen: the car had it.
+    if (maybeMs > maybeSeenMs_) {
+        maybeSeenMs_ = maybeMs;
+        if (!busy && !wasBusy_) {
+            maybeFreeMs_ = maybeMs;
+        }
+    }
+    wasBusy_ = busy;
     if (busy) {
         busySinceMs_ = busySinceMs_ ? busySinceMs_ : now;
         busyMs_ = now;
@@ -72,9 +85,9 @@ ReturnKind AppReturn::poll(uint64_t now, bool busy, bool ours, bool blank, uint6
         cancel();
         return ReturnNone;
     }
-    // A native navigation key overrides an inferred return, even if a camera
-    // opens afterwards or the capture disappears before the camera closes.
-    if (keyMs && (keyMs >= leftMs_ || leftMs_ - keyMs <= kFocusLossKeyMs)) {
+    // MENU or a mode key overrides an inferred return, even if a camera opens
+    // afterwards or the capture disappears before the camera closes.
+    if (chose(choiceMs) || chose(maybeFreeMs_)) {
         driverChose_ = true;
     }
     if (busy && busySinceMs_ <= leftMs_ + kReturnLateMs) {

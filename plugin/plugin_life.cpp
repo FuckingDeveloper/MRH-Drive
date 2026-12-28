@@ -27,6 +27,8 @@ bool lifeOpen(uint64_t now) {
         logError("this start goes without NBT Manager: iDrive ended after the last ones", 0);
         return false;
     }
+    // onInit again on the object onFinalize stopped: its callbacks work again.
+    finalizing = 0;
     provenAt = now + storage::kStartProvenMs;
     const char *problem = storage::openUnitStorage();
     if (problem) { // no program starts, and iDrive runs on

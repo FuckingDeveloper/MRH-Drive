@@ -41,7 +41,7 @@ void appReturnCancel() {
 }
 
 void pollAppReturn(gui::AppHold &appHold, const gui::HmiHold &hold, uint64_t now, bool busy,
-                   bool manager, uint64_t keyMs, bool (*open)()) {
+                   bool manager, uint64_t choiceMs, uint64_t maybeMs, bool (*open)()) {
     if (asideMs) {
         gui::ShortcutRecord note;
         if (gui::shortcutRecordRead(gui::kAppReturnPath, note) && note.word == gui::ShortcutStart &&
@@ -61,7 +61,7 @@ void pollAppReturn(gui::AppHold &appHold, const gui::HmiHold &hold, uint64_t now
     const bool blank = hold.blank && hold.phase == gui::HoldIdle;
     const uint64_t parentMs = hold.parent ? hold.parentMs : 0;
     const gui::ReturnCause cause = tracker.cause();
-    const gui::ReturnKind kind = tracker.poll(now, busy, ours, blank, keyMs, parentMs);
+    const gui::ReturnKind kind = tracker.poll(now, busy, ours, blank, choiceMs, parentMs, maybeMs);
     if (kind == gui::ReturnNone) {
         return;
     }

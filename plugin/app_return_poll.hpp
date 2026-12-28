@@ -24,7 +24,7 @@ void appReturnCancel();
  * An application shown by the manager comes back through `open` (the manager
  * opens and starts it again); one holding iDrive is held again and shown. */
 void pollAppReturn(gui::AppHold &appHold, const gui::HmiHold &hold, uint64_t now, bool busy,
-                   bool manager, uint64_t keyMs, bool (*open)());
+                   bool manager, uint64_t choiceMs, uint64_t maybeMs, bool (*open)());
 
 } // namespace plugin
 } // namespace nbt

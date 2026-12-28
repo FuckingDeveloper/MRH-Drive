@@ -136,7 +136,8 @@ void runnablePoll(void *) {
             (void)spawnLauncher("--autostart");
         }
         const char *held = appHold->active() ? appHold->app() : NULL;
-        const nbt::plugin::PhoneStep step = phoneRuntime.poll(now, *hold, running, held);
+        const nbt::plugin::PhoneStep step =
+            phoneRuntime.poll(now, *hold, running, held, captureDiagState.pressMs);
         if (step == nbt::plugin::PhoneOpen && !requestOpen(instance, true)) {
             phoneRuntime.openFailed();
         } else if (step == nbt::plugin::PhoneOpen && held) {
@@ -164,8 +165,8 @@ void runnablePoll(void *) {
         }
         pollAppHold(instance);
         nbt::plugin::pollAppReturn(*appHold, *hold, now, phoneRuntime.carNeedsScreen(),
-                                   running || phoneRuntime.opening, captureDiagState.keyMs,
-                                   &openToReturn);
+                                   running || phoneRuntime.opening, captureDiagState.modeMs,
+                                   captureDiagState.maybeMs, &openToReturn);
         nbt::plugin::pollShortcutEntries(instance, now);
         carLanguage.poll(now);
         carData.poll(now);
