@@ -14,9 +14,25 @@ Only when the user asks.
    source change needs a new check). Read every line of
    `release/changed-tests.txt` for the last tag to the user in the proposal:
    each is something that worked and no longer does. A failure is a
-   regression to fix, never a test to edit. One manager release a day at
-   most, unless it fixes a crash or a regression; a fix release holds only
-   the fix.
+   regression to fix, never a test to edit. Each of these fails the run:
+   - **An unstable or skipped test** (`UNSTABLE:`, `SKIPPED:` at the end of
+     `main`'s CI): fix it before the tag. `release/allowed-skips.txt` is for
+     a test CI cannot run, with the user's agreement.
+   - **A test gone or renamed** since the last tag without its line
+     (`python3 tools/check_tests_kept.py`): `<tag> tests/<file>::<test>:
+     <reason>`, one test a line, never a whole file.
+   - **A simulator step done again** (`--again`): on NBT EVO it is the
+     manager's failure until shown otherwise. Fix and run a new check; only
+     with the user's agreement, a line in `release/simulator-retries.txt`.
+     Never write `simulator-check.txt` by hand. `python3
+     tools/simulator_check.py verify --simulator ../simulator` before the
+     tag; the simulator's commit must be pushed.
+   - **One release a day:** less than 20 hours after the last published
+     release, only fixes (notes with `### Fixed` alone) and only with the
+     user's reason in `release/early-releases.txt` (`vX.Y.Z: <reason>`).
+     Otherwise wait, and say when it can go. A fix release holds only the fix.
+   - **Every commit on `main`** that changes `src/` or `plugin/` brings its
+     test, or ends with `No-test: <reason>` (`tools/check_fix_tests.py`).
 1. **Ready:** `main` holds what ships, its CI is green, and locally
    `nice make -j"$(nproc)" pre-commit test` and, with the QNX environment,
    `make qnx-check stack-report` pass. These use the SDK at `../sdk`, CI the

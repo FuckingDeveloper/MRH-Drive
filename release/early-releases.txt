@@ -1,0 +1,3 @@
+# A release less than 20 hours after the one before it (tools/check_release_pace.py): only fixes
+# (its notes hold "### Fixed" alone), and only when it is named here with the reason it cannot wait.
+# vX.Y.Z: <reason>

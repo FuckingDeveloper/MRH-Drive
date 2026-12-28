@@ -39,8 +39,12 @@ whatever builds on the release, what taking it costs.
    also needs the recorded simulator check, an application its simulator sweep
    (`simulator/tools/app_sweep.py`) on every unit it has a package for. A test
    of the last release that fails is a regression to fix. Only a loss the user
-   agreed to is named in `release/changed-tests.txt`
-   (`<last tag> tests/<file>: <reason>`), and is said in the proposal.
+   agreed to is named in `release/changed-tests.txt`, and is said in the
+   proposal. NBT Manager: one test a line
+   (`<last tag> tests/<file>::<test>: <reason>`), also for a test removed or
+   renamed; an unstable or skipped test fails the release's run; one release
+   a day (docs/manager-release.md, "Gates"). Elsewhere:
+   `<last tag> tests/<file>: <reason>`.
 8. **Say it** when proposing the release: the number and its reason, in one
    line. A major, and any 1.0.0, is the user's decision: stop and say what
    breaks. The better answer is usually to keep compatibility (migrate the

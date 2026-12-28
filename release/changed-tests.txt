@@ -1,11 +1,12 @@
-# What a release meant to change, for ../sdk/tools/previous_tests.py (skill release-version):
-# <last release's tag> tests/<file>: <reason>
+# What a release meant to change or take away, one test a line (tools/check_tests_kept.py; the
+# previous release's tests, ../sdk/tools/previous_tests.py, leave it out: tools/run_tests.py):
+# <last release's tag> tests/<file>::<test>: <reason>
+# A whole file (no ::) was allowed until v0.56.1; those six lines stay, no new one is taken.
 v0.56.0 tests/test_display_probe.py: the display test no longer shows a window before a frame was accepted (it crashed an NBT's display driver, #21)
 v0.56.0 tests/test_car_screen.py: same checks; one waits for the manager's log line, which comes a moment after WalControl's own (a race on a slow machine)
 v0.56.1 tests/test_controller_feed.cpp: a finger resting on a number key (1) is no press any more, only 2 is, as iDrive reads it
 v0.56.1 tests/test_app_host.py: the same in one message (key 8 sent as pressed, 2); every other test in it is unchanged
 v0.56.1 tests/test_bridge.cpp: the list of what the manager offers has one more word, number-keys; every other test in it is unchanged
 v0.56.1 tests/test_release.py: the same list in a release's description; every other test in it is unchanged
-v0.57.1 tests/test_manager_gui.py: a worker that answers `ERR list` to the first LIST is alive and the GUI reports ready (NBTFoundry/manager#18); the unhealthy worker of test_supervised_gui_does_not_report_ready_when_worker_fails is a silent one. Every other test in it is unchanged
-v0.57.1 tests/test_manager_stage.py: the unhealthy worker of test_candidate_worker_failure_rolls_back ends after HELLO instead of answering `ERR list`; an application's leftover journal or invalid installed record no longer refuses a manager update, it is named (test_manager_stage_names_a_leftover_app_transaction_and_an_unsafe_record). Every other test in it is unchanged
-v0.57.1 tests/test_ui.cpp: a reply the menu cannot read to LIST, RUNNING or STATUS is no fatal protocol error any more: the lists show Cannot list applications with Retry, a STATUS is asked again. Replies to the driver's own requests stay fatal
+v0.57.1 tests/test_release_gates.py::SimulatorRecord.test_only_the_checked_sources_are_released: a record now needs the simulator's commit, its known problems and every step; a report of an older simulator is refused
+v0.57.1 tests/test_release_gates.py::TestRunner.test_a_failure_fails_the_run_and_an_unstable_test_is_named: before a release an unstable test now fails the run instead of a warning

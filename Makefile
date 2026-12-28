@@ -432,7 +432,9 @@ simulator: $(BUILD_DIR)/nbt-simulator
 run-simulator: $(BUILD_DIR)/nbt-simulator
 	$(BUILD_DIR)/nbt-simulator $(SCALE)
 
+# selftest-host after host (they share the SDK's libraries): no test of the self test is skipped.
 test: host check-cxx verify-sdkless
+	+$(MAKE) selftest-host
 	$(BUILD_DIR)/usb-ownership-probe
 	$(BUILD_DIR)/apple-mux-test
 	$(BUILD_DIR)/phone-test
@@ -476,7 +478,8 @@ test: host check-cxx verify-sdkless
 ASAN_FLAGS = -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie
 test-asan:
 	NBT_TEST_ASAN=1 ASAN_OPTIONS=detect_leaks=0:verify_asan_link_order=0 $(MAKE) BUILD_DIR=$(BUILD_DIR)/asan \
-		CFLAGS='$(ASAN_FLAGS)' CXXFLAGS='$(ASAN_FLAGS)' LDFLAGS='-fsanitize=address,undefined -no-pie' test
+		CFLAGS='$(ASAN_FLAGS)' CXXFLAGS='$(ASAN_FLAGS)' LDFLAGS='-fsanitize=address,undefined -no-pie' \
+		HOST_CXX='$(CXX) -fsanitize=address,undefined -no-pie' test
 
 $(BUILD_DIR)/fuzz-test: $(OBJ_DIR)/testing/tests/fuzz.o $(TESTING_LIB) $(GUI_LVGL_LIBS)
 	$(HOST_LINK) -lm

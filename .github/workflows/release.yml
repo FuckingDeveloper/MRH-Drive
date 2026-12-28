@@ -5,9 +5,10 @@
 # nbt-manager-<version>-x86.nbtr (the NBT, docs/original-nbt.md) and
 # nbt-manager-<version>-entrynav2.nbtr (docs/entrynav2.md), with each one's
 # unstripped programs for crash triage (nbt-manager-<version>[-x86|-entrynav2]-symbols.tar.gz).
-# Nothing is signed unless both gates pass (docs/manager-release.md, "Gates"): ci, every test
-# and the last release's tests (ci.yml); simulator, the recorded check of exactly these
-# sources on every unit (tools/simulator_check.py).
+# Nothing is signed unless the gates pass (docs/manager-release.md, "Gates"): version, one
+# release a day (tools/check_release_pace.py); ci, every test and the last release's tests, none
+# unstable or skipped (ci.yml, release: true); simulator, the recorded check of exactly these
+# sources on every unit, every step (tools/simulator_check.py).
 # Each job holds only what it needs:
 #   build         private QNX image (EntryNav2's: no image, the NBT toolchain alone), no
 #                 secret; per unit, the unsigned components
@@ -64,6 +65,8 @@ jobs:
           sparse-checkout: |
             sdk.ref
             release/notes
+            release/early-releases.txt
+            tools/check_release_pace.py
           sparse-checkout-cone-mode: false
       - name: SDK commit
         id: sdk
@@ -92,10 +95,21 @@ jobs:
             || { echo "::error::release/notes/${tag#v}.md is missing or empty"; exit 1; }
           echo "version=${tag#v}" >>"$GITHUB_OUTPUT"
           echo "sequence=$sequence" >>"$GITHUB_OUTPUT"
+      # Not for a dry run, which publishes nothing.
+      - name: One release a day
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" >"$RUNNER_TEMP/releases.json"
+          python3 tools/check_release_pace.py --version "$VERSION" --releases "$RUNNER_TEMP/releases.json"
 
   ci:
     needs: version
     uses: ./.github/workflows/ci.yml
+    with:
+      release: true
     permissions:
       contents: read
 
@@ -110,7 +124,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 tools/simulator_check.py verify
+      # The simulator's main branch: the record's commit must be on it (the repository is small).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: NBTFoundry/simulator
+          path: simulator
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 tools/simulator_check.py verify --simulator simulator
 
   build:
     name: build (${{ matrix.cpu }})

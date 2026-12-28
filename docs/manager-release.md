@@ -123,17 +123,38 @@ python3 tools/package_release.py --version v1 --sequence 1 --compat demo-1 \
 build/nbt-verify-release manager-v1.nbtr manager-public.pem demo-1
 ```
 
-**Gates.** A release is signed only when both pass; no switch turns them off:
+**Gates.** A release is signed only when all pass; no switch turns them off, and each has its
+own test in `tests/test_release_gates.py`:
 
 1. `ci.yml`, on every push and again from `release.yml`: all tests, the tests of the last
-   release against the new code (the SDK's `tools/previous_tests.py`; a test meant to change is
-   named in `release/changed-tests.txt`), and all tests under ASan and UBSan. A test that fails
-   once must pass five times in a row by itself, and the run then names it as unstable with a
-   warning: read it, it is a race in the test or in the manager, and fix it.
-2. The simulator, on all three units, on a maintainer's machine (it needs BMW's files):
+   release against the new code (the SDK's `tools/previous_tests.py`), and all tests under ASan
+   and UBSan. A test that fails once must pass five times in a row by itself, and the run then
+   names it as unstable: it is a race in the test or in the manager. On a push that is a
+   warning, listed at the end of the run with every skipped test. Before a release
+   (`NBT_RELEASE_TESTS=1`, `tools/run_tests.py --release`) an unstable test fails the run, and so
+   does a skipped one that `release/allowed-skips.txt` does not name with its reason: fix it,
+   then tag.
+2. Tests stay (`tools/check_tests_kept.py`, on every push): a test of the last release that is
+   gone or renamed, its file too, fails, unless `release/changed-tests.txt` names it,
+   `<last tag> tests/<file>::<test>: <reason>`. The same line lets one test of the last release
+   fail against the new code: it is left out there, the rest of its file runs. One test a
+   line; whole files are no longer taken (the six lines up to v0.56.1 remain).
+3. The simulator, on all three units, on a maintainer's machine (it needs BMW's files):
    `nbt-sim release-check --record` in the simulator writes `release/simulator-check.txt` after a
-   full pass, with a digest of everything a release is built from (`tools/simulator_check.py`).
-   Commit it before the tag. A source that changed since fails the release.
+   full pass, with a digest of everything a release is built from, the simulator's commit and the
+   digest of its known problems (`tools/simulator_check.py`). Commit it before the tag.
+   `verify` refuses: a source that changed since; a missing step (`STEPS` in the tool, twelve);
+   a simulator commit that is not on its public main branch with those known problems; a step
+   of NBT EVO that failed and passed when done again (`again=`), unless
+   `release/simulator-retries.txt` names it for these sources with the reason the failure is
+   not the manager's.
+4. One release a day (`tools/check_release_pace.py`, first job of `release.yml`): a tag less
+   than 20 hours after the last published release fails, unless its notes hold `### Fixed`
+   alone and `release/early-releases.txt` names the version with the reason.
+
+Not a release gate, on every push to `main` (`tools/check_fix_tests.py`): a commit that changes
+`src/` or `plugin/` changes `tests/` too, or ends its message with `No-test: <reason>`. Before
+pushing: `python3 tools/check_fix_tests.py origin/main HEAD`.
 
 What a driver relies on, and its tests: `docs/kept-behaviour.md`.
 
