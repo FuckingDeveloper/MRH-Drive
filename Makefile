@@ -233,7 +233,7 @@ HOST_BINS += apple-mux-test touch-test app-log-test crash-report-test controller
 HOST_BINS += phone-usb-probe usb-ownership-probe phone-usb-lifecycle-probe apple-port-probe
 HOST_BINS += app-menu-test focus-order-test vmost-test
 HOST_BINS += app-artwork-test presentation-probe spawn-started-probe
-HOST_BINS += gateway-get-test return-chain-test plugin-life-test start-guard-test
+HOST_BINS += gateway-get-test return-chain-test plugin-life-test start-guard-test display-deadline-test
 
 host: $(addprefix $(BUILD_DIR)/,$(HOST_BINS)) $(BUILD_DIR)/libfake_dsi.so $(BUILD_DIR)/libfake_dsi_services.so $(BUILD_DIR)/libfake_dsi_base.so $(BUILD_DIR)/libfake_vmost.so $(BUILD_DIR)/libfake_usbdi.so $(BUILD_DIR)/libnbt-capture-observer.so $(BUILD_DIR)/libnbt-capture-active.so
 
@@ -313,6 +313,8 @@ $(BUILD_DIR)/app-return-test: $(OBJ_DIR)/host/tests/test_app_return.o $(HOST_LIB
 	$(HOST_LINK)
 $(BUILD_DIR)/plugin-life-test: $(OBJ_DIR)/testing/tests/test_plugin_life.o $(OBJ_DIR)/testing/plugin/plugin_life.o $(TESTING_LIB)
 	$(HOST_LINK)
+$(BUILD_DIR)/display-deadline-test: $(OBJ_DIR)/host/tests/test_display_deadline.o $(SDK_KD_LIB)
+	$(CXX) $(LDFLAGS) -o $@ $^ -ldl -lpthread
 $(BUILD_DIR)/start-guard-test: $(OBJ_DIR)/testing/tests/test_start_guard.o $(TESTING_LIB)
 	$(HOST_LINK)
 $(BUILD_DIR)/focus-loss-test: $(OBJ_DIR)/host/tests/test_focus_loss.o $(HOST_LIB)
@@ -464,6 +466,7 @@ test: host check-cxx verify-sdkless
 	$(BUILD_DIR)/focus-loss-test
 	$(BUILD_DIR)/plugin-life-test
 	$(BUILD_DIR)/start-guard-test
+	$(BUILD_DIR)/display-deadline-test
 	$(BUILD_DIR)/touch-test
 	$(BUILD_DIR)/focus-test
 	$(BUILD_DIR)/app-pause-test
