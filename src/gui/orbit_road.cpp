@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+#include "nbt/gui/orbit_layout.hpp"
 #include "orbit_layer.hpp"
 
 namespace nbt {
@@ -22,8 +23,10 @@ int high(int x, int y) {
 }
 
 struct Camera {
-    int w, h, dx, dy, sine, cosine, light;
-    Camera(int width, int height, uint32_t z) : w(width), h(height) {
+    int w, h, pan, drop, dx, dy, sine, cosine, light;
+    Camera(int width, int height, uint32_t z, bool list)
+        : w(width), h(height), pan(list ? (w * ListPan + 360) / 720 : 0),
+          drop(list ? (h * ListDrop + 135) / 270 : 0) {
         // Moving chase camera. Displace body, tyres and contact shadow together.
         dx = w * (wave(z / 8) * 3 + wave(z / 2) / 3) / 11520;
         dy = h * (wave(z / 2) + wave(z * 2) / 3) / 10800;
@@ -66,7 +69,9 @@ struct Camera {
             wheel(sx, sy, 749 * w * 128 / 720, 199 * h * 128 / 270, 3 * w * 256 / 720,
                   10 * h * 256 / 270);
         }
-        sample(scene, out, sx, sy);
+        // Projection and wheel centres stay in home coordinates. Only the
+        // sampled pixels move back into the list's cropped backdrop.
+        sample(scene, out, sx - pan * 256, sy + drop * 256);
         // Amber reflections travel across the shoulder and lower sill.
         int distance = magnitude(u + v / 3 + light - 478);
         if (u > 292 && u < 377 && distance < 38) {
@@ -118,8 +123,10 @@ struct Road {
         return static_cast<int>(n >> 24) - 128;
     }
 
-    void wet(unsigned char *dst, int x, int u, int mask) const {
-        int edge = clampByte(low((x - 98) * 5, (515 - x) * 10));
+    void wet(unsigned char *dst, int x, int u, int mask, bool list) const {
+        const int start = list ? ListPan + ListRoadLeft : 98;
+        const int end = list ? ListPan + ListRoadEnd : 516;
+        int edge = clampByte(low((x - start) * 5, (end - 1 - x) * 10));
         int opacity = (255 - mask) * fade / 255 * edge / 255;
         if (!opacity || u < 5250 || u > 36500) {
             return;
@@ -144,10 +151,9 @@ struct Road {
         }
     }
 };
-} // namespace
 
-const lv_image_dsc_t *roadImage(const lv_image_dsc_t &scene, const lv_area_t &area,
-                                uint32_t travel) {
+const lv_image_dsc_t *roadImage(const lv_image_dsc_t &scene, const lv_area_t &area, uint32_t travel,
+                                bool list) {
     static OrbitLayer layer;
     static uint32_t previous;
     // Sampling needs a one-pixel border plus the camera's maximum travel.
@@ -161,23 +167,24 @@ const lv_image_dsc_t *roadImage(const lv_image_dsc_t &scene, const lv_area_t &ar
     }
     previous = travel;
     layer.valid = true;
-    const Camera cam(scene.header.w, scene.header.h, travel);
+    const Camera cam(scene.header.w, scene.header.h, travel, list);
+    const int first = area.x1 + cam.pan;
     for (int y = area.y1; y <= area.y2; ++y) {
         auto *dst = layer.buffer->data + (y - area.y1) * layer.image.header.stride;
         auto *src = scene.data + y * scene.header.stride + area.x1 * 4;
-        int v = (2 * y + 1) * 135 * 256 / cam.h;
+        int v = (2 * (y - cam.drop) + 1) * 135 * 256 / cam.h;
         int left, right;
         limits(v / 256, left, right);
         int vertical = clampByte(low(v - 51 * 256, 143 * 256 - v) / 8);
         Road road(v, travel);
         int step = (720 * 256 * 4096 / cam.w) * 128 / road.horizon;
         int lateral =
-            ((600 * 256 - (2 * area.x1 + 1) * 360 * 256 / cam.w) * 4096 / road.horizon) * 128;
+            ((600 * 256 - (2 * first + 1) * 360 * 256 / cam.w) * 4096 / road.horizon) * 128;
         for (int x = area.x1; x <= area.x2; ++x, dst += 4, src += 4, lateral -= step) {
-            int u = (2 * x + 1) * 360 / cam.w;
+            int u = (2 * (x + cam.pan) + 1) * 360 / cam.w;
             int mask = low(vertical, clampByte(255 - high(left - u, u - right) * 17));
             if (mask) {
-                cam.vehicle(scene, dst, x, y, mask);
+                cam.vehicle(scene, dst, x + cam.pan, y - cam.drop, mask);
             } else {
                 dst[0] = src[0];
                 dst[1] = src[1];
@@ -185,11 +192,27 @@ const lv_image_dsc_t *roadImage(const lv_image_dsc_t &scene, const lv_area_t &ar
             }
             dst[3] = 255;
             if (mask < 255) {
-                road.wet(dst, u, lateral / 128, mask);
+                road.wet(dst, u, lateral / 128, mask, list);
             }
         }
     }
     return &layer.image;
+}
+} // namespace
+
+bool drawRoad(lv_obj_t *screen, const lv_image_dsc_t &scene, const lv_area_t &region,
+              const UiView &view) {
+    const auto *image = roadImage(scene, region, view.orbitPhase, !view.appGrid);
+    if (!image) {
+        return true; // Keep the baked backdrop if the moving layer cannot be allocated.
+    }
+    auto *object = lv_image_create(screen);
+    if (!object) {
+        return false;
+    }
+    lv_image_set_src(object, image);
+    lv_obj_set_pos(object, region.x1, region.y1);
+    return true;
 }
 } // namespace gui
 } // namespace nbt

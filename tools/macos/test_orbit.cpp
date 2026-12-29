@@ -48,19 +48,22 @@ static int movie() {
     // Launch Test, then Music from the list. Return home after each to show
     // all three widths using actual controller replies and touch targets.
     for (unsigned i = 0; i < 300; ++i) {
-        if (i == 62 || i == 109 || i == 150 || i == 212) {
+        if (i == 45 || i == 109 || i == 150 || i == 212) {
             s.click(657 * s.width / 720, 21 * s.height / 270);
             s.ui.release(KeySelect);
         } else if (i == 96 || i == 195) {
             s.ui.press(KeySelect);
             s.ui.release(KeySelect);
-        } else if (i == 30) {
+        } else if (i == 21) {
             s.ui.press(KeyDown);
         } else if (i == 80 || i == 115 || i == 171 || i == 180 || i == 219 || i == 231 ||
                    i == 254 || i == 272) {
             s.ui.press(KeyUp);
         }
         step(now + i * 1000 / 30);
+        if (i == 72 || i == 168) {
+            CHECK(!s.view.appGrid && s.view.showsOrbitRoad() && s.view.orbitPhase);
+        }
         if (i == 130) {
             CHECK(s.view.appGrid && s.view.dock[3] == 5 && !s.view.dock[4]);
         }
@@ -185,11 +188,12 @@ int main(int argc, char **argv) {
             CHECK(menu.orbitPhase);
             capture(menu);
         }
-        nbt::ui::set_motion(false);
+        const uint32_t travel = menu.orbitPhase;
         menu.appGrid = false;
-        UiRenderer::prepare(menu, 1900);
-        CHECK(!menu.orbitPhase);
         menu.focus = 0;
+        menu.telemetry = Telemetry{36, 5, true, false};
+        UiRenderer::prepare(menu, 1850);
+        CHECK(menu.orbitPhase == travel);
         capture(menu);
         CHECK(hit(657, 21) == 8 && hit(693, 21) == 7 && hit(355, 68) == 0);
         CHECK(hit(657, 43) < 0 && hit(693, 43) < 0);
@@ -201,6 +205,42 @@ int main(int argc, char **argv) {
         CHECK(renderer.render(menu, NULL, frame).ok() && data != list);
         std::strcpy(menu.lines[0], "Connected");
         CHECK(renderer.render(menu, NULL, frame).ok() && data == list);
+        // The list advances the same odometer. It must move the car without
+        // repainting any rows, and stop on stale data or a stationary car.
+        UiRenderer::prepare(menu, 1950);
+        CHECK(menu.orbitPhase == travel + 4096u);
+        Area dirty = {};
+        CHECK(renderer.render(menu, NULL, frame, &dirty).ok() && data != list);
+        CHECK(dirty.width && dirty.x + dirty.width < w * 2 / 5);
+        // The rear lights are above the moving asphalt, inside the body mask.
+        bool carMoved = false;
+        for (size_t y = 110 * h / 270; y < 122 * h / 270; ++y) {
+            const size_t start = (y * w + 76 * w / 720) * 4;
+            if (std::memcmp(data.data() + start, list.data() + start, 62 * w / 720 * 4)) {
+                carMoved = true;
+                break;
+            }
+        }
+        CHECK(carMoved);
+        const auto moving = data;
+        menu.telemetry = Telemetry();
+        UiRenderer::prepare(menu, 2050);
+        CHECK(menu.orbitPhase == travel + 4096u);
+        CHECK(renderer.render(menu, NULL, frame).ok() && data == moving);
+        menu.telemetry = Telemetry{0, 3, true, false};
+        UiRenderer::prepare(menu, 2150);
+        CHECK(menu.orbitPhase == travel + 4096u);
+        menu.telemetry = Telemetry{36, 2, true, false};
+        UiRenderer::prepare(menu, 2250);
+        CHECK(menu.orbitPhase == travel);
+        CHECK(renderer.render(menu, NULL, frame).ok() && data == list);
+        menu.appGrid = true;
+        UiRenderer::prepare(menu, 2250);
+        CHECK(menu.orbitPhase == travel);
+        menu.appGrid = false;
+        nbt::ui::set_motion(false);
+        UiRenderer::prepare(menu, 2350);
+        CHECK(!menu.orbitPhase);
         menu.focus = 6;
         capture(menu);
         CHECK(hit(355, 225) == 6);

@@ -132,6 +132,9 @@ struct UiView {
     unsigned installSteps[4], installCount, installIndex;
     Modal modal;
 
+    bool showsOrbitRoad() const {
+        return orbit && screen == Apps && appViewSelector && appTiles && !installCard;
+    }
     bool valid() const;
     void setErrorMessage(const char *message);
     bool operator==(const UiView &other) const;

@@ -22,8 +22,8 @@ uint64_t nextCheck;
 } // namespace
 
 const Palette &palette(Theme theme) {
-    if (selected == preview::Stock || theme != kThemeBmw ||
-        (selected == preview::Orbit && active && active->appGrid)) {
+    if (!active || selected == preview::Stock || theme != kThemeBmw ||
+        (selected == preview::Orbit && active->showsOrbitRoad())) {
         return originalPalette(theme);
     }
     if (selected == preview::Apple && loaded) {
@@ -142,6 +142,7 @@ bool showHints() {
     return nbt::ui::hints;
 }
 bool useHome() {
-    return selected != Stock;
+    // A standalone renderer can draw before Session::applyStyle binds a view.
+    return active && selected != Stock;
 }
 } // namespace preview

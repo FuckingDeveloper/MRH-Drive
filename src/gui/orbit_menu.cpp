@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+#include "nbt/gui/orbit_layout.hpp"
 #include "orbit_panel.hpp"
 namespace nbt {
 namespace gui {
@@ -34,10 +35,25 @@ int drawMenu(void *context, const ui::DrawContext &where) {
     }
     lv_image_set_src(bg, texture);
     Menu m{s, where.screen, v, w, h};
+    auto &d = s.next;
+    d.lines.area = none();
+    d.custom.area = m.rect(0, 0, 720, 270);
+    if (v.appViewSelector) {
+        // Only the left crop changes during travel. Keep the list and the
+        // selected app's status out of the per-frame invalidation.
+        d.custom.area = m.rect(ListRoadLeft, 50 + ListDrop, ListRoadEnd - ListRoadLeft, 154);
+        d.custom.key = hash_value(kSeed, v.orbitPhase);
+        if (!drawRoad(where.screen, *texture, d.custom.area, v)) {
+            return -1;
+        }
+        d.lines.area = m.rect(0, 209, 278, 61);
+        for (size_t i = 0; i < v.lineCount; ++i) {
+            d.lines.key = hash_text(d.lines.key, v.lines[i]);
+        }
+    }
     if (!m.header()) {
         return -1;
     }
-    auto &d = s.next;
     const bool tiles = v.screen == SettingsSections;
     const size_t count = s.p->item_count();
     size_t rows = tiles || count < 5 ? count : 5;
@@ -58,11 +74,14 @@ int drawMenu(void *context, const ui::DrawContext &where) {
     d.rows = rows;
     d.first = first;
     d.list = v.appViewSelector ? m.rect(278, 45, 442, 215) : m.rect(278, 0, 442, 270);
-    d.custom.area = m.rect(0, 0, 720, 270);
-    d.lines.area = none();
-    d.header.area = m.rect(0, 0, v.appViewSelector ? 720 : 277, 44);
-    d.header.key =
-        hash_value(d.header.key, v.focus >= v.appTiles && v.appViewSelector ? v.focus + 1 : 0);
+    if (v.appViewSelector) {
+        // Our two top controls are fixed. The kit's standard sliding tabs
+        // are not drawn here and must not extend a road update to the header.
+        d.header.area = m.rect(550, 0, 170, 44);
+        d.header.key = header_key(*s.p);
+    } else {
+        d.header.area = m.rect(0, 0, 277, 44);
+    }
 
     for (size_t j = 0; j < rows; ++j) {
         const int n = static_cast<int>(j);
@@ -144,6 +163,7 @@ void orbitMenu(const UiView &v, ui::Page &page, ui::Custom &custom) {
         key = hash_text(key, v.lines[i]);
     }
     if (v.appViewSelector) {
+        key = hash_value(key, v.orbitPhase);
         for (size_t i = 0; i < v.appTiles; ++i) {
             key = hash_value(key, v.appIcons[i]);
         }

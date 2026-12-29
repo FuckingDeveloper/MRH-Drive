@@ -156,6 +156,7 @@ int main(int argc, char **argv) {
         return checkDisplay(argv[1], argv[2]);
     }
     using namespace nbt::gui;
+    assert(!preview::useHome());
     checkDock();
     const bool multiple = argc > 1;
     unsetenv("NBT_SIM_ROOT");
@@ -301,7 +302,17 @@ int main(int argc, char **argv) {
         draw();
         assert(!s.view.appGrid);
         if (number == preview::Orbit) {
-            assert(s.view.orbit && !s.view.telemetry.simulated);
+            assert(s.view.orbit && s.view.telemetry.simulated);
+            nbt::ui::set_motion(true);
+            draw();
+            const uint32_t distance = s.view.orbitPhase;
+            const auto still = s.pixels;
+            now += 100;
+            draw();
+            assert(s.view.orbitPhase != distance && s.pixels != still);
+            nbt::ui::set_motion(false);
+            draw();
+            assert(!s.view.orbitPhase);
             assert(UiRenderer::itemAt(w * 657 / 720, h * 21 / 270) == count + 1);
             assert(UiRenderer::itemAt(w * 693 / 720, h * 21 / 270) == count);
             for (int i = 0; i < count + 2; ++i) {

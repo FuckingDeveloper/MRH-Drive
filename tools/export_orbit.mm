@@ -7,7 +7,7 @@
 #include <initializer_list>
 
 #include "drive_glass.hpp"
-#include "nbt/gui/orbit_dock.hpp"
+#include "nbt/gui/orbit_layout.hpp"
 namespace {
 NSColor *color(unsigned c, double a = 1) {
     return [NSColor colorWithDeviceRed:(c >> 16) / 255.
@@ -73,6 +73,21 @@ void frost(NSRect r, double blur) {
     CGImageRelease(frame);
 }
 void landscape(bool menu, bool list, int recent, NSBitmapImageRep *rep) {
+    if (list) {
+        using namespace nbt::gui;
+        const NSRect all = NSMakeRect(0, 0, 720, 270);
+        [color(0x060712) set];
+        NSRectFill(all);
+        image(@"tools/macos/art/landscapes.png", CGRectMake(4, 1, 1440, 540),
+              NSMakeRect(-ListPan, ListDrop, 720, 270));
+        gradient(NSMakeRect(0, ListDrop, 720, 48), 0x060712, 1, 0, 90);
+        gradient(NSMakeRect(0, 177, 720, 93), 0x040411, 0, .98, 90);
+        gradient(NSMakeRect(225, 0, 310, 270), 0x060712, 0, 1, 0);
+        gradient(NSMakeRect(535, 0, 185, 270), 0x060712, 1, 1, 0);
+        CGContextFlush(NSGraphicsContext.currentContext.CGContext);
+        optics::Plate(rep).lens(279, 45, 422, 215, 22, false);
+        return;
+    }
     if (menu) {
         [color(0x080916) set];
         NSRectFill(NSMakeRect(0, 0, 720, 270));
@@ -99,8 +114,7 @@ void landscape(bool menu, bool list, int recent, NSBitmapImageRep *rep) {
         }
         CGContextFlush(NSGraphicsContext.currentContext.CGContext);
         optics::Plate(rep).sky();
-        const int top = list ? 45 : 10;
-        optics::Plate(rep).lens(279, top, 422, 260 - top, 22, false);
+        optics::Plate(rep).lens(279, 10, 422, 250, 22, false);
         return;
     }
     NSRect all = NSMakeRect(0, 0, 720, 270);

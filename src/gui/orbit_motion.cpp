@@ -15,8 +15,7 @@ struct Timeline {
 void animateDrive(UiView &view, uint64_t now) {
     static Timeline clock;
     view.orbitPhase = 0;
-    if (!view.orbit || !view.appGrid || !view.appTiles || view.modal.shown || view.installCard ||
-        !ui::motion()) {
+    if (!view.showsOrbitRoad() || view.modal.shown || !ui::motion()) {
         clock = Timeline();
         return;
     }

@@ -51,22 +51,3 @@ bool dock(const Scene &p, const OrbitDock &layout) {
     }
     return true;
 }
-
-lv_area_t roadBounds(const Scene &p) {
-    return p.bounds(98, 50, 418, 154);
-}
-
-bool drive(const Scene &p, const lv_image_dsc_t &scene) {
-    const auto region = roadBounds(p);
-    const auto *image = roadImage(scene, region, p.v.orbitPhase);
-    if (!image) {
-        return true; // Static backdrop remains available under memory pressure.
-    }
-    auto *object = lv_image_create(p.screen);
-    if (!object) {
-        return false;
-    }
-    lv_image_set_src(object, image);
-    lv_obj_set_pos(object, region.x1, region.y1);
-    return true;
-}

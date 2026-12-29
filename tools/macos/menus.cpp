@@ -38,7 +38,7 @@ int32_t title_inset(const Palette &c) {
 
 int backdrop(const Palette &c, lv_obj_t *screen, int32_t w, int32_t h, int32_t header) {
     if (!preview::useHome() ||
-        (preview::design() == preview::Orbit && preview::currentView().appGrid)) {
+        (preview::design() == preview::Orbit && preview::currentView().showsOrbitRoad())) {
         return stock_backdrop(c, screen, w, h, header);
     }
     if (!preview::wallpaper(screen, c, w, h) ||

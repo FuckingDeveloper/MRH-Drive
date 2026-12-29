@@ -3,7 +3,7 @@
 // motion clock, hit ordering and dirty rectangles on both platforms.
 #include "nbt/gui/orbit.hpp"
 #include "nbt/gui/app_icons.hpp"
-#include "nbt/gui/orbit_dock.hpp"
+#include "nbt/gui/orbit_layout.hpp"
 #include "nbt/gui/text.hpp"
 #include "nbt/ui/draw.hpp"
 #include "page_state.hpp"
@@ -219,7 +219,8 @@ int draw(void *context, const ui::DrawContext &where) {
         return -1;
     }
     lv_image_set_src(bg, texture);
-    if (!drive(panel, *texture) || !dock(panel, layout)) {
+    const auto road = panel.bounds(98, 50, 418, 154);
+    if (!drawRoad(where.screen, *texture, road, v) || !dock(panel, layout)) {
         return -1;
     }
     auto &d = s.next;
@@ -244,7 +245,7 @@ int draw(void *context, const ui::DrawContext &where) {
     // Scrolling the name leaves the status line below it untouched.
     d.row[0].key = hash_value(hash_text(kSeed, v.items[v.focus]), s.p->name_tick);
     d.row[4].key = titleKey(v);
-    d.row[1].area = roadBounds(panel);
+    d.row[1].area = road;
     d.row[1].key = hash_value(kSeed, v.orbitPhase);
     // Always include the largest dock to erase vacated glass and icons on shrink.
     d.row[2].area = panel.bounds(205, 196, 323, 74);

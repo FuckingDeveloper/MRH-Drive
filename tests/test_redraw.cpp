@@ -160,6 +160,14 @@ void appMenuSteps(int theme, std::vector<Step> &steps) {
     steps.push_back(Step{"Orbit rows header", v, false});
     v.focus = 0;
     steps.push_back(Step{"Orbit rows first", v, false});
+    v.orbitPhase += 4096;
+    steps.push_back(Step{"Orbit list moving", v, false});
+    strcpy(v.lines[0], "Android Auto - Connected");
+    steps.push_back(Step{"Orbit list status", v, false});
+    v.orbitPhase += 4096;
+    steps.push_back(Step{"Orbit list moving", v, false});
+    v.lines[0][0] = 0;
+    steps.push_back(Step{"Orbit list status removed", v, false});
     v.focus = 1;
     steps.push_back(Step{"Orbit rows second", v, false});
     v.focus = 15;
@@ -399,6 +407,10 @@ void test_partial(size_t width, size_t height, int theme) {
             CHECK(UiRenderer::backAt(static_cast<int>(width * 31 / 720),
                                      static_cast<int>(height * 25 / 270)) ==
                   (s.view.screen != Apps && !s.view.modal.shown));
+            if (!strcmp(s.what, "Orbit list moving")) {
+                CHECK(changed.width && changed.x + changed.width < width * 2 / 5);
+                CHECK(before != pixels);
+            }
             if (!strcmp(s.what, "Orbit rows second")) {
                 CHECK(changed.width > 0 && changed.width < width * 2 / 3);
             }
