@@ -153,7 +153,7 @@ bool Dock::toggle(const char *id) {
     data = previous;
     return false;
 }
-// One-based presentation positions. Zero reserves a link to the full list.
+// One-based presentation positions. Only empty pins link to the full list.
 void Dock::slots(const UiController &ui, unsigned char out[5]) const {
     memset(out, 0, 5);
     size_t slot = 3;

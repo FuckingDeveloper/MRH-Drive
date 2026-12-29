@@ -107,12 +107,12 @@ void appMenuSteps(int theme, std::vector<Step> &steps) {
     steps.push_back(Step{"Orbit last page", v, false});
     v.orbitPhase = 5731;
     steps.push_back(Step{"Road and wheels", v, false});
-    v.planet.arc = 120;
-    v.planet.mix[0] = 135;
-    v.planet.mix[1] = 120;
-    steps.push_back(Step{"Planet in motion", v, false});
-    v.planet = UiView::Planet();
-    steps.push_back(Step{"Planet settled", v, false});
+    v.dock[4] = 4;
+    steps.push_back(Step{"Dock grows to two recent apps", v, false});
+    v.dock[3] = v.dock[4] = 0;
+    steps.push_back(Step{"Dock shrinks to pins alone", v, false});
+    v.dock[3] = 16;
+    steps.push_back(Step{"Dock restores one recent app", v, false});
     v.telemetry = Telemetry{0, 3, true, false};
     steps.push_back(Step{"Orbit stop", v, false});
     v.telemetry = Telemetry{120, 11, true, false};

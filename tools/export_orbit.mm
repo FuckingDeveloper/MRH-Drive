@@ -7,6 +7,7 @@
 #include <initializer_list>
 
 #include "drive_glass.hpp"
+#include "nbt/gui/orbit_dock.hpp"
 namespace {
 NSColor *color(unsigned c, double a = 1) {
     return [NSColor colorWithDeviceRed:(c >> 16) / 255.
@@ -71,66 +72,7 @@ void frost(NSRect r, double blur) {
     CGImageRelease(patch);
     CGImageRelease(frame);
 }
-void ring(double x, double y, double r, double h, double thickness, double alpha) {
-    auto ctx = NSGraphicsContext.currentContext.CGContext;
-    CGContextSaveGState(ctx);
-    CGContextTranslateCTM(ctx, x, y);
-    CGContextRotateCTM(ctx, -.37);
-    ellipse(0, 0, r, h, 0xffccb9, alpha, thickness);
-    CGContextRestoreGState(ctx);
-}
-// Shared at 2x in every background. Use the same optical centre as the
-// status glyphs, and leave the right hand side open for the link indicator.
-void nightMark() {
-    [NSGraphicsContext saveGraphicsState];
-    auto moon = [NSBezierPath bezierPath];
-    [moon moveToPoint:NSMakePoint(36.8, 14.7)];
-    [moon curveToPoint:NSMakePoint(25.1, 25.9)
-         controlPoint1:NSMakePoint(30.1, 13.7)
-         controlPoint2:NSMakePoint(24.6, 19.1)];
-    [moon curveToPoint:NSMakePoint(45.2, 27.0)
-         controlPoint1:NSMakePoint(26.0, 37.5)
-         controlPoint2:NSMakePoint(42.4, 39.2)];
-    [moon curveToPoint:NSMakePoint(36.8, 14.7)
-         controlPoint1:NSMakePoint(36.4, 32.0)
-         controlPoint2:NSMakePoint(29.3, 20.2)];
-    [moon closePath];
-    auto gold =
-        [[NSGradient alloc] initWithColors:@[ color(0xffefd0), color(0xff9871), color(0xfd5b64) ]];
-    [gold drawInBezierPath:moon angle:63];
-    auto star = [NSBezierPath bezierPath];
-    [star moveToPoint:NSMakePoint(0, -5.7)];
-    for (int i = 0; i < 4; ++i) {
-        [star curveToPoint:NSMakePoint(5.7, 0)
-             controlPoint1:NSMakePoint(.72, -1.47)
-             controlPoint2:NSMakePoint(1.47, -.72)];
-        auto rotate = [NSAffineTransform transform];
-        [rotate rotateByDegrees:-90];
-        [star transformUsingAffineTransform:rotate];
-    }
-    [star closePath];
-    auto position = [NSAffineTransform transform];
-    [position translateXBy:41 yBy:20.8];
-    [position scaleXBy:.86 yBy:1];
-    [star transformUsingAffineTransform:position];
-    [color(0xffe6c6) set];
-    [star fill];
-    [NSGraphicsContext restoreGraphicsState];
-    NSDictionary *strong = @{
-        NSFontAttributeName : [NSFont systemFontOfSize:15.5 weight:NSFontWeightSemibold],
-        NSForegroundColorAttributeName : color(0xfafaff)
-    };
-    NSPoint pos = NSMakePoint(53, 15);
-    [@"Night" drawAtPoint:pos withAttributes:strong];
-    pos.x += [@"Night" sizeWithAttributes:strong].width + 4.4;
-    [@"vision" drawAtPoint:pos
-            withAttributes:@{
-                NSFontAttributeName : [NSFont systemFontOfSize:15.5 weight:NSFontWeightRegular],
-                NSForegroundColorAttributeName : color(0xe5e5f5),
-                NSKernAttributeName : @(.15)
-            }];
-}
-void landscape(bool menu, bool list, NSBitmapImageRep *rep) {
+void landscape(bool menu, bool list, int recent, NSBitmapImageRep *rep) {
     if (menu) {
         [color(0x080916) set];
         NSRectFill(NSMakeRect(0, 0, 720, 270));
@@ -159,46 +101,20 @@ void landscape(bool menu, bool list, NSBitmapImageRep *rep) {
         optics::Plate(rep).sky();
         const int top = list ? 45 : 10;
         optics::Plate(rep).lens(279, top, 422, 260 - top, 22, false);
-        [NSGraphicsContext saveGraphicsState];
-        CGContextTranslateCTM(NSGraphicsContext.currentContext.CGContext, list ? 0 : 38, 0);
-    } else {
-        NSRect all = NSMakeRect(0, 0, 720, 270);
-        image(@"tools/macos/art/landscapes.png", CGRectMake(4, 1, 1440, 540), all);
-        gradient(NSMakeRect(0, 0, 245, 270), 0x060612, .81, 0, 0);
-        gradient(NSMakeRect(0, 0, 720, 65), 0x060712, .72, 0, 90);
-        gradient(NSMakeRect(0, 164, 720, 106), 0x040411, 0, .98, 90);
-        gradient(NSMakeRect(425, 0, 295, 270), 0x050616, 0, .53, 0);
-        CGContextFlush(NSGraphicsContext.currentContext.CGContext);
-        optics::Plate plate(rep);
-        plate.lens(517, 75, 160, 125, 23, false);
-        plate.lens(216, 204, 302, 58, 29, true);
-        for (double r = 64; r > 37; r -= .5) {
-            ellipse(597, 88, r, r, 0xf5735c, .007);
-        }
-        ellipse(597, 88, 52, 52, 0xffb5a0, .18, .6);
-        ring(597, 88, 90, 25, .6, .35);
-        ring(597, 88, 82, 19, .55, .42);
-        [NSGraphicsContext saveGraphicsState];
-        auto disc = NSMakeRect(548, 39, 98, 98);
-        [[NSBezierPath bezierPathWithOvalInRect:disc] addClip];
-        image(@"tools/macos/art/media.png", CGRectMake(630, 630, 620, 620), disc);
-        [NSGraphicsContext restoreGraphicsState];
-        [NSGraphicsContext saveGraphicsState];
-        NSRectClip(NSMakeRect(497, 88, 200, 60));
-        ring(597, 88, 90, 25, .65, .25);
-        ring(597, 88, 82, 19, .65, .6);
-        [NSGraphicsContext restoreGraphicsState];
-        for (double r = 7; r >= 1; r -= .2) {
-            ellipse(528, 105, r, r, 0xff967e, .045);
-        }
-        ellipse(528, 105, 1.8, 1.8, 0xffefdb, 1);
-
-        gradient(NSMakeRect(393, 216, .55, 34), 0xffc7ba, .26, .08, 90);
-    }
-    nightMark();
-    if (menu) {
-        [NSGraphicsContext restoreGraphicsState];
         return;
+    }
+    NSRect all = NSMakeRect(0, 0, 720, 270);
+    image(@"tools/macos/art/landscapes.png", CGRectMake(4, 1, 1440, 540), all);
+    gradient(NSMakeRect(0, 0, 245, 270), 0x060612, .81, 0, 0);
+    gradient(NSMakeRect(0, 0, 720, 65), 0x060712, .72, 0, 90);
+    gradient(NSMakeRect(0, 164, 720, 106), 0x040411, 0, .98, 90);
+    gradient(NSMakeRect(425, 0, 295, 270), 0x050616, 0, .53, 0);
+    CGContextFlush(NSGraphicsContext.currentContext.CGContext);
+    const nbt::gui::OrbitDock dock(recent);
+    optics::Plate(rep).lens(dock.left(), 204, dock.width(), 58, 29, true);
+    if (recent) {
+        const double divider = (dock.center(2) + dock.center(3)) / 2.;
+        gradient(NSMakeRect(divider, 216, .55, 34), 0xffc7ba, .26, .08, 90);
     }
     // Two control symbols. Selection and hit geometry are owned by LVGL.
     for (double dy : {-4., 0., 4.}) {
@@ -213,8 +129,13 @@ void landscape(bool menu, bool list, NSBitmapImageRep *rep) {
 }
 } // namespace
 int main(int argc, char **argv) {
-    bool menu = argc > 1;
-    bool list = menu && !strcmp(argv[1], "list");
+    const bool list = argc > 1 && !strcmp(argv[1], "list");
+    const bool menu = list || (argc > 1 && !strcmp(argv[1], "menu"));
+    if (argc > 2 || (argc == 2 && !menu &&
+                     (argv[1][0] < '0' || argv[1][0] > '2' || argv[1][1]))) {
+        return 1;
+    }
+    const int recent = menu || argc < 2 ? 0 : argv[1][0] - '0';
     @autoreleasepool {
         auto rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
                                                            pixelsWide:1440
@@ -232,12 +153,12 @@ int main(int argc, char **argv) {
         CGContextScaleCTM(ctx, 2, -2);
         [NSGraphicsContext
             setCurrentContext:[NSGraphicsContext graphicsContextWithCGContext:ctx flipped:YES]];
-        landscape(menu, list, rep);
+        landscape(menu, list, recent, rep);
         [NSGraphicsContext setCurrentContext:nil];
         auto png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         return [png writeToFile:(list   ? @"build/orbit-list.png"
                                  : menu ? @"build/orbit-menu.png"
-                                        : @"build/orbit.png")
+                                        : [NSString stringWithFormat:@"build/orbit-%d.png", recent])
                      atomically:YES]
                    ? 0
                    : 1;

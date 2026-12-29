@@ -212,7 +212,8 @@ int main(int argc, char **argv) {
                 }
             }
             assert(initial == s.pixels);
-            assert(UiRenderer::itemAt(429 * w / 720, 233 * h / 270) == count + 1);
+            assert(UiRenderer::itemAt(423 * w / 720, 233 * h / 270) == 2);
+            assert(UiRenderer::itemAt(484 * w / 720, 233 * h / 270) < 0);
             nbt::ui::set_motion(true);
             now = 144 * 90 * 2 + 60 * 90;
             draw();
@@ -227,16 +228,15 @@ int main(int argc, char **argv) {
             stopped = s.view.orbitPhase;
             s.ui.press(KeyDown);
             draw();
-            assert(s.view.planet.arc && s.view.orbitPhase == stopped);
+            assert(s.view.focus == 1 && s.view.orbitPhase == stopped);
             now += 170;
             draw();
-            assert(s.view.planet.arc > 64 && s.view.planet.arc < 192);
+            assert(s.view.orbitPhase == stopped);
             s.ui.press(KeyUp);
             draw();
-            assert(s.view.planet.arc && s.view.planet.arc < 64);
             now += 500;
             draw();
-            assert(!s.view.focus && !s.view.planet.arc && s.view.orbitPhase == stopped);
+            assert(!s.view.focus && s.view.orbitPhase == stopped);
             s.drive.speed = 86;
             nbt::ui::set_motion(false);
             draw();
@@ -245,7 +245,7 @@ int main(int argc, char **argv) {
         struct Targets {
             int x, y, listX, listY, gearX, gearY;
         };
-        const Targets targets[] = {{219, 135, 655, 244, 692, 244}, {252, 233, 657, 21, 693, 21},
+        const Targets targets[] = {{219, 135, 655, 244, 692, 244}, {311, 233, 657, 21, 693, 21},
                                    {25, 27, 25, 218, 25, 252},     {25, 25, 25, 218, 25, 252},
                                    {25, 26, 25, 218, 25, 252},     {82, 235, 655, 62, 687, 62},
                                    {272, 246, 462, 246, 498, 246}};
@@ -254,9 +254,7 @@ int main(int argc, char **argv) {
         const int row = pos.y * h / 270, toggleX = pos.listX * w / 720,
                   toggleY = pos.listY * h / 270;
         auto checkPage = [&](int start) {
-            const int x = start == 10 && number == preview::Orbit     ? 333
-                          : number == preview::Horizon && start == 10 ? 329
-                                                                      : pos.x;
+            const int x = number == preview::Horizon && start == 10 ? 329 : pos.x;
             assert(UiRenderer::itemAt(x * w / 720, row) == start);
             bool found[5] = {};
             for (int y = 0; y < h; y += 8) {

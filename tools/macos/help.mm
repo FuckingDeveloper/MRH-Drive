@@ -50,8 +50,7 @@ NSString *tip(const UiView &v) {
                    @"перемещения.";
         }
         if (v.orbit && v.appGrid) {
-            return @"O — закрепить через настройки. Справа два недавних. +/− скорость, G передача, "
-                   @"X сигнал.";
+            return @"O — настройки и закрепление. +/− скорость, G передача, X сигнал.";
         }
         if (v.appGrid && preview::design() > preview::Apple) {
             return @"Приборы, карта, музыка и погода — демо. Enter открывает выбранный пункт, O — "
@@ -132,7 +131,7 @@ NSTextField *label(NSView *view, CGFloat x, CGFloat y, CGFloat w, CGFloat h, CGF
     if (!self) {
         return nil;
     }
-    self.title = @"Подсказки · Night vision";
+    self.title = @"Подсказки · NBT EVO";
     self.releasedWhenClosed = NO;
     self.tabbingMode = NSWindowTabbingModeDisallowed;
     self.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];

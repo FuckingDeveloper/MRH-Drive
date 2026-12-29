@@ -110,10 +110,7 @@ struct UiView {
     bool appGrid;
     unsigned char dock[5];
     uint32_t orbitPhase; // signed travel modulo 2^32, 4096 units/m
-    struct Planet {
-        unsigned char mix[6], arc; // arc == 0 uses the settled app colour
-    } planet;
-    bool orbit; // shared Orbit theme, independent of SDK palettes
+    bool orbit;          // shared Orbit theme, independent of SDK palettes
     Telemetry telemetry;
     bool appPicked;
     size_t appTiles;

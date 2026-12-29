@@ -3,12 +3,11 @@
 // motion clock, hit ordering and dirty rectangles on both platforms.
 #include "nbt/gui/orbit.hpp"
 #include "nbt/gui/app_icons.hpp"
+#include "nbt/gui/orbit_dock.hpp"
 #include "nbt/gui/text.hpp"
 #include "nbt/ui/draw.hpp"
 #include "page_state.hpp"
-#include <initializer_list>
 #include <stdio.h>
-#include <string.h>
 
 namespace nbt {
 namespace gui {
@@ -19,22 +18,6 @@ using ui::draw::box;
 using ui::draw::label;
 using ui::draw::text_width;
 const unsigned coral = 0xff9078, snow = 0xf6f5ff;
-unsigned tone(const UiView &v) {
-    if (v.focus >= v.appTiles) {
-        return 0;
-    }
-    static const char *const names[] = {"Android Auto", "Diagnostics", "Gauges", "Music", "Test"};
-    for (unsigned i = 0; i < 5; ++i) {
-        if (!strcmp(v.items[v.focus], names[i])) {
-            return i;
-        }
-    }
-    return hash_text(kSeed, v.items[v.focus]) % 6;
-}
-unsigned accent(const UiView &v) {
-    static const unsigned inks[] = {coral, 0x6ffada, 0x81bfff, 0xff80ae, 0xb896ff, 0xd7ff85};
-    return inks[tone(v)];
-}
 struct Scene {
     ui::PageRenderer::State &s;
     lv_obj_t *screen;
@@ -169,27 +152,6 @@ struct Scene {
         return caption(gearLabel(car.gear), s.fonts.item, 166, 233, 45, car.gear ? snow : 0x92909f,
                        true);
     }
-    bool position() const {
-        char at[8], total[8];
-        if (v.focus >= v.appTiles) {
-            return caption(v.items[v.focus], s.fonts.item, 525, 162, 144, snow, true);
-        }
-        snprintf(at, sizeof(at), "%02u", static_cast<unsigned>(v.focus + 1));
-        snprintf(total, sizeof(total), "/ %02u", static_cast<unsigned>(v.appTiles));
-        if (!caption(at, s.fonts.title, 546, 157, 53, snow, true) ||
-            !caption(total, s.fonts.line, 602, 159, 57, 0xbab9cd)) {
-            return false;
-        }
-        const int step = 118 / static_cast<int>(v.appTiles);
-        for (size_t i = 0; i < v.appTiles; ++i) {
-            const int start = 597 - int(v.appTiles) * step / 2 + int(i) * step;
-            if (!box(screen, x(start + 1), y(181), x(step - 2), y(3),
-                     i == v.focus ? accent(v) : 0x625e76, LV_OPA_COVER, y(2))) {
-                return false;
-            }
-        }
-        return true;
-    }
 };
 
 #include "orbit_effects.inc"
@@ -227,7 +189,14 @@ int draw(void *context, const ui::DrawContext &where) {
     const int width = where.right + where.left, height = where.bottom + where.left;
     orbitDialog(s);
     Scene panel{s, where.screen, v, width, height};
-    auto *texture = orbitTexture(static_cast<unsigned>(width), static_cast<unsigned>(height));
+    // Dock::slots packs valid recent entries after the three pin positions.
+    unsigned recent = 0;
+    while (recent < 2 && v.dock[3 + recent] && v.dock[3 + recent] <= v.appTiles) {
+        ++recent;
+    }
+    const OrbitDock layout(static_cast<int>(recent));
+    auto *texture =
+        orbitTexture(static_cast<unsigned>(width), static_cast<unsigned>(height), HomeArt, recent);
     if (!texture) {
         return -1;
     }
@@ -239,10 +208,10 @@ int draw(void *context, const ui::DrawContext &where) {
         return -1;
     }
     lv_image_set_src(bg, texture);
-    if (!drive(panel, *texture) || !dock(panel)) {
+    if (!drive(panel, *texture) || !dock(panel, layout)) {
         return -1;
     }
-    if (!panel.instruments() || !panel.title() || !panel.position() || !panel.button(657, false) ||
+    if (!panel.instruments() || !panel.title() || !panel.button(657, false) ||
         !panel.button(693, true)) {
         return -1;
     }
@@ -258,16 +227,14 @@ int draw(void *context, const ui::DrawContext &where) {
     auto &d = s.next;
     d.header.area = panel.bounds(550, 0, 170, 39);
     d.lines.area = d.custom.area = none();
-    d.rows = 5;
+    d.rows = 4;
     d.first = 0;
     d.list = area(0, 0, width, height);
     d.row[0].area = panel.bounds(16, 74, 218, 101);
     d.row[0].key = hash_value(titleKey(v), s.p->name_tick);
-    d.row[1].area = panel.bounds(519, 32, 157, 165);
-    d.row[1].key = hash_text(hash_value(hash_value(kSeed, v.focus), tone(v)), v.items[v.focus]);
-    d.row[1].key = planetKey(d.row[1].key, v);
-    d.row[4].area = roadBounds(panel);
-    d.row[4].key = hash_value(kSeed, v.orbitPhase);
+    d.row[1].area = roadBounds(panel);
+    d.row[1].key = hash_value(kSeed, v.orbitPhase);
+    // Always include the largest dock to erase vacated glass and icons on shrink.
     d.row[2].area = panel.bounds(205, 196, 323, 74);
     d.row[2].key = dockKey(v);
     d.row[3].area = panel.bounds(0, 193, 213, 77);
@@ -278,15 +245,10 @@ int draw(void *context, const ui::DrawContext &where) {
 }
 } // namespace
 
-unsigned orbitTone(const UiView &v) {
-    return tone(v);
-}
-
 void orbitPage(const UiView &v, ui::Page &page, ui::Custom &custom) {
     custom.context = const_cast<UiView *>(&v);
     custom.draw = draw;
-    custom.key =
-        planetKey(hash_value(hash_value(titleKey(v), telemetryKey(v.telemetry)), v.orbitPhase), v);
+    custom.key = hash_value(hash_value(titleKey(v), telemetryKey(v.telemetry)), v.orbitPhase);
     page.line_count = 0;
     page.aside = NULL;
     page.custom = &custom;

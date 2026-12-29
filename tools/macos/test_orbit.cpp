@@ -39,35 +39,36 @@ static int movie() {
         int result = s.tick(time);
         CHECK(result == 0 || result == 1);
     };
-    auto key = [&](char c) {
-        if (c == 'e') {
-            s.ui.press(KeySelect);
-            s.ui.release(KeySelect);
-        } else if (c == 'a' || c == 'd') {
-            s.ui.press(c == 'a' ? KeyUp : KeyDown);
-        }
-    };
-    for (const char *p = " aaeaeaaaaeaaedd"; *p; ++p) {
-        key(*p);
-        for (int i = 0; i < 10; ++i, now += 10) {
-            step(now);
-        }
+    for (int i = 0; i < 10; ++i, now += 10) {
+        step(now);
     }
     CHECK(s.view.appGrid && !s.view.focus && s.view.appTiles == 5);
+    CHECK(!s.view.dock[3] && !s.view.dock[4]);
     nbt::ui::set_motion(true);
+    // Launch Test, then Music from the list. Return home after each to show
+    // all three widths using actual controller replies and touch targets.
     for (unsigned i = 0; i < 300; ++i) {
-        if (i == 52 || i == 98 || i == 144 || i == 186 || i == 222 || i == 261 || i == 279) {
-            key('d');
-        }
-        if (i == 239) {
-            key('e');
+        if (i == 62 || i == 109 || i == 150 || i == 212) {
+            s.click(657 * s.width / 720, 21 * s.height / 270);
+            s.ui.release(KeySelect);
+        } else if (i == 96 || i == 195) {
+            s.ui.press(KeySelect);
+            s.ui.release(KeySelect);
+        } else if (i == 30) {
+            s.ui.press(KeyDown);
+        } else if (i == 80 || i == 115 || i == 171 || i == 180 || i == 219 || i == 231 ||
+                   i == 254 || i == 272) {
+            s.ui.press(KeyUp);
         }
         step(now + i * 1000 / 30);
+        if (i == 130) {
+            CHECK(s.view.appGrid && s.view.dock[3] == 5 && !s.view.dock[4]);
+        }
         if (std::fwrite(s.pixels.data(), 1, s.pixels.size(), stdout) != s.pixels.size()) {
             return 1;
         }
     }
-    CHECK(s.view.screen == Apps && s.view.appViewSelector && !s.view.appGrid);
+    CHECK(s.view.screen == Apps && s.view.appGrid && s.view.dock[3] == 4 && s.view.dock[4] == 5);
     return std::fflush(stdout) == 0 ? 0 : 1;
 }
 #endif
@@ -120,7 +121,12 @@ int main(int argc, char **argv) {
             CHECK(std::fwrite(data.data(), 1, data.size(), stdout) == data.size());
             ++frames;
         };
+        auto hit = [&](size_t x, size_t y) {
+            return UiRenderer::itemAt(int(x * w / 720), int(y * h / 270));
+        };
         for (size_t i = 0; i < v.itemCount; ++i) {
+            v.dock[3] = i >= 1 ? 4 : 0;
+            v.dock[4] = i >= 2 ? 5 : 0;
             v.focus = i;
             v.orbitPhase = static_cast<uint32_t>(i * 2901);
             v.telemetry = i == 8 ? Telemetry()
@@ -129,12 +135,22 @@ int main(int argc, char **argv) {
             v.phoneLink = i == 1 ? PhoneLinkWifi : PhoneLinkUnknown;
             v.appPicked = i == 2;
             capture(v);
-            CHECK(UiRenderer::itemAt(int(657 * w / 720), int(21 * h / 270)) == 8);
+            CHECK(hit(657, 21) == 8 && hit(693, 21) == 7);
+            if (!i) {
+                CHECK(hit(311, 233) == 0 && hit(367, 233) == 1 && hit(423, 233) == 2);
+                CHECK(hit(250, 233) < 0 && hit(484, 233) < 0);
+            } else if (i == 1) {
+                CHECK(hit(278, 233) == 0 && hit(456, 233) == 3 && hit(495, 233) < 0);
+            } else {
+                CHECK(hit(250, 233) == 0 && hit(428, 233) == 3 && hit(484, 233) == 4);
+            }
         }
+        // A free pin still opens the list. An empty recent is not interactive.
         UiView menu = v;
-        auto hit = [&](size_t x, size_t y) {
-            return UiRenderer::itemAt(int(x * w / 720), int(y * h / 270));
-        };
+        menu.dock[1] = menu.dock[3] = menu.dock[4] = 0;
+        CHECK(renderer.render(menu, NULL, frame).ok());
+        CHECK(hit(367, 233) == 8 && hit(484, 233) < 0);
+        menu = v;
         nbt::ui::set_motion(true);
         menu.focus = 0;
         // A tenth of a second at 36 km/h advances exactly one metre.
@@ -154,13 +170,13 @@ int main(int argc, char **argv) {
                 menu.focus = 2;
             }
             UiRenderer::prepare(menu, t);
-            CHECK(menu.orbitPhase && (menu.planet.arc != 0) == (t < 1850));
+            CHECK(menu.orbitPhase);
             capture(menu);
         }
         nbt::ui::set_motion(false);
         menu.appGrid = false;
         UiRenderer::prepare(menu, 1900);
-        CHECK(!menu.orbitPhase && !menu.planet.arc);
+        CHECK(!menu.orbitPhase);
         menu.focus = 0;
         capture(menu);
         CHECK(hit(657, 21) == 8 && hit(693, 21) == 7 && hit(355, 68) == 0);

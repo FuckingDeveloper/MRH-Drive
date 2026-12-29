@@ -251,9 +251,7 @@ static int window(Session &s) {
                       defer:NO];
     win.releasedWhenClosed = NO;
     win.tabbingMode = NSWindowTabbingModeDisallowed;
-    win.title =
-        [NSString stringWithFormat:@"Night vision   ·   NBT EVO   /   %d × %d   ·   Preview",
-                                   s.width, s.height];
+    win.title = [NSString stringWithFormat:@"NBT EVO   /   %d × %d   ·   Preview", s.width, s.height];
     win.contentAspectRatio = NSMakeSize(s.width, s.height);
     win.contentMinSize = NSMakeSize(s.width / 3.0, s.height / 3.0);
     PreviewView *panel = [[PreviewView alloc] initWithFrame:rect];

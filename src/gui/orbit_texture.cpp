@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "nbt/gui/orbit.hpp"
-#include "orbit_layer.hpp"
-#include <string.h>
 #include <zstd.h>
 
 namespace nbt {
@@ -18,19 +16,43 @@ const unsigned char listTexture[] = {
 };
 const unsigned width = 1440, height = 540;
 
-// The texture is prepared offline as native opaque BGRX. The standard
-// icon decoder's 1 MiB allocation limit remains untouched.
-lv_draw_buf_t *decode(OrbitArt art) {
+// Shared 408 rows, then three alternate 132-row strips at native resolution.
+// Decode only the selected strip, directly into the scene's final rows.
+bool home(unsigned char *dst, unsigned recent) {
+    if (recent > 2) {
+        return false;
+    }
+    const size_t top = width * 408 * 4, bottom = width * height * 4 - top;
+    const unsigned char *p = texture;
+    size_t left = sizeof(texture);
+    for (unsigned frame = 0; frame <= recent + 1; ++frame) {
+        const size_t bytes = ZSTD_findFrameCompressedSize(p, left);
+        if (ZSTD_isError(bytes) || !bytes || bytes > left) {
+            return false;
+        }
+        if (!frame && ZSTD_decompress(dst, top, p, bytes) != top) {
+            return false;
+        }
+        if (frame == recent + 1) {
+            return ZSTD_decompress(dst + top, bottom, p, bytes) == bottom;
+        }
+        p += bytes;
+        left -= bytes;
+    }
+    return false;
+}
+
+lv_draw_buf_t *decode(OrbitArt art, unsigned recent) {
     auto *buf = lv_draw_buf_create(width, height, LV_COLOR_FORMAT_XRGB8888, width * 4);
     if (!buf) {
         return NULL;
     }
     const size_t size = width * height * 4;
-    const auto *pixels = art == HomeArt ? texture : art == ListArt ? listTexture : menuTexture;
-    const size_t bytes = art == HomeArt   ? sizeof(texture)
-                         : art == ListArt ? sizeof(listTexture)
-                                          : sizeof(menuTexture);
-    if (ZSTD_decompress(buf->data, size, pixels, bytes) != size) {
+    const auto *pixels = art == ListArt ? listTexture : menuTexture;
+    const size_t bytes = art == ListArt ? sizeof(listTexture) : sizeof(menuTexture);
+    const bool ready = art == HomeArt ? home(buf->data, recent)
+                                      : ZSTD_decompress(buf->data, size, pixels, bytes) == size;
+    if (!ready) {
         lv_draw_buf_destroy(buf);
         return NULL;
     }
@@ -77,20 +99,23 @@ lv_draw_buf_t *convert(lv_draw_buf_t *src, unsigned w, unsigned h) {
 }
 } // namespace
 
-const lv_image_dsc_t *orbitTexture(unsigned w, unsigned h, OrbitArt art) {
+const lv_image_dsc_t *orbitTexture(unsigned w, unsigned h, OrbitArt art, unsigned recent) {
+    static unsigned cachedRecent;
     static OrbitArt cachedArt;
     static lv_image_dsc_t image;
     static lv_draw_buf_t *cache;
     if (w < 640 || h < 240 || w > 1920 || h > 720) {
         return NULL;
     }
-    if (!cache || cachedArt != art || image.header.w != w || image.header.h != h) {
+    if (!cache || cachedArt != art || cachedRecent != recent || image.header.w != w ||
+        image.header.h != h) {
         if (cache) {
             lv_draw_buf_destroy(cache);
             cache = NULL;
         }
         cachedArt = art;
-        auto *src = decode(art);
+        cachedRecent = recent;
+        auto *src = decode(art, recent);
         if (!src) {
             return NULL;
         }
@@ -107,66 +132,5 @@ const lv_image_dsc_t *orbitTexture(unsigned w, unsigned h, OrbitArt art) {
     return &image;
 }
 
-// Project a turn onto the lit hemisphere. The rings and the halo stay in
-// screen space. A travelling band of light catches the moving cloud layers.
-const lv_image_dsc_t *planetImage(const lv_image_dsc_t &scene, const lv_area_t &area, unsigned tone,
-                                  const UiView::Planet &pose) {
-    static OrbitLayer layer;
-    static UiView::Planet last;
-    static unsigned previous;
-    if (!layer.resize(scene, area)) {
-        return NULL;
-    }
-    if (layer.valid && tone == previous && !memcmp(&pose, &last, sizeof pose)) {
-        return &layer.image;
-    }
-    last = pose;
-    previous = tone;
-    layer.valid = true;
-    int matrix[3][3] = {};
-    static const int channels[6][3] = {{0, 1, 2}, {1, 2, 0}, {2, 1, 0},
-                                       {1, 0, 2}, {2, 0, 1}, {0, 2, 1}};
-    for (unsigned i = 0; i < 6; ++i) {
-        int weight = pose.arc ? pose.mix[i] : (i == tone ? 255 : 0);
-        for (int c = 0; c < 3; ++c) {
-            matrix[c][channels[i][c]] += weight;
-        }
-    }
-    const int w = layer.image.header.w, h = layer.image.header.h;
-    const int pulse = pose.arc * (255 - pose.arc) / 64;
-    for (int j = 0; j < h; ++j) {
-        auto *dst = layer.buffer->data + j * layer.image.header.stride;
-        auto *row = scene.data + (j + area.y1) * scene.header.stride + area.x1 * 4;
-        const int y = (2 * j + 1) * 108 / h - 108;
-        for (int i = 0; i < w; ++i, dst += 4) {
-            const int x = (2 * i + 1) * 108 / w - 108;
-            int r2 = x * x + y * y, alpha = clampByte((108 * 108 - r2) / 9);
-            int depth = clampByte((84 * 84 - r2) / 28);
-            int mask = clampByte((38 - y - x * 2 / 5) * 17);
-            int turn = depth * mask / 255 * pulse / 255;
-            // Sample subpixel longitudes. Ease back under the fading terminator.
-            int u = i * 256 + (128 - pose.arc) * turn / 4 * w / 216;
-            if (u < 0 || u > (w - 1) * 256) {
-                u = i * 256;
-            }
-            auto *src = row + 4 * (u / 256);
-            int fx = u % 256;
-            int sample[3];
-            for (int c = 0; c < 3; ++c) {
-                sample[c] = fx ? (src[c] * (256 - fx) + src[4 + c] * fx) / 256 : src[c];
-            }
-            int d = x + y / 4 - (pose.arc - 128) * 3 / 4;
-            int glint = clampByte(255 - d * d / 6) * turn / 255;
-            for (int c = 0; c < 3; ++c) {
-                auto *m = matrix[c];
-                int ink = (sample[0] * m[0] + sample[1] * m[1] + sample[2] * m[2] + 127) / 255;
-                int value = (sample[c] * (255 - alpha) + ink * alpha) / 255;
-                dst[c] = static_cast<unsigned char>(clampByte(value + glint * (50 + value) / 480));
-            }
-            dst[3] = 255;
-        }
-    }
-    return &layer.image;
-}
 } // namespace gui
 } // namespace nbt
