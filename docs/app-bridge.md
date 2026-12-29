@@ -729,9 +729,10 @@ The GUI shows unknown values with an older plugin. An older GUI never requests
 samples. Neither component uses these records for wake or parking decisions.
 
 - The visible Night vision launcher refreshes `/dev/shmem/nbt-manager-orbit-request`
-  once per second with `startMs heartbeatMs`. The grid and the application list
-  share one request so the road continues moving when switching views.
-  Leaving both views sends two zeroes. A heartbeat expires after 2500 ms.
+  once per second with `startMs heartbeatMs`. The grid, application list and
+  [menus showing the road](../src/gui/ui_view.cpp) share one request so
+  motion continues across screens. Leaving the scene sends two zeroes.
+  A heartbeat expires after 2500 ms.
 - The [plugin](../plugin/phone_runtime.cpp) checks for requests at most once
   per 200 ms while the manager is shown. It replies to a current request via
   `/dev/shmem/nbt-manager-orbit-sample` with
