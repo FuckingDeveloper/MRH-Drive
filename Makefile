@@ -241,7 +241,7 @@ GUI_LVGL_LIBS = $(SDK_LIB)/libnbt-ui-host.a $(BUILD_DIR)/libgui-fonts.a $(SDK_LI
 GUI_LVGL_QNX_LIBS = $(SDK_LIB)/libnbt-ui-qnx-sdp.a $(BUILD_DIR)/libgui-fonts-qnx.a \
 	$(SDK_LIB)/libnbt-lvgl-qnx-sdp.a $(SDK_LIB)/libnbt-ui-text-qnx-sdp.a
 
-HOST_BINS = phone-test most-monitor core-test bridge-test most-test target-test nbt-verify nbt-verify-release release-copy-probe manager-state-test manager-store-probe manager-stage-probe manager-setup-probe manager-plugin-probe manager-plugin-swap-probe manager-refresh-probe fs-probe transaction-probe frame-test ui-test hold-test app-return-test focus-loss-test controller-config-test log-test test-app-host session-test http-test process-probe manager-probe managerd-test client-probe ui-probe qr-probe most-input-probe manager-gui-host launcher-host
+HOST_BINS = phone-test most-monitor core-test bridge-test navigation-test most-test target-test nbt-verify nbt-verify-release release-copy-probe manager-state-test manager-store-probe manager-stage-probe manager-setup-probe manager-plugin-probe manager-plugin-swap-probe manager-refresh-probe fs-probe transaction-probe frame-test ui-test hold-test app-return-test focus-loss-test controller-config-test log-test test-app-host session-test http-test process-probe manager-probe managerd-test client-probe ui-probe qr-probe most-input-probe manager-gui-host launcher-host
 HOST_BINS += apple-mux-test touch-test app-log-test crash-report-test controller-feed-test gamepad-test usb-gamepad-test focus-test app-pause-test input-trace-test capture-test capture-shim-test capture-install-probe hmi-restart-test language-test theme-test telemetry-test redraw-test plugin-texts
 HOST_BINS += phone-usb-probe usb-ownership-probe phone-usb-lifecycle-probe apple-port-probe
 HOST_BINS += app-menu-test focus-order-test vmost-test
@@ -271,6 +271,8 @@ $(BUILD_DIR)/apple-mux-test: $(OBJ_DIR)/host/tests/test_apple_mux.o $(HOST_LIB)
 	$(HOST_LINK)
 
 $(BUILD_DIR)/phone-test: $(OBJ_DIR)/host/tests/test_phone.o $(HOST_LIB)
+	$(HOST_LINK)
+$(BUILD_DIR)/navigation-test: $(OBJ_DIR)/host/tests/test_navigation.o $(HOST_LIB)
 	$(HOST_LINK)
 $(BUILD_DIR)/bridge-test: $(OBJ_DIR)/host/tests/test_bridge.o $(HOST_LIB)
 	$(HOST_LINK)
@@ -462,6 +464,7 @@ test: host check-cxx verify-sdkless
 	$(BUILD_DIR)/phone-test
 	$(BUILD_DIR)/core-test
 	$(BUILD_DIR)/bridge-test
+	$(BUILD_DIR)/navigation-test
 	$(BUILD_DIR)/most-test
 	$(BUILD_DIR)/gateway-get-test
 	$(BUILD_DIR)/gamepad-test
@@ -550,6 +553,28 @@ fuzz:
 	done
 
 QCC ?= qcc
+
+# Optional external CPA process addon. Never linked into the Manager or preview.
+CPA_SRC = addons/carplay/reader.cpp src/navigation/guidance.cpp
+CPA_FLAGS = -I"$(CPA_INCLUDE)" -I"$(CHS_INCLUDE)"
+.PHONY: carplay-headers carplay-addon test-carplay-addon
+carplay-headers:
+	@test -f "$(CPA_INCLUDE)/cpa_addon.h" && test -f "$(CHS_INCLUDE)/clusterhud.h" || \
+		{ echo "Set CPA_INCLUDE and CHS_INCLUDE to the vendor include directories" >&2; exit 1; }
+
+test-carplay-addon: carplay-headers | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(NBT_CXXFLAGS) $(CPA_FLAGS) $(CPA_SRC) \
+		addons/carplay/test_reader.cpp $(LDFLAGS) -o $(BUILD_DIR)/test-carplay-addon
+	$(BUILD_DIR)/test-carplay-addon
+
+carplay-addon: carplay-headers
+	@mkdir -p $(BUILD_DIR)/manager-guidance
+	$(QCC) $(QNX_VARIANT) -Wc,-std=c++11 -Wc,-fno-exceptions -Wc,-fno-rtti \
+		-O2 -D_QNX_SOURCE -fPIC -shared -Wl,-z,defs -Iinclude $(CPA_FLAGS) \
+		$(CPA_SRC) src/navigation/channel.cpp src/gui/hmi_hold.cpp \
+		-o $(BUILD_DIR)/manager-guidance/addon.so
+	cp addons/carplay/addon.json $(BUILD_DIR)/manager-guidance/
+
 QNX_SCREEN_LIBDIR ?=
 RHMI_LIBDIR ?=
 export QCC QNX_SCREEN_LIBDIR RHMI_LIBDIR

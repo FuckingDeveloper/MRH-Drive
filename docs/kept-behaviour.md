@@ -36,6 +36,8 @@ gone; the last release's own tests run against every change (docs/manager-releas
 | Presses a number key for the screen iDrive is on already (CarPlay) in an application opened over it: iDrive shows | 0.57.0, 0.57.1 | `tests/test_hmi_hold.cpp: test_phone_show_number_key`, `tests/test_capture.cpp: test_number_keys` |
 | Touches an application after iDrive took its focus for a moment | until 0.57.1 | `tests/test_layer_manager.py: test_shown_app_has_its_touch_back_after_a_pause` |
 | Goes to iDrive on purpose and stays there | | `tests/test_app_return.cpp: test_driver_choice` |
+| Keeps factory guidance and a direct CarPlay writer in control of the cluster, even on a stale update | | `tests/test_navigation.cpp: channel`, `tests/test_navigation.cpp: ownership` |
+| Sees distinct left and right U-turns on the 6WA vector output | | `tests/test_navigation.cpp: validation` |
 | Has the navigation hint of an application back after a pause | | `tests/test_app_host.py: test_display_guidance_returns_after_a_pause` |
 | Sees the volume bar over the manager and an application | | `tests/test_layer_manager.py: test_volume_osd_overlays_manager_and_app_and_auto_clears`, `tests/test_car_screen.py: test_the_volume_bar_is_drawn_over_the_menu` |
 | Holds BACK to leave an application that hangs | | `tests/test_layer_manager.py: test_gui_forced_escape_on_held_back_stops_hung_app` |

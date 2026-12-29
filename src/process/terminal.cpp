@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "nbt/process/terminal.hpp"
+#include "nbt/navigation/glyph.hpp"
 #include "nbt/process/display.hpp"
 #include <stdio.h>
 #include <stdlib.h>
@@ -60,7 +61,8 @@ void raster(const nbt_hud_frame &frame, uint8_t *pixels) {
                 int y = p[1] + (p[5] ? (dy < 0 ? -j : j) : j * dy / (steps ? steps : 1));
                 unsigned shift = 6u - 2u * (unsigned(x) % 4);
                 uint8_t &v = pixels[y * 40 + x / 4];
-                v = static_cast<uint8_t>((v & ~(3u << shift)) | (p[4] << shift));
+                v = static_cast<uint8_t>((v & ~(3u << shift)) |
+                                         (static_cast<unsigned>(p[4]) << shift));
             }
         }
     }
@@ -142,31 +144,10 @@ void Transaction::vector(const nbt_hud_frame &f, bool f15, bool compact) {
         for (unsigned i = 0; i < f.detail; i++) {
             shape(*this, buffer, i, reinterpret_cast<const uint8_t *>(f.label) + 6 * i, w, h);
         }
-    } else if (f.kind == NBT_HUD_TURN && f.detail == 39) {
-        const uint8_t flag[] = {80, 16, 115, 40, 1, 1};
-        const uint8_t pole[] = {80, 16, 80, 74, 1, 0};
-        shape(*this, buffer, 0, flag, w, h);
-        shape(*this, buffer, 1, pole, w, h);
-    } else if (f.kind == NBT_HUD_TURN && (f.detail <= 12 || f.detail == 21 || f.detail == 22 ||
-                                          (f.detail >= 25 && f.detail <= 28))) {
-        const bool straight = f.detail <= 2;
-        const uint8_t x = straight ? 80 : (f.detail % 2 ? 25 : 135);
-        const uint8_t back = straight ? 80 : (x < 80 ? 45 : 115);
-        uint8_t arrow[][6] = {{80, 85, 80, 40, 1, 0},
-                              {80, 40, x, 40, 1, 0},
-                              {x, 40, back, 25, 1, 0},
-                              {x, 40, back, 55, 1, 0}};
-        if (straight) {
-            arrow[0][3] = 20;
-            arrow[2][1] = arrow[3][1] = 20;
-            arrow[2][2] = 60;
-            arrow[3][2] = 100;
-            arrow[2][3] = arrow[3][3] = 38;
-        }
-        for (unsigned i = 0; i < 4; i++) {
-            if (i != 1 || !straight) {
-                shape(*this, buffer, i, arrow[i], w, h);
-            }
+    } else if (f.kind == NBT_HUD_TURN) {
+        const auto sign = navigation::glyph(f.detail);
+        for (unsigned i = 0; i < sign.count; i++) {
+            shape(*this, buffer, i, sign.parts[i], w, h);
         }
     }
     visible(buffer, true);

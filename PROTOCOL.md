@@ -1479,3 +1479,12 @@ The host handles the optional native `hud` channel on descriptor 21 and
 arbitrates the shared display. The installed bridge declaration carries the
 capability. The review uses the existing send-car-commands permission.
 See [HUD bridge](docs/hud-bridge.md) for message types, ownership and expiry.
+
+The optional [CarPlay observer](docs/navigation-core.md) uses a separate
+private record at `/dev/shmem/nbt-manager-carplay-v1`. Its 133 bytes are
+version 1, connected (0 or 1), route state (0 through 4), reserved zero,
+producer start and heartbeat (two little-endian 64-bit monotonic millisecond
+values), then a 113-byte HUD frame. Frame time is the last change. Only state 1
+(guiding) carries TURN. Idle (0), rerouting (2), arrived (3) and unknown (4)
+carry CLEAR. A disconnected record must be idle. An observed CLEAR is local
+state, never a request to erase another writer's display. No change to fd 21.

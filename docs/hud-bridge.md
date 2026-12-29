@@ -79,8 +79,10 @@ Clearing on normal expiry and exit is best effort after connection loss
 or a process crash. Verify takeover, cancellation, battery cycling and
 terminal placement on each vehicle before relying on output.
 
-See the [navigation design](navigation-core.md) for the proposed CarPlay
-source, its lifetime outside the GUI and ownership of the cluster.
+The [navigation core](navigation-core.md) monitors an optional CarPlay Advanced
+source outside the GUI. A connected session reserves the display for its
+external writer, including while rerouting. The Mac preview can show the
+observed maneuver while Manager yields on the car.
 
 ## Protocol
 

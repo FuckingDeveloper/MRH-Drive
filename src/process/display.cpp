@@ -4,6 +4,7 @@
 #include "nbt/gui/hmi_hold.hpp"
 #include "nbt/log.h"
 #include "nbt/manager_settings.h"
+#include "nbt/navigation/guidance.hpp"
 #include "nbt/process/child_spawn.hpp"
 #include "nbt/process/hud.hpp"
 #include "nbt/process/sandbox_limits.hpp"
@@ -197,6 +198,7 @@ int Hud::run(const char *dir) {
     nbt_hud_packet packet = nbt_hud_packet();
     packet.frame = nbt_hud_make(NBT_HUD_YIELD, start);
     Queue queue = Queue();
+    navigation::Guidance guidance;
     int status = 0;
     Trace trace;
     for (;;) {
@@ -222,9 +224,8 @@ int Hud::run(const char *dir) {
             if (now - start >= 2000) {
                 trace.state(idle, mask, packet.frame.kind);
             }
-            if (now - start < 2000 || !idle) {
-                packet.frame = nbt_hud_make(NBT_HUD_YIELD, now);
-            }
+            navigation::poll(guidance, now);
+            packet.frame = guidance.select(packet.frame, now - start >= 2000 && idle, now).output;
             const bool yield = packet.frame.kind == NBT_HUD_YIELD;
             if (exiting && !yield) {
                 packet.frame = nbt_hud_make(NBT_HUD_CLEAR, now);

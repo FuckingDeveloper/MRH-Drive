@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "manager-guidance",
+  "version": "0.1.0",
+  "abi": 1,
+  "kind": "process",
+  "title": "NBT Manager guidance",
+  "min_release": "2.0.0-rc.1",
+  "license": "MPL-2.0",
+  "start": "boot",
+  "max_restarts": 2
+}
