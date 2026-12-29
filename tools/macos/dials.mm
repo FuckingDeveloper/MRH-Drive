@@ -199,26 +199,37 @@ void display(const Result &result,const nbt::gui::Telemetry &v,bool live){
     if(result.state==State::Guiding && f.kind==NBT_HUD_TURN && g.count){
         // The only navigation field is the LCD that otherwise shows digital speed.
         [NSGraphicsContext saveGraphicsState];
-        auto transform=[NSAffineTransform transform];
-        // Center the visible shape, including off-centre left/right tips.
-        int left=160,right=0;
+        // Fit the whole maneuver in the speed row, including round line caps.
+        const NSRect slot=NSMakeRect(720,752,72,56);
+        constexpr CGFloat stroke=8, padding=4;
+        const NSRect fit=NSInsetRect(slot,padding+stroke/2,padding+stroke/2);
+        int left=160,right=0,top=96,bottom=0;
         for(unsigned i=0;i<g.count;i++){
             const auto &p=g.parts[i];
             left=std::min<int>(left,std::min(p[0],p[2]));
             right=std::max<int>(right,std::max(p[0],p[2]));
+            top=std::min<int>(top,std::min(p[1],p[3]));
+            bottom=std::max<int>(bottom,std::max(p[1],p[3]));
         }
-        [transform translateXBy:752-.42*(left+right) yBy:730];[transform scaleBy:.84];[transform concat];
-        NSColor *gold=ink(0xffc545);
+        const CGFloat scale=std::min(NSWidth(fit)/std::max(1,right-left),
+                                     NSHeight(fit)/std::max(1,bottom-top));
+        NSRectClip(slot);
+        auto transform=[NSAffineTransform transform];
+        [transform translateXBy:NSMidX(slot) yBy:NSMidY(slot)];
+        [transform scaleBy:scale];
+        [transform translateXBy:-.5*(left+right) yBy:-.5*(top+bottom)];
+        [transform concat];
+        [ink(lcd) set];
         for(unsigned i=0;i<g.count;i++){
             const auto &p=g.parts[i];
             if(p[5]){
-                [gold setFill];NSRectFill(NSMakeRect(p[0],p[1],p[2]-p[0],p[3]-p[1]));
+                NSRectFill(NSMakeRect(p[0],p[1],p[2]-p[0],p[3]-p[1]));
             }else{
                 auto path=[NSBezierPath bezierPath];
                 [path moveToPoint:{CGFloat(p[0]),CGFloat(p[1])}];
                 [path lineToPoint:{CGFloat(p[2]),CGFloat(p[3])}];
-                path.lineWidth=11;path.lineCapStyle=NSLineCapStyleRound;
-                [gold setStroke];[path stroke];
+                path.lineWidth=stroke/scale;path.lineCapStyle=NSLineCapStyleRound;
+                [path stroke];
             }
         }
         [NSGraphicsContext restoreGraphicsState];

@@ -1,22 +1,25 @@
 // SPDX-License-Identifier: MPL-2.0
 #import "cluster.hpp"
 namespace preview {
-int clusterSnapshot(const Session &session,const char *path) {
-    constexpr int scale=2;
+NSBitmapImageRep *clusterBitmap(const Session &session, CGFloat scale) {
     const NSRect rect=NSMakeRect(0,0,clusterWidth,clusterHeight);
     NSBitmapImageRep *image=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
          pixelsWide:scale*clusterWidth pixelsHigh:scale*clusterHeight bitsPerSample:8
          samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
          bytesPerRow:0 bitsPerPixel:32];
-    if(!image)return 1;
+    if(!image)return nil;
     NSGraphicsContext *ctx=[NSGraphicsContext graphicsContextWithBitmapImageRep:image];
-    if(!ctx)return 1;
+    if(!ctx)return nil;
     [NSGraphicsContext saveGraphicsState];
     NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithCGContext:ctx.CGContext flipped:YES];
     CGContextTranslateCTM(ctx.CGContext,0,clusterHeight*scale);
     CGContextScaleCTM(ctx.CGContext,scale,-scale);
     drawCluster(session,rect);
     [NSGraphicsContext restoreGraphicsState];
+    return image;
+}
+int clusterSnapshot(const Session &session,const char *path) {
+    NSBitmapImageRep *image=clusterBitmap(session,2);
     NSData *png=[image representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     if(![png writeToFile:[NSString stringWithUTF8String:path] atomically:YES])return 1;
     const auto &r=session.navigation.result;

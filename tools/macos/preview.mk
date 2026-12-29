@@ -49,7 +49,8 @@ $(OBJ_DIR)/sdk-grid.o: $(NBT_SDK_DIR)/ui/grid.cpp $(call stamp,host)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(NBT_CXXFLAGS) -Dgrid=stock_grid -MMD -MP -c $< -o $@
 
 .PHONY: check-home
-check-home: $(BUILD_DIR)/home-test
+check-home: $(BUILD_DIR)/home-test $(BUILD_DIR)/f82-test
+	$(BUILD_DIR)/f82-test
 	@set -e; state=$$(mktemp -d); trap 'rm -rf "$$state"' EXIT; \
 	mkdir -p "$$state/manager" "$$state/state/manager"; \
 	for step in save menu override restore shortcuts layout-save layout-restore; do "$<" "$$step" "$$state"; done; \
@@ -61,7 +62,10 @@ check-home: $(BUILD_DIR)/home-test
 		NBT_SIM_FRAME=$$frame $<; \
 		NBT_SIM_FRAME=$$frame $< multiple; \
 	done
-$(BUILD_DIR)/home-test: $(OBJ_DIR)/testing/tools/macos/test_home.o $(filter-out $(OBJ_DIR)/window.o $(OBJ_DIR)/help.o,$(preview_obj)) $(GUI_LVGL_LIBS) $(SDK_TEXT_LIB)
+test_preview_libs = $(filter-out $(OBJ_DIR)/window.o $(OBJ_DIR)/help.o,$(preview_obj)) $(GUI_LVGL_LIBS) $(SDK_TEXT_LIB)
+$(BUILD_DIR)/f82-test: tests/test_f82.mm $(test_preview_libs)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(NBT_CXXFLAGS) -fobjc-arc -Wl,-dead_strip -framework Cocoa -o $@ $^ -lz
+$(BUILD_DIR)/home-test: $(OBJ_DIR)/testing/tools/macos/test_home.o $(test_preview_libs)
 	$(CXX) -Wl,-dead_strip -framework Cocoa -o $@ $^ -lz
 
 $(OBJ_DIR)/sdk-list.o: $(NBT_SDK_DIR)/ui/list.cpp $(call stamp,host)

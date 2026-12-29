@@ -12,5 +12,6 @@
 namespace preview {
 constexpr CGFloat clusterWidth = 1600, clusterHeight = 664;
 void drawCluster(const Session &session, NSRect bounds);
+NSBitmapImageRep *clusterBitmap(const Session &session, CGFloat scale);
 int clusterSnapshot(const Session &session, const char *path);
 } // namespace preview
