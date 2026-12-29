@@ -2,11 +2,10 @@
 #include "nbt/worker/worker.hpp"
 
 #include "nbt/app_faults.h"
-#include "nbt/app_settings.h"
 #include "nbt/core/system.hpp"
 #include "nbt/core/text.hpp"
 #include "nbt/install_progress.h"
-#include "nbt/lifecycle/app_settings.hpp"
+#include "nbt/lifecycle/transaction_journal.hpp"
 #include "nbt/transaction.h"
 
 #include <errno.h>
@@ -223,15 +222,14 @@ void Worker::poll(uint64_t nowMs) {
         nbt_install_step_done(nowMs - state_.installStartedMs);
         if (children_.healthy(state_.child, nowMs, NBT_UPDATE_CHECK_MS)) {
             char error[128];
-            if (nbt_tx_confirm(root_.legacy(), state_.app, error, sizeof(error))) {
+            if (lifecycle::TransactionJournal::confirm(root_.legacy(), state_.app, error,
+                                                       sizeof(error), &state_.settingsFailed)) {
                 checkLog_.failed(state_.child, false);
                 restoreBegin(nowMs);
                 return;
             }
             checkLog_.passed();
             (void)nbt_app_fault_clear(root_.legacy(), state_.app);
-            state_.settingsFailed = nbt_app_settings_save_schema(root_.legacy(), state_.app,
-                                                                 &state_.pending.settings) != 0;
             releaseUpdateLock();
             snprintf(state_.message, sizeof(state_.message), "%s",
                      state_.previouslyRunning ? "Restarting application" : "Stopping application");

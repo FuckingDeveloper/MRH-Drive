@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "nbt/lifecycle/transaction_journal.hpp"
 
+#include "nbt/app_settings.h"
 #include "nbt/core/fault.hpp"
 #include "nbt/core/text.hpp"
 #include "nbt/model/installed_record.hpp"
@@ -8,16 +9,16 @@
 #include "nbt/util.h"
 
 #include <errno.h>
-#include <openssl/sha.h>
 #include <stdio.h>
 #include <string.h>
-#include <unistd.h>
 
 namespace nbt {
 namespace lifecycle {
 namespace {
 
 using model::InstalledRecord;
+
+const size_t kJournalSize = 1024 + 2 * NBT_BRIDGE_TEXT_MAX + NBT_MANIFEST_MAX;
 
 bool validTx(const char *s) {
     unsigned char value[16];
@@ -31,13 +32,16 @@ bool validPhase(const char *s) {
 
 } // namespace
 
-TransactionJournal::TransactionJournal() : tx_(), phase_(), oldRecord_(), newRecord_() {
+TransactionJournal::TransactionJournal()
+    : tx_(), phase_(), oldRecord_(), newRecord_(), settings_(), hasSchema_(false) {
 }
 
 void TransactionJournal::reset(const nbt_installed &oldRecord, const nbt_package &package) {
     memset(tx_, 0, sizeof(tx_));
     memset(phase_, 0, sizeof(phase_));
     oldRecord_ = oldRecord;
+    settings_ = package.settings;
+    hasSchema_ = true;
     memset(&newRecord_, 0, sizeof(newRecord_));
     newRecord_.bridge = package.bridge;
     newRecord_.sequence = static_cast<unsigned long long>(package.sequence);
@@ -63,9 +67,20 @@ int TransactionJournal::parse(char *text) {
     }
     memcpy(phase_, value, strlen(value) + 1);
     if (InstalledRecord::parseFields(&p, "old_", &oldRecord_, static_cast<unsigned>(level)) ||
-        InstalledRecord::parseFields(&p, "new_", &newRecord_, static_cast<unsigned>(level)) || *p ||
+        InstalledRecord::parseFields(&p, "new_", &newRecord_, static_cast<unsigned>(level)) ||
         newRecord_.highwater < oldRecord_.highwater) {
         return -1;
+    }
+    // Journals from earlier releases have no schema. A declared empty schema
+    // still carries the NBTSETTINGS1 header and clears old declarations.
+    hasSchema_ = *p != 0;
+    if (hasSchema_) {
+        uint64_t length = 0;
+        const char *field = nbt_field(&p, "settings_bytes");
+        if (!field || nbt_parse_u64(field, &length, 0) || length > NBT_MANIFEST_MAX ||
+            length != strlen(p) || nbt_settings_schema_parse(p, strlen(p), &settings_)) {
+            return -1;
+        }
     }
     const unsigned oldLvl = InstalledRecord::recordLevel(&oldRecord_);
     const unsigned newLvl = InstalledRecord::recordLevel(&newRecord_);
@@ -73,9 +88,9 @@ int TransactionJournal::parse(char *text) {
     return used == static_cast<unsigned>(level) ? 0 : -1;
 }
 
-int TransactionJournal::load(nbt_fs *fs, const char *app) {
-    char text[1024 + 2 * NBT_BRIDGE_TEXT_MAX];
-    if (InstalledRecord::readText(fs, NBT_FS_JOURNAL, app, text, sizeof(text)) || parse(text)) {
+int TransactionJournal::load(nbt_fs *fs, const char *app, nbt_fs_path_kind kind) {
+    char text[kJournalSize];
+    if (InstalledRecord::readText(fs, kind, app, text, sizeof(text)) || parse(text)) {
         errno = EINVAL;
         return -1;
     }
@@ -83,7 +98,7 @@ int TransactionJournal::load(nbt_fs *fs, const char *app) {
 }
 
 int TransactionJournal::writePhase(nbt_fs *fs, const char *app, const char *phase) {
-    char text[1024 + 2 * NBT_BRIDGE_TEXT_MAX];
+    char text[kJournalSize];
     char oldBridge[NBT_BRIDGE_TEXT_MAX + 80];
     char newBridge[NBT_BRIDGE_TEXT_MAX + 80];
     snprintf(phase_, sizeof(phase_), "%s", phase);
@@ -113,50 +128,28 @@ int TransactionJournal::writePhase(nbt_fs *fs, const char *app, const char *phas
         errno = EINVAL;
         return -1;
     }
+    if (hasSchema_) {
+        char schema[NBT_MANIFEST_MAX + 1];
+        const int length = nbt_settings_schema_format(&settings_, schema, sizeof(schema));
+        const size_t available = sizeof(text) - static_cast<size_t>(n);
+        if (length < 0) {
+            return -1;
+        }
+        const int added = snprintf(text + n, available, "settings_bytes=%d\n%s", length, schema);
+        if (added < 0 || static_cast<size_t>(added) >= available) {
+            return -1;
+        }
+    }
     return InstalledRecord::atomicText(fs, app, NBT_FS_JOURNAL_NEXT, NBT_FS_JOURNAL, text);
 }
 
-int TransactionJournal::fileHash(nbt_fs *fs, nbt_fs_path_kind kind, const char *app, const char *tx,
-                                 char out[65]) {
-    unsigned char bytes[8192];
-    unsigned char digest[32];
-    SHA256_CTX ctx;
-    const int fd = nbt_fs_open(fs, kind, app, tx, NBT_FS_READ);
-    if (fd < 0) {
-        return -1;
-    }
-    SHA256_Init(&ctx);
-    for (;;) {
-        const ssize_t n = read(fd, bytes, sizeof(bytes));
-        if (n < 0 && errno == EINTR) {
-            continue;
-        }
-        if (n < 0) {
-            close(fd);
-            return -1;
-        }
-        if (!n) {
-            break;
-        }
-        SHA256_Update(&ctx, bytes, static_cast<size_t>(n));
-    }
-    close(fd);
-    SHA256_Final(digest, &ctx);
-    return nbt_hex(digest, sizeof(digest), out, 65);
-}
-
-int TransactionJournal::errorOut(char *error, unsigned size, const char *message) {
-    if (size) {
-        snprintf(error, size, "%s", message);
-    }
-    return -1;
-}
-
-int TransactionJournal::confirm(nbt_fs *fs, const char *app, char *error, unsigned errorSize) {
+int TransactionJournal::confirm(nbt_fs *fs, const char *app, char *error, unsigned errorSize,
+                                bool *settingsFailed) {
     TransactionJournal j;
     char active[65];
     if (j.load(fs, app) || strcmp(j.phase(), "INSTALLED") ||
-        fileHash(fs, NBT_FS_ACTIVE, app, NULL, active) || strcmp(active, j.newRecord().sha256)) {
+        transactionFileHash(fs, NBT_FS_ACTIVE, app, NULL, active) ||
+        strcmp(active, j.newRecord().sha256)) {
         return errorOut(error, errorSize, "cannot confirm transaction");
     }
     if (j.writePhase(fs, app, "CONFIRMED")) {
@@ -167,6 +160,13 @@ int TransactionJournal::confirm(nbt_fs *fs, const char *app, char *error, unsign
         return errorOut(error, errorSize, "cannot persist installed version");
     }
     NBT_FAULT_POINT("NBT_TEST_FAULT", "recorded");
+    const bool failed = j.hasSchema_ && nbt_app_settings_save_schema(fs, app, &j.settings_);
+    if (settingsFailed) {
+        *settingsFailed = failed;
+    } else if (failed) {
+        return errorOut(error, errorSize, "confirmed settings require recovery");
+    }
+    NBT_FAULT_POINT("NBT_TEST_FAULT", "schema-published");
     if (nbt_fs_unlink(fs, NBT_FS_JOURNAL, app, NULL) || nbt_fs_barrier(fs, app, j.tx())) {
         return errorOut(error, errorSize, "cannot complete transaction");
     }
@@ -185,15 +185,13 @@ int TransactionJournal::confirm(nbt_fs *fs, const char *app, char *error, unsign
 int TransactionJournal::recover(nbt_fs *fs, const char *app, char *error, unsigned errorSize) {
     TransactionJournal j;
     char hash[65];
-    char text[1024 + 2 * NBT_BRIDGE_TEXT_MAX];
     int exists = nbt_fs_exists(fs, NBT_FS_JOURNAL, app, NULL);
     int next = nbt_fs_exists(fs, NBT_FS_JOURNAL_NEXT, app, NULL);
     if (exists < 0 || next < 0) {
         return errorOut(error, errorSize, "unsafe journal path");
     }
     if (!exists && next) {
-        if (InstalledRecord::readText(fs, NBT_FS_JOURNAL_NEXT, app, text, sizeof(text)) ||
-            j.parse(text) || strcmp(j.phase(), "PREPARED") ||
+        if (j.load(fs, app, NBT_FS_JOURNAL_NEXT) || strcmp(j.phase(), "PREPARED") ||
             nbt_fs_rename(fs, NBT_FS_JOURNAL_NEXT, NBT_FS_JOURNAL, app, NULL)) {
             return errorOut(error, errorSize, "incomplete or invalid journal");
         }
@@ -230,18 +228,23 @@ int TransactionJournal::recover(nbt_fs *fs, const char *app, char *error, unsign
         return errorOut(error, errorSize, "unsafe transaction files");
     }
     if (!strcmp(j.phase(), "CONFIRMED")) {
-        if (!active || !backup || fileHash(fs, NBT_FS_ACTIVE, app, NULL, hash) ||
-            strcmp(hash, j.newRecord().sha256) || fileHash(fs, NBT_FS_BACKUP, app, j.tx(), hash) ||
+        if (!active || !backup || transactionFileHash(fs, NBT_FS_ACTIVE, app, NULL, hash) ||
+            strcmp(hash, j.newRecord().sha256) ||
+            transactionFileHash(fs, NBT_FS_BACKUP, app, j.tx(), hash) ||
             strcmp(hash, j.oldRecord().sha256) ||
             InstalledRecord::writeRecord(fs, app, &j.newRecord())) {
             return errorOut(error, errorSize, "confirmed transaction cannot be recovered");
         }
+        if (j.hasSchema_ && nbt_app_settings_save_schema(fs, app, &j.settings_)) {
+            return errorOut(error, errorSize, "cannot recover confirmed settings");
+        }
     } else if (backup) {
-        if (fileHash(fs, NBT_FS_BACKUP, app, j.tx(), hash) || strcmp(hash, j.oldRecord().sha256)) {
+        if (transactionFileHash(fs, NBT_FS_BACKUP, app, j.tx(), hash) ||
+            strcmp(hash, j.oldRecord().sha256)) {
             return errorOut(error, errorSize, "previous executable is invalid");
         }
-        if (active &&
-            (fileHash(fs, NBT_FS_ACTIVE, app, NULL, hash) || strcmp(hash, j.newRecord().sha256))) {
+        if (active && (transactionFileHash(fs, NBT_FS_ACTIVE, app, NULL, hash) ||
+                       strcmp(hash, j.newRecord().sha256))) {
             return errorOut(error, errorSize, "unexpected installed executable");
         }
         if (nbt_fs_rename(fs, NBT_FS_BACKUP, NBT_FS_ACTIVE, app, j.tx()) ||
@@ -249,7 +252,7 @@ int TransactionJournal::recover(nbt_fs *fs, const char *app, char *error, unsign
             return errorOut(error, errorSize, "cannot restore previous executable");
         }
         NBT_FAULT_POINT("NBT_TEST_FAULT", "recovery-restored");
-    } else if (!active || fileHash(fs, NBT_FS_ACTIVE, app, NULL, hash) ||
+    } else if (!active || transactionFileHash(fs, NBT_FS_ACTIVE, app, NULL, hash) ||
                strcmp(hash, j.oldRecord().sha256)) {
         return errorOut(error, errorSize, "previous executable unavailable");
     }
@@ -278,7 +281,7 @@ int TransactionJournal::recover(nbt_fs *fs, const char *app, char *error, unsign
 
 #ifdef NBT_TESTING
 core::Status TransactionJournal::parseForTesting(core::Span<const char> text) {
-    char copy[1024 + 2 * NBT_BRIDGE_TEXT_MAX];
+    char copy[kJournalSize];
     TransactionJournal parsed;
     if (!core::copyTerminated(core::StringRef(text.data(), text.size()),
                               core::Span<char>(copy, sizeof(copy)))
@@ -292,37 +295,3 @@ core::Status TransactionJournal::parseForTesting(core::Span<const char> text) {
 
 } // namespace lifecycle
 } // namespace nbt
-
-int nbt_tx_candidate_bridge(nbt_fs *fs, const char *app, nbt_bridge_requirement *out) {
-    nbt::lifecycle::TransactionJournal j;
-    if (!out || j.load(fs, app) || strcmp(j.phase(), "INSTALLED")) {
-        return -1;
-    }
-    *out = j.newRecord().bridge;
-    return 0;
-}
-
-int nbt_tx_confirm(nbt_fs *fs, const char *app, char *error, unsigned error_size) {
-    return nbt::lifecycle::TransactionJournal::confirm(fs, app, error, error_size);
-}
-
-int nbt_tx_recover(nbt_fs *fs, const char *app, char *error, unsigned error_size) {
-    return nbt::lifecycle::TransactionJournal::recover(fs, app, error, error_size);
-}
-
-int nbt_tx_prune(nbt_fs *fs, const char *app) {
-    const int lock = nbt_tx_lock(fs, app);
-    if (lock < 0) {
-        return 0; // an update is under way: it cleans up after itself
-    }
-    int removed = 0;
-    if (nbt_fs_exists(fs, NBT_FS_JOURNAL, app, NULL) == 0 &&
-        nbt_fs_exists(fs, NBT_FS_JOURNAL_NEXT, app, NULL) == 0) {
-        removed = nbt_fs_discard_tx(fs, app);
-        if (removed > 0) {
-            (void)nbt_fs_barrier(fs, app, NULL);
-        }
-    }
-    close(lock);
-    return removed > 0 ? removed : 0;
-}

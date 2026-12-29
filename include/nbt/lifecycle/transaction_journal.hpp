@@ -6,16 +6,20 @@
 #include "nbt/core/status.hpp"
 #include "nbt/fs.h"
 #include "nbt/transaction.h"
+#include <stdio.h>
 
 namespace nbt {
 namespace lifecycle {
+
+int transactionFileHash(nbt_fs *fs, nbt_fs_path_kind kind, const char *app, const char *tx,
+                        char out[65]);
 
 class TransactionJournal {
 public:
     TransactionJournal();
 
     int parse(char *text);
-    int load(nbt_fs *fs, const char *app);
+    int load(nbt_fs *fs, const char *app, nbt_fs_path_kind kind = NBT_FS_JOURNAL);
     int writePhase(nbt_fs *fs, const char *app, const char *phase);
 
     void reset(const nbt_installed &oldRecord, const nbt_package &package);
@@ -38,10 +42,16 @@ public:
         return newRecord_;
     }
 
-    static int fileHash(nbt_fs *fs, nbt_fs_path_kind kind, const char *app, const char *tx,
-                        char out[65]);
-    static int errorOut(char *error, unsigned size, const char *message);
-    static int confirm(nbt_fs *fs, const char *app, char *error, unsigned errorSize);
+    static int errorOut(char *error, unsigned size, const char *message) {
+        if (size) {
+            snprintf(error, size, "%s", message);
+        }
+        return -1;
+    }
+    // The supervisor can report a soft settings failure to the driver. Without
+    // that channel, keep the confirmed journal for a recovery retry.
+    static int confirm(nbt_fs *fs, const char *app, char *error, unsigned errorSize,
+                       bool *settingsFailed = NULL);
     static int recover(nbt_fs *fs, const char *app, char *error, unsigned errorSize);
 
 #ifdef NBT_TESTING
@@ -53,6 +63,8 @@ private:
     char phase_[16];
     nbt_installed oldRecord_;
     nbt_installed newRecord_;
+    nbt_settings settings_;
+    bool hasSchema_;
 };
 
 } // namespace lifecycle

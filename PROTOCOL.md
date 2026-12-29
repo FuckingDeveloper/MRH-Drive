@@ -547,6 +547,16 @@ setting=<key>|<label>|<default>|<choice>,<choice>...
 
 The key is 1-16 of `[a-z0-9_]` and starts with a letter; the label is 1-24 printable ASCII characters other than `|`, without leading or trailing spaces; there are 1-6 distinct choices of 1-12 `[a-z0-9_-]`, and the default is one of them. Keys are distinct. Any other line, or a malformed setting, makes the manifest invalid; workers older than this format reject packages that declare settings. `tools/package.py --setting '<key>|<label>|<default>|<choices>'` adds one (repeatable).
 
+New application journals append a decimal `settings_bytes` field and that many
+bytes of `NBTSETTINGS1` text after the new installed record. The declaration
+comes from the verified package, including an empty declaration when a release
+drops all settings. Confirmation publishes the schema and live values before
+removing the journal. Recovery of `CONFIRMED` repeats that publication without
+the upload and retains the journal if the write fails. A rollback keeps the
+old schema. Older journals without the field leave the schema untouched.
+Complete any pending transaction before downgrading to a manager that cannot
+read this extension.
+
 The worker stores the declaration of the installed package in `state/<app>/settings.schema` (`NBTSETTINGS1`, then the `setting=` lines) when the application is provisioned and when an installation is confirmed healthy; a failed or rolled-back update keeps the previous declaration. If saving it fails after confirmation, the update stays installed and reports `Update installed; settings not updated`. The user's choices are in `state/<app>/settings` (`NBTVALUES1`, then `key=value` lines). A value applies only while the installed declaration still has its key and allows the value; otherwise the declared default applies, so values survive an update that keeps the setting. Both files are replaced through a `.next` file, synced and renamed. Offline bundles (`tools/prepare_bundle.py`) include the verified signed schema and default live snapshot.
 
 `SETTINGS <app> live` is the optional annotated query: its reply is

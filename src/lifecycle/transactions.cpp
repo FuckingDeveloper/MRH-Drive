@@ -3,7 +3,6 @@
 
 #include "nbt/core/fault.hpp"
 #include "nbt/lifecycle/transaction_journal.hpp"
-#include "nbt/manager_state.h"
 #include "nbt/model/installed_record.hpp"
 #include "nbt/signers.h"
 #include "nbt/storage/path_open.hpp"
@@ -14,7 +13,6 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
 
@@ -61,7 +59,7 @@ int beginLocked(nbt_fs *fs, const char *app, const unsigned char approvedHash[32
     }
     (void)nbt_fs_discard_tx(fs, app); // room first: what earlier updates left
     if (nbt_tx_installed(fs, app, &oldRecord) ||
-        TransactionJournal::fileHash(fs, NBT_FS_ACTIVE, app, NULL, oldHash) ||
+        nbt::lifecycle::transactionFileHash(fs, NBT_FS_ACTIVE, app, NULL, oldHash) ||
         strcmp(oldHash, oldRecord.sha256)) {
         return TransactionJournal::errorOut(error, errorSize,
                                             "invalid profile or installed baseline");
@@ -152,39 +150,21 @@ int beginLocked(nbt_fs *fs, const char *app, const unsigned char approvedHash[32
 
 } // namespace
 
-int nbt_tx_lock(nbt_fs *fs, const char *app) {
-    return nbt::storage::SafePathOpen::lockNonBlocking(fs, NBT_FS_LOCK, app);
+int nbt_tx_candidate_bridge(nbt_fs *fs, const char *app, nbt_bridge_requirement *out) {
+    nbt::lifecycle::TransactionJournal j;
+    if (!out || j.load(fs, app) || strcmp(j.phase(), "INSTALLED")) {
+        return -1;
+    }
+    *out = j.newRecord().bridge;
+    return 0;
 }
 
-int nbt_tx_manager_lock(nbt_fs *fs) {
-    char text[NBT_MANAGER_STATE_MAX];
-    char path[NBT_PATH_MAX];
-    nbt_manager_state state;
-    struct stat st;
-    if (nbt_fs_path(fs, NBT_FS_STATE_DIR, "manager", NULL, path, sizeof(path))) {
-        return -1;
-    }
-    if (lstat(path, &st)) {
-        return errno == ENOENT ? -2 : -1;
-    }
-    int lock = nbt_fs_manager_operation_lock(fs);
-    if (lock < 0) {
-        lock = nbt_fs_manager_operation_parent(fs); // the worker under its launcher
-    }
-    if (lock < 0) {
-        errno = EAGAIN; // another process holds it: App Manager is open, or another operation
-        return -1;
-    }
-    const int present = nbt_fs_exists(fs, NBT_FS_MANAGER_STATE, "manager", NULL);
-    if (present < 0 || nbt_fs_exists(fs, NBT_FS_MANAGER_STATE_NEXT, "manager", NULL) != 0 ||
-        (present &&
-         (InstalledRecord::readText(fs, NBT_FS_MANAGER_STATE, "manager", text, sizeof(text)) ||
-          nbt_manager_state_parse(text, strlen(text), &state) || state.pending))) {
-        close(lock);
-        errno = EBUSY; // a manager release waits for its trial's confirmation
-        return -1;
-    }
-    return lock;
+int nbt_tx_confirm(nbt_fs *fs, const char *app, char *error, unsigned error_size) {
+    return nbt::lifecycle::TransactionJournal::confirm(fs, app, error, error_size);
+}
+
+int nbt_tx_recover(nbt_fs *fs, const char *app, char *error, unsigned error_size) {
+    return nbt::lifecycle::TransactionJournal::recover(fs, app, error, error_size);
 }
 
 int nbt_tx_verify(nbt_fs *fs, const char *app, nbt_package *package, char *error,

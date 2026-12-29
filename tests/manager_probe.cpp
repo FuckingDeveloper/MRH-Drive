@@ -360,6 +360,9 @@ int main(int argc, char **argv) {
     worker.poll(30016);
     worker.poll(30017);
     CHECK(state.state == State::Installed && state.child.pid() == 0);
+    if (!strcmp(scenario, "schema-failure")) {
+        CHECK(!strcmp(state.message, "Update installed; settings not updated"));
+    }
     CHECK(host_running == (initiallyRunning && !stopFirst) &&
           host_starts == (initiallyRunning && !stopFirst ? 2 : initiallyRunning));
     worker.shutdown();

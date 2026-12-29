@@ -102,14 +102,15 @@ class TransactionTests(unittest.TestCase):
         path.write_bytes(data)
         path.chmod(0o600)
 
-    def make_upload(self, payload, sequence, *bridge_args):
+    def make_upload(self, payload, sequence, *bridge_args, with_settings=True):
         source = Path(self.tmp.name) / "source"
         source.write_bytes(payload)
         output = self.state / "upload"
         output.unlink(missing_ok=True)
         result = run("python3", PACK, "--app", "test", "--version", f"v{sequence}",
                      "--sequence", sequence, "--compat", "demo-1", "--key", self.key,
-                     "--output", output, "--setting", f"background|Background color|blue|blue,red,v{sequence}",
+                     "--output", output,
+                     *(("--setting", f"background|Background color|blue|blue,red,v{sequence}") if with_settings else ()),
                      *bridge_args, source)
         self.assertEqual(result.returncode, 0, result.stderr)
         output.chmod(0o600)
@@ -477,25 +478,72 @@ class TransactionTests(unittest.TestCase):
                 if i:
                     self.tearDown()
                     self.setUp()
+                previous = b"NBTSETTINGS1\nsetting=legacy|Old|on|on,off\n"
+                self.write_private(self.state / "settings.schema", previous)
                 result = self.command("begin", fault=step)
                 self.assertEqual(result.returncode, 91, result.stderr)
                 result = self.command("recover")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(self.active.read_bytes(), self.old)
+                self.assertEqual((self.state / "settings.schema").read_bytes(), previous)
                 self.assertIn(b"sequence=00000000000000000001", (self.state / "installed").read_bytes())
 
     def test_confirm_crash_completes_new_version(self):
-        for i, step in enumerate(("confirmed", "recorded")):
+        for i, step in enumerate(("confirmed", "recorded", "schema-published")):
             with self.subTest(step=step):
                 if i:
                     self.tearDown()
                     self.setUp()
+                self.write_private(self.state / "settings.schema", b"NBTSETTINGS1\nsetting=legacy|Old|on|on,off\n")
+                self.write_private(self.state / "settings", b"NBTVALUES1\nbackground=red\n")
                 self.assertEqual(self.command("begin").returncode, 0)
                 self.assertEqual(self.command("confirm", fault=step).returncode, 91)
+                (self.state / "upload").unlink()  # recovery uses the committed journal alone
+                self.assertEqual(self.command("recover", fault="recovery-cleaned").returncode, 91)
                 result = self.command("recover")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(self.active.read_bytes(), self.new)
                 self.assertIn(b"sequence=00000000000000000002", (self.state / "installed").read_bytes())
+                self.assertEqual((self.state / "settings.schema").read_text(),
+                                 "NBTSETTINGS1\nsetting=background|Background color|blue|blue,red,v2\n")
+                self.assertEqual((self.root / "data/test/settings").read_text(), "NBTVALUES1\nbackground=red\n")
+                self.assertFalse((self.state / "journal").exists())
+
+    def test_confirmed_empty_schema_clears_previous_declarations(self):
+        self.write_private(self.state / "settings.schema", b"NBTSETTINGS1\nsetting=legacy|Old|on|on,off\n")
+        self.make_upload(self.new, 2, with_settings=False)
+        self.assertEqual(self.command("begin").returncode, 0)
+        self.assertEqual(self.command("confirm", fault="recorded").returncode, 91)
+        self.assertEqual(self.command("recover").returncode, 0)
+        self.assertEqual((self.state / "settings.schema").read_bytes(), b"NBTSETTINGS1\n")
+        self.assertEqual((self.root / "data/test/settings").read_bytes(), b"NBTVALUES1\n")
+
+    def test_recovery_retries_failed_schema_write(self):
+        self.assertEqual(self.command("begin").returncode, 0)
+        self.assertEqual(self.command("confirm", fault="confirmed").returncode, 91)
+        pending = self.state / "settings.schema.next"
+        pending.mkdir(mode=0o700)
+        self.assertEqual(self.command("recover").returncode, 1)
+        self.assertTrue((self.state / "journal").is_file())
+        pending.rmdir()
+        self.assertEqual(self.command("recover").returncode, 0)
+        self.assertIn(b"background|", (self.state / "settings.schema").read_bytes())
+
+    def test_legacy_journal_and_truncated_schema(self):
+        previous = b"NBTSETTINGS1\nsetting=legacy|Old|on|on,off\n"
+        self.write_private(self.state / "settings.schema", previous)
+        self.assertEqual(self.command("begin").returncode, 0)
+        self.assertEqual(self.command("confirm", fault="confirmed").returncode, 91)
+        journal = self.state / "journal"
+        raw = journal.read_bytes()
+        self.assertIn(b"settings_bytes=", raw)
+        journal.write_bytes(raw[:raw.index(b"setting=background")])
+        self.assertEqual(self.command("recover").returncode, 1)
+        self.assertEqual((self.state / "settings.schema").read_bytes(), previous)
+        journal.write_bytes(raw.split(b"settings_bytes=")[0])  # legacy NBTJ without schema
+        self.assertEqual(self.command("recover").returncode, 0)
+        self.assertEqual(self.active.read_bytes(), self.new)
+        self.assertEqual((self.state / "settings.schema").read_bytes(), previous)
 
     def test_recovery_refuses_unexpected_active_bytes(self):
         self.assertEqual(self.command("begin").returncode, 0)
@@ -555,6 +603,18 @@ class TransactionTests(unittest.TestCase):
                 record = (self.state / "installed").read_bytes()
                 self.assertIn(b"sequence=%020d" % sequence, record)
                 self.assertIn(b"highwater=00000000000000000002", record)
+
+    def test_supervisor_reports_soft_schema_failure(self):
+        previous = b"NBTSETTINGS1\nsetting=legacy|Old|on|on,off\n"
+        self.write_private(self.state / "settings.schema", previous)
+        (self.state / "settings.schema.next").mkdir(mode=0o700)
+        package = Path(self.tmp.name) / "package"
+        (self.state / "upload").rename(package)
+        result = run(MANAGER, self.root, package, "schema-failure")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.active.read_bytes(), self.new)
+        self.assertEqual((self.state / "settings.schema").read_bytes(), previous)
+        self.assertFalse((self.state / "journal").exists())
 
     def test_manager_approval_health_and_running_state(self):
         for i, scenario in enumerate(("healthy", "running", "fail", "running-fail", "wrong-digest", "stop",
