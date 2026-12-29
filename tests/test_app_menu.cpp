@@ -116,6 +116,45 @@ static void idleHome(UiController &ui, UiView v) {
     menu.wake();
 }
 
+static void nightProfile(const std::string &root) {
+    const auto path = root + "/manager/night-vision";
+    AppMenu menu;
+    menu.loadPreferences(root.c_str());
+    CHECK(menu.night().seconds() == 10 && !menu.changeNight(NightOptions::Count));
+    CHECK(menu.changeNight(NightOptions::HideAfter) && menu.night().seconds() == 30);
+    menu.loadPreferences(root.c_str());
+    CHECK(menu.night().seconds() == 30);
+    CHECK(menu.changeNight(NightOptions::HideAfter) && !menu.night().seconds());
+    UiView v = {};
+    v.screen = Apps;
+    v.appGrid = v.appViewSelector = v.orbit = true;
+    v.appTiles = v.itemCount = 1;
+    v.progress = -1;
+    menu.updateIdle(v, 0, true);
+    menu.updateIdle(v, 90000, true);
+    CHECK(!v.orbitIdle);
+    CHECK(menu.changeNight(NightOptions::HideAfter));
+    menu.updateIdle(v, 90000, true);
+    menu.updateIdle(v, 94999, true);
+    CHECK(!v.orbitIdle);
+    menu.updateIdle(v, 95000, true);
+    CHECK(v.orbitIdle);
+    const auto temp = path + ".next";
+    CHECK(!mkdir(temp.c_str(), 0700));
+    CHECK(!menu.changeNight(NightOptions::Gear) && !menu.night().value[NightOptions::Gear]);
+    CHECK(!rmdir(temp.c_str()));
+    menu.loadPreferences(root.c_str());
+    CHECK(menu.night().seconds() == 5 && !menu.night().value[NightOptions::Gear]);
+    for (const char *bytes : {"1 02000\n", "2 00000\n", "1 00000\nx", "1 0000", ""}) {
+        std::ofstream(path) << bytes;
+        menu.loadPreferences(root.c_str());
+        CHECK(menu.night().seconds() == 10 && !menu.changeNight(NightOptions::Road));
+        std::ifstream in(path);
+        CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == bytes);
+    }
+    CHECK(!unlink(path.c_str()));
+}
+
 int main() {
     roadMenus();
     const unsigned columns[] = {1, 1, 2, 3, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5};
@@ -129,6 +168,7 @@ int main() {
                                  preference = manager + "/app-menu";
     CHECK(!mkdir(manager.c_str(), 0700) && !mkdir(state.c_str(), 0700) &&
           !mkdir(stateManager.c_str(), 0700));
+    nightProfile(root);
     const char apps[] = "APPS\t3\tsnes9x\tdoom\tandroid-auto";
     UiController ui;
     ui.appMenu.start(root.c_str());

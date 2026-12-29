@@ -229,6 +229,24 @@ struct Menu {
             left += 96;
         }
 #endif
+        if (v.itemStyle[index] == ItemOn || v.itemStyle[index] == ItemOff) {
+            const bool on = v.itemStyle[index] == ItemOn;
+            const int track = l + width - 58;
+            char key[kItemTextMax + 1];
+            const char *split = strchr(v.items[index], ':');
+            if (!split) {
+                split = strstr(v.items[index], "：");
+            }
+            const auto n =
+                split ? static_cast<size_t>(split - v.items[index]) : strlen(v.items[index]);
+            memcpy(key, v.items[index], n);
+            key[n] = 0;
+            return caption(key, left, cy, track - left - 12, s.fonts.item, snow) &&
+                   box(screen, x(track), y(cy - 10), x(38), y(20), on ? 0x18bca3 : 0x595767,
+                       LV_OPA_COVER, LV_RADIUS_CIRCLE) &&
+                   box(screen, x(track + (on ? 20 : 2)), y(cy - 8), y(16), y(16), snow,
+                       LV_OPA_COVER, LV_RADIUS_CIRCLE);
+        }
         const int room = l + width - left - (v.appViewSelector ? 57 : 40);
         const char *value =
             (v.screen == Settings || v.screen == Shortcuts) ? strstr(v.items[index], ": ") : NULL;

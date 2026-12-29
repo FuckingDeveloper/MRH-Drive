@@ -418,3 +418,11 @@ dock_pin = ドックに固定
 dock_unpin = 固定を解除
 dock_replace = 3番目のアプリと置換
 connected_status = 接続済み
+
+night_entry = Night vision 設定
+night_name = Night vision
+night_timeout = メニューを隠す
+night_transitions = 切り替え
+night_road = 道路アニメーション
+night_units = 速度単位
+night_gear = ギア表示

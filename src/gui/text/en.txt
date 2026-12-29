@@ -421,3 +421,11 @@ dock_pin = Pin to Dock
 dock_unpin = Unpin from Dock
 dock_replace = Replace third pin
 connected_status = Connected
+
+night_entry = Personalize Night vision
+night_name = Night vision
+night_timeout = Auto-hide
+night_transitions = Transitions
+night_road = Road animation
+night_units = Speed units
+night_gear = Show gear

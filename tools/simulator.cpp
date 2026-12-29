@@ -656,6 +656,10 @@ void preview::Session::switchTheme(int number) {
     const bool onDock = appSettings && ui.dockEntry() && ui.focus == ui.dockItem();
     ui.appMenu.wake();
     sim_theme(id);
+    if (number != Orbit && ui.screen == nbt::gui::Settings && ui.managerSettings() &&
+        ui.focus == ui.managerEntry(nbt::gui::EntryNight)) {
+        ui.focus = ui.managerEntry(nbt::gui::EntryLanguage);
+    }
     if (onUninstall) {
         ui.focus = ui.uninstallItem();
     } else if (onDock && !ui.dockEntry()) {

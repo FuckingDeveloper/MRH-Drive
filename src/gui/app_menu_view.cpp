@@ -3,6 +3,9 @@
 #include "nbt/gui/menu_keys.hpp"
 #include "nbt/gui/ui_controller.hpp"
 #include "nbt/gui/view_builder.hpp"
+#include "nbt/storage/durable_text.hpp"
+#include "preference_text.hpp"
+#include <errno.h>
 #include <string.h>
 
 namespace nbt {
@@ -22,6 +25,57 @@ void appLine(UiView &view, const char *label) {
 
 } // namespace
 
+// Independent of the dock and app order, so older versions keep reading both.
+void AppMenu::loadNight() {
+    auto file = root_.open(NBT_FS_MANAGER_NIGHT, "manager", NULL, NBT_FS_READ);
+    if (!file.get()) {
+        if (file.status().code() == ENOENT) {
+            nightMode_ = Mode::Writable;
+        }
+        return;
+    }
+    char record[NightOptions::Count + 4];
+    if (!readPreferenceText(file.value().get(), record) || strlen(record) != sizeof(record) - 1 ||
+        strncmp(record, "1 ", 2) || record[sizeof(record) - 2] != '\n') {
+        return;
+    }
+    NightOptions saved = {};
+    for (size_t i = 0; i < NightOptions::Count; ++i) {
+        const int n = record[i + 2] - '0';
+        if (n < 0 || n > (i == NightOptions::HideAfter ? 3 : 1)) {
+            return;
+        }
+        saved.value[i] = static_cast<unsigned char>(n);
+    }
+    night_ = saved;
+    nightMode_ = Mode::Writable;
+}
+
+bool AppMenu::changeNight(size_t row) {
+    if (row >= NightOptions::Count || nightMode_ == Mode::ReadOnly) {
+        return false;
+    }
+    NightOptions next = night_;
+    next.value[row] = static_cast<unsigned char>((next.value[row] + 1) %
+                                                 (row == NightOptions::HideAfter ? 4 : 2));
+    if (nightMode_ == Mode::Writable) {
+        char record[NightOptions::Count + 3] = {'1', ' '};
+        for (size_t i = 0; i < NightOptions::Count; ++i) {
+            record[2 + i] = static_cast<char>('0' + next.value[i]);
+        }
+        record[sizeof(record) - 1] = '\n';
+        if (!storage::DurableText::replace(root_, NBT_FS_MANAGER_NIGHT_NEXT, NBT_FS_MANAGER_NIGHT,
+                                           "manager",
+                                           core::Span<const char>(record, sizeof(record)))
+                 .ok()) {
+            return false;
+        }
+    }
+    night_ = next;
+    wake();
+    return true;
+}
+
 bool AppMenu::wake() {
     const bool consumed = hidden_;
     timing_ = hidden_ = false;
@@ -30,9 +84,10 @@ bool AppMenu::wake() {
 
 void AppMenu::updateIdle(UiView &view, uint64_t now, bool allow) {
     // Background polls, vehicle samples and animation frames are not user input.
+    view.night = night_;
     view.orbitIdle = false;
-    if (!allow || !view.appGrid || !view.showsOrbitRoad() || view.busy || view.appPicked ||
-        view.modal.shown) {
+    if (!allow || !night_.seconds() || !view.appGrid || !view.showsOrbitRoad() || view.busy ||
+        view.appPicked || view.modal.shown) {
         wake();
         return;
     }
@@ -40,7 +95,7 @@ void AppMenu::updateIdle(UiView &view, uint64_t now, bool allow) {
         idleSince_ = now;
         timing_ = true;
     }
-    hidden_ = now - idleSince_ >= 10000;
+    hidden_ = now - idleSince_ >= night_.seconds() * 1000u;
     view.orbitIdle = hidden_;
 }
 

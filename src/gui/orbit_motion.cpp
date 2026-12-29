@@ -26,7 +26,8 @@ void animateDrive(UiView &view, uint64_t now) {
     }
     const auto &car = view.telemetry;
     const uint64_t dt = now - clock.last;
-    if (view.modal.shown || !car.hasSpeed || !car.speed || car.speed > 400) {
+    if (view.night.value[NightOptions::Road] || view.modal.shown || !car.hasSpeed || !car.speed ||
+        car.speed > 400) {
         clock.last = now;
     } else if (dt >= 32) {
         // km/h * milliseconds / 3600 = metres. Never replay a long stall.

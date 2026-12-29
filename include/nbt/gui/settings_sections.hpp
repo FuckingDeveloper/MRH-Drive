@@ -23,7 +23,8 @@ enum SettingsSection {
     SectionPhone,       // Open from phone, Pair a phone, Paired phones
     SectionShortcuts,   // App shortcuts (shortcut_ui.hpp)
     SectionMaintenance, // Debug log, Status, Self test, Tools; any other setting
-    kSettingsSections
+    kSettingsSections,
+    SectionNight // nested under Display, not a top-level tile
 };
 
 /* A section's name (the sections page, the section's title). */

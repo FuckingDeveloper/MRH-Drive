@@ -417,3 +417,11 @@ dock_pin = Fissa nel dock
 dock_unpin = Rimuovi dal dock
 dock_replace = Sostituisci la terza app
 connected_status = Connesso
+
+night_entry = Personalizza Night vision
+night_name = Night vision
+night_timeout = Nascondi menu
+night_transitions = Transizioni
+night_road = Animazione strada
+night_units = Unità di velocità
+night_gear = Mostra marcia

@@ -140,13 +140,15 @@ struct Scene {
     }
     bool instruments() const {
         const auto &car = v.telemetry;
+        const bool miles = v.night.value[NightOptions::Units] != 0;
         char digits[12] = "--";
         if (car.hasSpeed) {
-            snprintf(digits, sizeof(digits), "%u", car.speed);
+            snprintf(digits, sizeof(digits), "%u",
+                     miles ? (car.speed * 1000000u + 804672u) / 1609344u : car.speed);
         }
         const auto *font = s.fonts.title;
         const auto *small = s.fonts.line;
-        const char *units = currentLanguage() == model::LangRu ? "км/ч" : "km/h";
+        const char *units = miles ? "mph" : currentLanguage() == model::LangRu ? "км/ч" : "km/h";
         const int top = y(233) - lv_font_get_line_height(font) / 2;
         const int baseline = top + aboveBaseline(font);
         // Keep units and gear still when the speed crosses 9 or 99.
@@ -160,9 +162,10 @@ struct Scene {
         lv_obj_set_style_text_align(speed, LV_TEXT_ALIGN_RIGHT, 0);
         return label(screen, units, small, 0xaeaebc, after, baseline - aboveBaseline(small),
                      unit + 1) &&
-               box(screen, dot, y(232), x(3), y(3), 0x686976, LV_OPA_COVER, LV_RADIUS_CIRCLE) &&
-               label(screen, gearLabel(car.gear), s.fonts.item, car.gear ? 0xd5d5e0 : 0x92909f,
-                     dot + x(15), baseline - aboveBaseline(s.fonts.item), x(43));
+               (v.night.value[NightOptions::Gear] ||
+                (box(screen, dot, y(232), x(3), y(3), 0x686976, LV_OPA_COVER, LV_RADIUS_CIRCLE) &&
+                 label(screen, gearLabel(car.gear), s.fonts.item, car.gear ? 0xd5d5e0 : 0x92909f,
+                       dot + x(15), baseline - aboveBaseline(s.fonts.item), x(43))));
     }
 };
 
@@ -232,7 +235,7 @@ int draw(void *context, const ui::DrawContext &where) {
     d.row[1].area = road;
     d.row[1].key = hash_value(kSeed, v.orbitPhase);
     d.row[3].area = panel.bounds(0, 210, 205, 46);
-    d.row[3].key = telemetryKey(v.telemetry);
+    d.row[3].key = hash_value(telemetryKey(v.telemetry), v.night);
     s.row_height = height;
     s.rows_in_sight = 1;
     if (v.orbitIdle) {
@@ -268,8 +271,9 @@ void orbitPage(const UiView &v, ui::Page &page, ui::Custom &custom) {
     custom.context = const_cast<UiView *>(&v);
     custom.draw = draw;
     const uint32_t controls = v.orbitIdle ? kSeed : titleKey(v);
-    custom.key = hash_value(
-        hash_value(hash_value(controls, v.orbitIdle), telemetryKey(v.telemetry)), v.orbitPhase);
+    custom.key = hash_value(hash_value(hash_value(hash_value(controls, v.night), v.orbitIdle),
+                                       telemetryKey(v.telemetry)),
+                            v.orbitPhase);
     page.line_count = 0;
     page.aside = NULL;
     page.custom = &custom;

@@ -418,3 +418,11 @@ dock_pin = 固定到底栏
 dock_unpin = 取消固定
 dock_replace = 替换第三个应用
 connected_status = 已连接
+
+night_entry = Night vision 设置
+night_name = Night vision
+night_timeout = 隐藏菜单
+night_transitions = 切换动画
+night_road = 道路动画
+night_units = 速度单位
+night_gear = 显示挡位

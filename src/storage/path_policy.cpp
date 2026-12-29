@@ -12,7 +12,6 @@
 namespace nbt {
 namespace storage {
 namespace {
-
 struct KindPath {
     PathKind kind;
     const char *path;
@@ -78,6 +77,8 @@ const KindPath kManagerPaths[] = {
     {NBT_FS_REVIEW_PRESENTATION, "state/manager/presentation"},
     {NBT_FS_REVIEW_PRESENTATION_NEXT, "state/manager/presentation.next"},
     {NBT_FS_BATCH_RELEASE, "state/manager/batch-release.upload"},
+    {NBT_FS_MANAGER_NIGHT, "manager/night-vision"},
+    {NBT_FS_MANAGER_NIGHT_NEXT, "manager/night-vision.next"},
     {NBT_FS_MANAGER_DOCK, "manager/dock"},
     {NBT_FS_MANAGER_DOCK_NEXT, "manager/dock.next"},
     {NBT_FS_MANAGER_APP_MENU, "manager/app-menu"},
@@ -295,6 +296,5 @@ core::Status PathPolicy::relative(PathKind kind, const char *app, const char *tx
     }
     return core::Status();
 }
-
 } // namespace storage
 } // namespace nbt

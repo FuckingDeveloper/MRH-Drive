@@ -2,8 +2,10 @@
 #include "nbt/gui/settings_sections.hpp"
 
 #include "nbt/gui/language_ui.hpp"
+#include "nbt/gui/theme.hpp"
 #include "nbt/gui/view_builder.hpp"
 
+#include <stdio.h>
 #include <string.h>
 
 namespace nbt {
@@ -54,6 +56,8 @@ int settingsRowSection(const UiController &ui, size_t index) {
         return keySection(ui.settings.items[index].key);
     }
     switch (static_cast<int>(index - ui.settings.count)) {
+    case EntryNight:
+        return orbitSelected() ? SectionDisplay : -1;
     case EntryLanguage:
         return SectionDisplay;
     case EntryPair:
@@ -79,6 +83,9 @@ bool sectionsShows(const UiController &ui, size_t index) {
 }
 
 size_t sectionsVisibleFocus(const UiController &ui) {
+    if (ui.settingsSection == SectionNight) {
+        return ui.focus;
+    }
     size_t shown = 0;
     for (size_t i = 0; i < ui.focus; ++i) {
         shown += sectionsShows(ui, i) ? 1u : 0u;
@@ -103,6 +110,26 @@ bool sectionsPress(UiController &ui, Key key) {
     }
     if (ui.screen != Settings || !ui.managerSettings()) {
         return false;
+    }
+    if (ui.settingsSection == SectionNight) {
+        ui.message[0] = 0;
+        if (key == KeyBack) {
+            ui.settingsSection = SectionDisplay;
+            ui.focus = ui.managerEntry(orbitSelected() ? EntryNight : EntryLanguage);
+        } else if (key == KeyUp && ui.focus) {
+            --ui.focus;
+        } else if (key == KeyDown && ui.focus + 1 < NightOptions::Count) {
+            ++ui.focus;
+        } else if (key == KeySelect && !ui.appMenu.changeNight(ui.focus)) {
+            textf(ui.message, sizeof(ui.message), T_CANNOT_SAVE_SETTING);
+        }
+        return true;
+    }
+    if (key == KeySelect && ui.focus == ui.managerEntry(EntryNight) && orbitSelected()) {
+        ui.message[0] = 0;
+        ui.settingsSection = SectionNight;
+        ui.focus = 0;
+        return true;
     }
     if (key == KeyBack) {
         const int section = ui.settingsSection;
@@ -144,12 +171,38 @@ void sectionsView(const UiController &ui, UiView &v) {
     }
 }
 
+static void nightPage(const UiController &ui, UiView &v) {
+    const auto &style = ui.appMenu.night();
+    const TextId labels[] = {T_NIGHT_TIMEOUT, T_NIGHT_TRANSITIONS, T_NIGHT_ROAD, T_NIGHT_UNITS,
+                             T_NIGHT_GEAR};
+    textf(v.title, sizeof(v.title), T_NIGHT_NAME);
+    char delay[16];
+    snprintf(delay, sizeof(delay), "%u %s", style.seconds(),
+             currentLanguage() == model::LangRu ? "с" : "s");
+    for (size_t i = 0; i < NightOptions::Count; ++i) {
+        const char *value = text(style.value[i] ? T_VALUE_OFF : T_VALUE_ON);
+        if (i == NightOptions::HideAfter) {
+            value = style.seconds() ? delay : text(T_VALUE_OFF);
+        } else if (i == NightOptions::Units) {
+            value = style.value[i] ? "mph" : (currentLanguage() == model::LangRu ? "км/ч" : "km/h");
+        }
+        if (i != NightOptions::HideAfter && i != NightOptions::Units) {
+            v.itemStyle[v.itemCount] = style.value[i] ? ItemOff : ItemOn;
+        }
+        textf(v.items[v.itemCount++], sizeof(v.items[0]), T_SETTING_ROW, text(labels[i]), value);
+    }
+}
+
 void sectionPageView(const UiController &ui, UiView &v) {
-    static const TextId kEntryTexts[kManagerEntries] = {T_LANGUAGE, T_ADD_PHONE, T_PAIRED_PHONES,
-                                                        T_STATUS,   T_SELF_TEST, T_TOOLS};
+    static const TextId kEntryTexts[kManagerEntries] = {
+        T_LANGUAGE, T_ADD_PHONE, T_PAIRED_PHONES, T_STATUS, T_SELF_TEST, T_TOOLS, T_NIGHT_ENTRY};
     textf(v.title, sizeof(v.title), settingsSectionName(ui.settingsSection));
     if (ui.message[0] && v.lineCount < kLines) {
         ViewBuilder::formatText(v.lines[v.lineCount++], sizeof(v.lines[0]), "%s", ui.message);
+    }
+    if (ui.settingsSection == SectionNight) {
+        nightPage(ui, v);
+        return;
     }
     bool settings = false;
     for (size_t i = 0; i < ui.managerEntry(kManagerEntries) && v.itemCount < kItems; ++i) {

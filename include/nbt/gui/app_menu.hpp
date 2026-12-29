@@ -22,6 +22,10 @@ public:
     void leave(size_t focus);
     // Reset on actual input. A true result consumes the gesture that woke the menu.
     bool wake();
+    const NightOptions &night() const {
+        return night_;
+    }
+    bool changeNight(size_t row);
     void updateIdle(UiView &view, uint64_t now, bool allow);
     bool reset(UiController &ui);
     bool pick(UiController &ui);
@@ -54,6 +58,9 @@ private:
     Mode mode_ = Mode::Memory;
     bool enabled_ = false, icons_ = false;
     size_t pickedFrom_ = kAppsMax;
+    void loadNight();
+    NightOptions night_ = {};
+    Mode nightMode_ = Mode::Memory;
     uint64_t idleSince_ = 0;
     bool timing_ = false, hidden_ = false;
 };

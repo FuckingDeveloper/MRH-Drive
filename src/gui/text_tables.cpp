@@ -7,7 +7,7 @@ namespace nbt {
 namespace gui {
 namespace {
 
-const char* const kRows[386 * 7] = {
+const char* const kRows[393 * 7] = {
     "running", "en cours", "l\303\244uft", "in esecuzione", "en ejecuci\303\263n", "\350\277\220\350\241\214\344\270\255", "\345\256\237\350\241\214\344\270\255",  // running
     "starting", "d\303\251marrage", "startet", "in avvio", "iniciando", "\346\255\243\345\234\250\345\220\257\345\212\250", "\350\265\267\345\213\225\344\270\255",  // row_starting
     "stopping", "arr\303\252t en cours", "wird beendet", "in arresto", "deteni\303\251ndose", "\346\255\243\345\234\250\345\201\234\346\255\242", "\345\201\234\346\255\242\344\270\255",  // row_stopping
@@ -394,11 +394,18 @@ const char* const kRows[386 * 7] = {
     "Unpin from Dock", "Retirer du dock", "Aus Dock l\303\266sen", "Rimuovi dal dock", "Quitar del dock", "\345\217\226\346\266\210\345\233\272\345\256\232", "\345\233\272\345\256\232\343\202\222\350\247\243\351\231\244",  // dock_unpin
     "Replace third pin", "Remplacer la troisi\303\250me ic\303\264ne", "Dritte App ersetzen", "Sostituisci la terza app", "Sustituir la tercera app", "\346\233\277\346\215\242\347\254\254\344\270\211\344\270\252\345\272\224\347\224\250", "3\347\225\252\347\233\256\343\201\256\343\202\242\343\203\227\343\203\252\343\201\250\347\275\256\346\217\233",  // dock_replace
     "Connected", "Connect\303\251", "Verbunden", "Connesso", "Conectado", "\345\267\262\350\277\236\346\216\245", "\346\216\245\347\266\232\346\270\210\343\201\277",  // connected_status
+    "Personalize Night vision", "Personnaliser Night vision", "Night vision anpassen", "Personalizza Night vision", "Personalizar Night vision", "Night vision \350\256\276\347\275\256", "Night vision \350\250\255\345\256\232",  // night_entry
+    "Night vision", "Night vision", "Night vision", "Night vision", "Night vision", "Night vision", "Night vision",  // night_name
+    "Auto-hide", "Masquer le menu", "Men\303\274 ausblenden", "Nascondi menu", "Ocultar men\303\272", "\351\232\220\350\227\217\350\217\234\345\215\225", "\343\203\241\343\203\213\343\203\245\343\203\274\343\202\222\351\232\240\343\201\231",  // night_timeout
+    "Transitions", "Transitions", "\303\234berg\303\244nge", "Transizioni", "Transiciones", "\345\210\207\346\215\242\345\212\250\347\224\273", "\345\210\207\343\202\212\346\233\277\343\201\210",  // night_transitions
+    "Road animation", "Animation de la route", "Stra\303\237enanimation", "Animazione strada", "Animaci\303\263n de la carretera", "\351\201\223\350\267\257\345\212\250\347\224\273", "\351\201\223\350\267\257\343\202\242\343\203\213\343\203\241\343\203\274\343\202\267\343\203\247\343\203\263",  // night_road
+    "Speed units", "Unit\303\251 de vitesse", "Geschwindigkeit", "Unit\303\240 di velocit\303\240", "Unidad de velocidad", "\351\200\237\345\272\246\345\215\225\344\275\215", "\351\200\237\345\272\246\345\215\230\344\275\215",  // night_units
+    "Show gear", "Afficher le rapport", "Gang anzeigen", "Mostra marcia", "Mostrar marcha", "\346\230\276\347\244\272\346\214\241\344\275\215", "\343\202\256\343\202\242\350\241\250\347\244\272",  // night_gear
 };
 
 }  // namespace
 
-const ::nbt::ui::Catalog kTexts = {kRows, 386u};
+const ::nbt::ui::Catalog kTexts = {kRows, 393u};
 
 }  // namespace gui
 }  // namespace nbt

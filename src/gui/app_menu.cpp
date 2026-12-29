@@ -48,10 +48,12 @@ void AppMenu::loadPreferences(const char *root) {
     enabled_ = icons_ = true;
     savedCount_ = 0;
     pickedFrom_ = kAppsMax;
-    mode_ = root ? Mode::ReadOnly : Mode::Memory;
+    night_ = NightOptions();
+    nightMode_ = mode_ = root ? Mode::ReadOnly : Mode::Memory;
     if (!root || !root_.initialize(root).ok()) {
         return;
     }
+    loadNight();
     auto file = root_.open(NBT_FS_MANAGER_APP_MENU, "manager", NULL, NBT_FS_READ);
     if (!file.get()) {
         if (file.status().code() == ENOENT) {

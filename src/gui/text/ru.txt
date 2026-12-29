@@ -384,3 +384,11 @@ dock_pin = Закрепить в панели
 dock_unpin = Открепить от панели
 dock_replace = Заменить 3-й значок в панели
 connected_status = Подключено
+
+night_entry = Персонализация
+night_name = Night vision
+night_timeout = Автоскрытие
+night_transitions = Переходы
+night_road = Движение дороги
+night_units = Единицы скорости
+night_gear = Показывать передачу

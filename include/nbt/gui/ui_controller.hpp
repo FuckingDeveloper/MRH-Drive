@@ -97,6 +97,7 @@ enum ManagerEntry {
     EntryStatus,
     EntrySelfTest, // Self test (selftest_ui.hpp)
     EntryTools,    // the Tools menu (tools_ui.hpp): restart the head unit, enable SSH
+    EntryNight,
     kManagerEntries
 };
 

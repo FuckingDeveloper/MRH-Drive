@@ -63,7 +63,7 @@ enum Screen {
     PairMethod,
 };
 enum Key { KeyUp, KeyDown, KeySelect, KeyBack, KeyOption };
-enum ItemStyle { ItemEntry, ItemAction };
+enum ItemStyle { ItemEntry, ItemAction, ItemOn, ItemOff };
 
 const char *screenName(Screen screen);
 
@@ -83,6 +83,24 @@ struct Modal {
 /* How a phone reaches the car, drawn at the title row's right end
  * (PROTOCOL.md, PHONE STATUS); unknown until the worker says. */
 enum PhoneLink { PhoneLinkUnknown, PhoneLinkNone, PhoneLinkWifi, PhoneLinkUsb };
+
+// Zero is the original presentation, including the ten second timeout.
+struct NightOptions {
+    enum Row { HideAfter, Transitions, Road, Units, Gear, Count };
+    unsigned char value[Count];
+    unsigned seconds() const {
+        const unsigned delay[] = {10, 30, 0, 5};
+        return delay[value[HideAfter] % 4];
+    }
+    bool operator==(const NightOptions &other) const {
+        for (size_t i = 0; i < Count; ++i) {
+            if (value[i] != other.value[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+};
 
 struct UiView {
     Screen screen;
@@ -112,6 +130,7 @@ struct UiView {
     uint32_t orbitPhase; // signed travel modulo 2^32, 4096 units/m
     bool orbit;          // shared Orbit theme, independent of SDK palettes
     bool orbitIdle;      // show just the road, speed and gear on the home screen
+    NightOptions night;
     Telemetry telemetry;
     bool appPicked;
     size_t appTiles;

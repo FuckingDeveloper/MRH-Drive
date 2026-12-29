@@ -116,8 +116,24 @@ static int checkDisplay(const char *mode, const char *root) {
         press(KeySelect);
         press(KeySelect);
         assert(s.view.screen == Settings);
-        assert(s.view.itemCount == 3); // Theme, Animations, Language
-        const auto row = s.view.itemCount - 1;
+        assert(s.view.itemCount == 4 && strstr(s.view.items[3], "Night vision"));
+        const size_t row = 2; // Theme, Animations, Language, Night vision
+        for (size_t i = 0; i < 3; ++i) {
+            press(KeyDown);
+        }
+        press(KeySelect);
+        assert(!strcmp(s.view.title, "Night vision") && s.view.itemCount == NightOptions::Count);
+        for (size_t i = 0; i < NightOptions::Count; ++i) {
+            assert(s.view.focus == i);
+            press(KeySelect);
+            assert(s.view.night.value[i] == 1);
+            press(KeyDown);
+        }
+        press(KeyBack);
+        assert(s.view.focus == 3 && s.view.itemCount == 4);
+        for (size_t i = 0; i < 3; ++i) {
+            press(KeyUp);
+        }
         for (size_t i = 0; i < row; ++i) {
             press(KeyDown);
         }
@@ -144,6 +160,10 @@ static int checkDisplay(const char *mode, const char *root) {
     } else if (!strcmp(mode, "restore")) {
         assert(s.view.orbit && s.ui.languageChoice == nbt::model::LangRu);
         assert(!strcmp(s.view.items[s.view.appTiles + 1], "Список"));
+        for (auto item : s.view.night.value) {
+            assert(item == 1);
+        }
+        assert(s.view.night.seconds() == 30);
     } else {
         assert(!strcmp(mode, "invalid") && motionAtStart && preview::design() == preview::Apple &&
                s.ui.languageChoice == nbt::model::kLanguageAuto);
@@ -454,6 +474,18 @@ int main(int argc, char **argv) {
     assert(distance && s.pixels != still);
     click(w * 350 / 720, h * 45 / 270);
     assert(s.view.screen == Settings);
+    click(w * 390 / 720, h * 212 / 270);
+    assert(!strcmp(s.view.title, "Night vision") && s.view.itemCount == NightOptions::Count);
+    click(w * 390 / 720, h * 45 / 270);
+    assert(s.view.night.seconds() == 30);
+    press(KeySelect);
+    assert(!s.view.night.seconds());
+    press(KeySelect);
+    assert(s.view.night.seconds() == 5);
+    press(KeySelect);
+    assert(s.view.night.seconds() == 10);
+    click(w * 31 / 720, h * 25 / 270);
+    assert(s.view.focus == 3);
     click(w * 390 / 720, h * 165 / 270);
     assert(s.view.screen == LanguagePick && s.view.orbitPhase >= distance);
     nbt::ui::set_motion(false);
