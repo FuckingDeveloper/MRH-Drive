@@ -48,6 +48,13 @@ if [[ $# -eq 1 && "$1" == --check-orbit ]]; then
     out=$(mktemp -d)
     trap 'rm -rf "$out"' EXIT
     build/orbit-native/orbit > "$out/manager"
+    # Equal empty or identically truncated streams also compare equal.
+    expected=$((24 * 4 * (720 * 270 + 1280 * 480 + 1440 * 540)))
+    actual=$(wc -c < "$out/manager")
+    if (( actual != expected )); then
+        echo "Orbit expected $expected bytes, received $actual" >&2
+        exit 1
+    fi
     build/preview/orbit | cmp "$out/manager" -
     echo "Orbit: 72 frames match, all four bytes per pixel"
     exit 0
