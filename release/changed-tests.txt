@@ -24,3 +24,8 @@ v0.57.4 tests/test_release_gates.py::Workflows.test_signing_waits_for_the_tests_
 v0.57.4 tests/test_release_gates.py::ReleasePace.test_a_release_waits_twenty_hours_after_the_last_one: the maintainer removed the rule of one release a day (28 Dec 2026), and its tool with it
 v0.57.4 tests/test_release_gates.py::ReleasePace.test_only_a_named_fix_comes_earlier: the maintainer removed the rule of one release a day (28 Dec 2026), and its tool with it
 v0.57.4 tests/test_release_gates.py::ReleasePace.test_the_list_in_the_repository_reads: the maintainer removed the rule of one release a day (28 Dec 2026), and its tool with it
+v0.57.4 tests/test_release_gates.py::SimulatorRecord.test_a_record_without_every_step_or_written_by_hand_is_refused: a full record has one step more, evo-guard (iDrive crashing several times in a row); every old check is unchanged
+v0.57.4 tests/test_release_gates.py::SimulatorRecord.test_a_step_of_nbt_evo_done_again_needs_its_reason: a full record has one step more, evo-guard (iDrive crashing several times in a row); every old check is unchanged
+v0.57.4 tests/test_release_gates.py::SimulatorRecord.test_every_step_the_last_check_recorded_is_expected: a full record has one step more, evo-guard (iDrive crashing several times in a row); every old check is unchanged
+v0.57.4 tests/test_release_gates.py::SimulatorRecord.test_only_the_checked_sources_are_released: a full record has one step more, evo-guard (iDrive crashing several times in a row); every old check is unchanged
+v0.57.4 tests/test_release_gates.py::SimulatorRecord.test_the_record_is_bound_to_the_simulator_that_ran: a full record has one step more, evo-guard (iDrive crashing several times in a row); every old check is unchanged

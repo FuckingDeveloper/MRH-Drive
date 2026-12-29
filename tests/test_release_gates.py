@@ -23,8 +23,8 @@ REPORT = """# Release check
 | Step | Result | Minutes | Summary |
 | --- | --- | --- | --- |
 """ + "".join(f"| {step} | pass | 1.0 | ok |\n" for step in (
-    "evo-gate", "evo-sweep", "evo-apps", "evo-update", "nbt-gate", "nbt-idrive", "nbt-sweep", "nbt-update",
-    "entrynav2-gate", "entrynav2-sweep", "entrynav2-apps", "entrynav2-update")) + "\nPASSED\n"
+    "evo-gate", "evo-sweep", "evo-apps", "evo-update", "evo-guard", "nbt-gate", "nbt-idrive", "nbt-sweep",
+    "nbt-update", "entrynav2-gate", "entrynav2-sweep", "entrynav2-apps", "entrynav2-update")) + "\nPASSED\n"
 OK = "simulator_check: OK, these sources passed on NBT EVO, NBT, EntryNav2"
 UNLOOKED = " (the simulator's commit was not looked up: --simulator)\n"
 
@@ -138,6 +138,7 @@ class SimulatorRecord(unittest.TestCase):
                              (lambda text: old + "".join(line + "\n" for line in good.splitlines() if line.startswith("pass=")),
                               "does not name the simulator's commit"),
                              (lambda text: good.replace("pass=evo-update\n", ""), "missing ['evo-update']"),
+                             (lambda text: good.replace("pass=evo-guard\n", ""), "missing ['evo-guard']"),
                              (lambda text: good.replace("pass=nbt-idrive\n", ""), "missing ['nbt-idrive']"),
                              (lambda text: good + "pass=evo-gate\n", "twice ['evo-gate', 'evo-gate']"),
                              (lambda text: good + "pass=evo-more\n", "['evo-more']"),
@@ -206,7 +207,7 @@ class SimulatorRecord(unittest.TestCase):
         text = (ROOT / "tools/simulator_check.py").read_text()
         steps = re.findall(r'"((?:evo|nbt|entrynav2)-[a-z]+)"', text.split("STEPS = ")[1].split("UNITS")[0])
         recorded = re.findall(r"^pass=(.*)$", (ROOT / "release/simulator-check.txt").read_text(), re.M)
-        self.assertEqual(len(steps), 12)
+        self.assertEqual(len(steps), 13)
         self.assertLessEqual(set(recorded), set(steps))
 
 
