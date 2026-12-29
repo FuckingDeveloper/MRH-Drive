@@ -179,7 +179,7 @@ $(LAUNCHER_TESTING_LIB): $(LAUNCHER_TESTING_OBJ) $(SDK_KIT_LIBS) | $(BUILD_DIR)
 	rm -f $@
 	$(AR) rcs $@ $(filter %.o,$^)
 
-# The release image builds one host program, nbt-verify-release, and has no GL
+# The release image builds two host programs, nbt-verify-release (nbt-apply-patch links VERIFY_LIB), and has no GL
 # headers for the kit's host library, which it does not use: it links our
 # objects from an archive that needs only the text core.
 HOST_CORE_LIB = $(BUILD_DIR)/libnbt-core.a

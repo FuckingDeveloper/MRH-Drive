@@ -3,19 +3,20 @@
 # Signs the release workflow's builds (.github/workflows/release.yml) with the
 # manager key: one release per head unit, from the same version and sequence.
 #
-#   ci/sign_release.sh KEY UNSIGNED OUTPUT
+#   ci/sign_release.sh KEY UNSIGNED OUTPUT EARLIER
 #
 # UNSIGNED holds the build job's unsigned components, armle-v7/ (NBT EVO), x86/
 # (the NBT) and entrynav2/; OUTPUT receives nbt-manager-$VERSION.nbtr (NBT EVO, with
 # the capture shim and the self test's applications, signed with the same key),
 # nbt-manager-$VERSION-x86.nbtr and nbt-manager-$VERSION-entrynav2.nbtr (neither:
-# docs/original-nbt.md, docs/entrynav2.md). VERSION,
-# SEQUENCE and MANAGER_COMPAT come from the environment. Runs only
-# tools/package_release.py and tools/bundled_apps.py, never build output; KEY is
+# docs/original-nbt.md, docs/entrynav2.md), and each one's patches from the
+# releases in EARLIER (tools/release_patches.py fetch). VERSION, SEQUENCE and
+# MANAGER_COMPAT come from the environment. Runs only tools/package_release.py,
+# tools/bundled_apps.py and tools/release_patches.py, never build output; KEY is
 # never printed or copied.
 set -euo pipefail
 
-key="$1" unsigned="$2" output="$3"
+key="$1" unsigned="$2" output="$3" earlier="$4"
 : "${VERSION:?}" "${SEQUENCE:?}" "${MANAGER_COMPAT:?}"
 evo="$unsigned/armle-v7"
 work="$(mktemp -d)"
@@ -40,6 +41,9 @@ release() {
 release armle-v7 qnx6.5-armv7le "" nbt-managerd-qnx --capture-lib "$evo/libnbt-capture.so" "${bundled[@]}"
 release x86 qnx6.5-x86 -x86 nbt-managerd-qnx
 release entrynav2 linux3.12-armv7hf -entrynav2 nbt-managerd
+# The earlier releases are signed with the manager key, also when KEY is a dry run's.
+python3 tools/release_patches.py make --bases "$earlier" --key "$key" \
+  --public release/manager-public.pem "$output"/*.nbtr
 
 # No line of the private key may appear in the output, nor in what went into
 # it: a compressed component would hide it.

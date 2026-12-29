@@ -175,7 +175,7 @@ notes are the same file in its own repository, next to `package.args`.
 Four jobs split what each one can reach. The build runs in the private QNX image
 (`ci/qnx/README.md`) with no secret. The sign job runs in the `release` environment,
 which hands out `MANAGER_SIGNING_KEY` only to `v*` tags and only after a maintainer
-approves the run; it executes nothing but `tools/package_release.py` from the tag and
+approves the run; it executes nothing but `tools/` from the tag, `zstd` and
 `openssl`, never a build output, writes the key outside the workspace for that one
 step and refuses a key that is not the pair of `release/manager-public.pem`. A
 separate job runs the build's verifier on the signed file without any credential,
@@ -207,6 +207,18 @@ package with a throwaway key and runs with `publish: false` too, and in the sign
 Every application release is published as a pre-release (a beta), whatever its
 version; a maintainer marks it stable by hand later, on its GitHub release page. A
 caller passes `prerelease: false` only to publish a stable release at once.
+
+**Patches.** Both workflows also publish what changed since earlier versions alone
+(PROTOCOL.md, "Patch updates"), made and tried by `tools/release_patches.py`: one
+`<file>-from-<version>.nbtd` per head unit for each of the ten newest stable and twenty
+newest beta releases before it, so a car goes from any of them to the new version in one
+step, and for NBT Manager `<file>-whole.nbtd`, the whole release compressed, for a car with
+any other version. One above 60 % of the full file is left out; the full files are always
+there. The sign job fetches the earlier releases before it holds the key and refuses one
+without the right signature; the verify job applies every patch with the car's own code
+(`nbt-apply-patch`) to the published file it is from, and nothing is published unless each
+gives the new file byte for byte. NBT Manager's start after 0.58.1, the last version that
+takes none; a dry run makes them from older ones, to try the whole path.
 
 Both workflows end by starting the rebuild of the application catalog
 (<https://nbtfoundry.github.io/catalog.json>, which the phone app, the desktop installer and the site read):

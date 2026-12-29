@@ -35,11 +35,19 @@ def run(command, data=None):
     return done.stdout
 
 
+def verify(public, signed, signature):
+    with tempfile.NamedTemporaryFile() as file:
+        file.write(signature)
+        file.flush()
+        run(("openssl", "dgst", "-sha256", "-verify", public, "-signature", file.name), signed)
+
+
 class Package:
     """A signed file as the car sees it: `content` is what is installed (an
-    application's executable, NBT Manager's whole release)."""
+    application's executable, NBT Manager's whole release). With `public`, one
+    not signed with that key is refused before anything else of it is read."""
 
-    def __init__(self, path):
+    def __init__(self, path, public=None):
         data = Path(path).read_bytes()
         self.manager = data[:6] == b"NBTRLS"
         if not self.manager and data[:8] not in (b"NBTMGR1\n", b"NBTMGR2\n"):
@@ -47,6 +55,8 @@ class Package:
         header = 16 if self.manager else 24
         manifest_size, signature_size = struct.unpack(">II", data[8:16])
         end = header + manifest_size
+        if public:
+            verify(public, data[:end], data[end:end + signature_size])
         fields = {}
         for line in data[header:end].decode("ascii").splitlines():
             name, _, value = line.partition("=")
@@ -110,19 +120,21 @@ def segments(base, new, folder):
     return b"".join(out)
 
 
+def same_target(base, new):
+    if base is not None and (base.app != new.app or base.fields["platform"] != new.fields["platform"]):
+        raise ValueError("the two files are not of one application and head unit")
+
+
 def make(base, new, key):
     """The patch's bytes; `base` None: a whole NBT Manager release, compressed."""
     if base is None and not new.manager:
         raise ValueError("an application's patch needs --base")
-    if base is not None and (base.app != new.app or base.fields["platform"] != new.fields["platform"]):
-        raise ValueError("the two files are not of one application and head unit")
+    same_target(base, new)
     content = base.content if base else b""
     with tempfile.TemporaryDirectory() as folder:
         public = Path(folder) / "public.pem"
-        signature = Path(folder) / "signature"
         public.write_bytes(run(("openssl", "pkey", "-in", key, "-pubout")))
-        signature.write_bytes(new.signature)
-        run(("openssl", "dgst", "-sha256", "-verify", public, "-signature", signature), new.signed)
+        verify(public, new.signed, new.signature)
         body = segments(content, new.content, folder)
         kept = bool(new.archive) and base.archive == new.archive
         assets = "kept" if kept else "full" if new.archive else "none"

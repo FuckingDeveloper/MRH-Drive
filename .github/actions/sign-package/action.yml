@@ -53,6 +53,9 @@ inputs:
   output:
     description: Where to write the signed package
     required: true
+  earlier:
+    description: A folder of earlier versions (tools/release_patches.py fetch) to make patches from, beside output, which is then named as the release's file; empty for none
+    default: ""
 outputs:
   sha256:
     description: SHA-256 of the signed package
@@ -75,6 +78,7 @@ runs:
         ASSETS: ${{ inputs.assets }}
         PLATFORM: ${{ inputs.platform }}
         OUTPUT: ${{ inputs.output }}
+        EARLIER: ${{ inputs.earlier }}
       run: |
         set -euo pipefail
         root="$GITHUB_ACTION_PATH/../../.."
@@ -103,6 +107,9 @@ runs:
         [[ -z "$PLATFORM" ]] || platform=(--platform "$PLATFORM")
         python3 "$root/tools/package.py" "@$ARGS" --version "$VERSION" --sequence "$SEQUENCE" \
           --key "$key" --output "$OUTPUT" "${assets[@]}" "${platform[@]}" "$PAYLOAD"
+        # Patches from the earlier versions that carry this key's signature.
+        [[ -z "${EARLIER:-}" ]] || python3 "$root/tools/release_patches.py" make --bases "$EARLIER" \
+          --key "$key" --public "$public" "$OUTPUT"
         # No line of the private key may appear in the package, nor in the
         # program and files it carries: compressed, the package would hide them.
         python3 -I - "$key" "$OUTPUT" "$PAYLOAD" ${ASSETS:+"$ASSETS"} <<'EOF'
