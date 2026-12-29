@@ -20,7 +20,8 @@ int drawMenu(void *context, const ui::DrawContext &where) {
     auto &s = *static_cast<ui::PageRenderer::State *>(where.kit);
     const auto &v = *static_cast<const UiView *>(context);
     const int w = where.left + where.right, h = where.left + where.bottom;
-    auto *texture = orbitTexture(static_cast<unsigned>(w), static_cast<unsigned>(h), true);
+    auto *texture = orbitTexture(static_cast<unsigned>(w), static_cast<unsigned>(h),
+                                 v.appViewSelector ? ListArt : MenuArt);
     if (!texture) {
         return -1;
     }
@@ -50,13 +51,13 @@ int drawMenu(void *context, const ui::DrawContext &where) {
                       : rows == 4         ? 53
                                           : 45;
     const int top = tiles               ? 18
-                    : v.appViewSelector ? 49
+                    : v.appViewSelector ? 53
                                         : (270 - static_cast<int>(rows) * pitch) / 2;
     s.row_height = m.y(pitch);
     s.rows_in_sight = rows;
     d.rows = rows;
     d.first = first;
-    d.list = m.rect(278, 0, 442, 270);
+    d.list = v.appViewSelector ? m.rect(278, 45, 442, 215) : m.rect(278, 0, 442, 270);
     d.custom.area = m.rect(0, 0, 720, 270);
     d.lines.area = none();
     d.header.area = m.rect(0, 0, v.appViewSelector ? 720 : 277, 44);
@@ -91,9 +92,9 @@ int drawMenu(void *context, const ui::DrawContext &where) {
     }
     if (count > rows) {
         int length = static_cast<int>(rows * 198 / count);
-        int start = (v.appViewSelector ? 44 : 25) +
+        int start = (v.appViewSelector ? 53 : 25) +
                     static_cast<int>(first) * (198 - length) / static_cast<int>(count - rows);
-        if (!box(where.screen, m.x(705), m.y(v.appViewSelector ? 44 : 25), px(2), m.y(198), snow,
+        if (!box(where.screen, m.x(705), m.y(v.appViewSelector ? 53 : 25), px(2), m.y(198), snow,
                  LV_OPA_10, px(1)) ||
             !box(where.screen, m.x(705), m.y(start), px(2), m.y(length), coral, LV_OPA_COVER,
                  px(1))) {

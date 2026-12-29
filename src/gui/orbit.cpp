@@ -239,7 +239,7 @@ int draw(void *context, const ui::DrawContext &where) {
         return -1;
     }
     lv_image_set_src(bg, texture);
-    if (!dock(panel) || !lights(panel, *texture)) {
+    if (!drive(panel, *texture) || !dock(panel)) {
         return -1;
     }
     if (!panel.instruments() || !panel.title() || !panel.position() || !panel.button(657, false) ||
@@ -265,7 +265,8 @@ int draw(void *context, const ui::DrawContext &where) {
     d.row[0].key = hash_value(titleKey(v), s.p->name_tick);
     d.row[1].area = panel.bounds(519, 32, 157, 165);
     d.row[1].key = hash_text(hash_value(hash_value(kSeed, v.focus), tone(v)), v.items[v.focus]);
-    d.row[4].area = panel.bounds(376, 96, 152, 117);
+    d.row[1].key = planetKey(d.row[1].key, v);
+    d.row[4].area = roadBounds(panel);
     d.row[4].key = hash_value(kSeed, v.orbitPhase);
     d.row[2].area = panel.bounds(205, 196, 323, 74);
     d.row[2].key = dockKey(v);
@@ -277,10 +278,15 @@ int draw(void *context, const ui::DrawContext &where) {
 }
 } // namespace
 
+unsigned orbitTone(const UiView &v) {
+    return tone(v);
+}
+
 void orbitPage(const UiView &v, ui::Page &page, ui::Custom &custom) {
     custom.context = const_cast<UiView *>(&v);
     custom.draw = draw;
-    custom.key = hash_value(hash_value(titleKey(v), telemetryKey(v.telemetry)), v.orbitPhase);
+    custom.key =
+        planetKey(hash_value(hash_value(titleKey(v), telemetryKey(v.telemetry)), v.orbitPhase), v);
     page.line_count = 0;
     page.aside = NULL;
     page.custom = &custom;

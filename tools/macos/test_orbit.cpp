@@ -10,9 +10,62 @@
 #include "session.hpp"
 #include <cstdlib>
 #include <memory>
+
+bool prepareDemo();
+
+// Pipe the actual preview frames to an encoder. Never read a user's app folder.
+static int movie() {
+    using namespace nbt::gui;
+    unsetenv("NBT_SIM_APPS");
+    setenv("NBT_LANGUAGE", "ru", 1);
+    setenv("NBT_SIM_FRAME", "1280x480", 1);
+    auto session = std::make_shared<preview::Session>();
+    auto &s = *session;
+    if (!prepareDemo() || !s.start() || s.width != 1280 || s.height != 480) {
+        return 1;
+    }
+    nbt::ui::set_motion(false);
+    uint64_t now = 10000;
+    auto step = [&](uint64_t time) {
+        int result = s.tick(time);
+        assert(result == 0 || result == 1);
+    };
+    auto key = [&](char c) {
+        if (c == 'e') {
+            s.ui.press(KeySelect);
+            s.ui.release(KeySelect);
+        } else if (c == 'a' || c == 'd') {
+            s.ui.press(c == 'a' ? KeyUp : KeyDown);
+        }
+    };
+    for (const char *p = " aaeaeaaaaeaaedd"; *p; ++p) {
+        key(*p);
+        for (int i = 0; i < 10; ++i, now += 10) {
+            step(now);
+        }
+    }
+    assert(s.view.appGrid && !s.view.focus && s.view.appTiles == 5);
+    nbt::ui::set_motion(true);
+    for (unsigned i = 0; i < 300; ++i) {
+        if (i == 52 || i == 98 || i == 144 || i == 186 || i == 222 || i == 261 || i == 279) {
+            key('d');
+        }
+        if (i == 239) {
+            key('e');
+        }
+        step(now + i * 1000 / 30);
+        if (std::fwrite(s.pixels.data(), 1, s.pixels.size(), stdout) != s.pixels.size()) {
+            return 1;
+        }
+    }
+    assert(s.view.screen == Apps && s.view.appViewSelector && !s.view.appGrid);
+    return std::fflush(stdout) == 0 ? 0 : 1;
+}
 #endif
 
-int main() {
+int main(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
     using namespace nbt::gui;
 #ifdef NBT_MACOS_PREVIEW
     unsetenv("MRH_STOCK");
@@ -20,6 +73,9 @@ int main() {
     unsetenv("NBT_SIM_FRAME");
     unsetenv("NBT_SIM_ROOT");
     setenv("NBT_THEME", "orbit", 1);
+    if (argc == 2 && !strcmp(argv[1], "--demo")) {
+        return movie();
+    }
     setenv("NBT_SIM_APPS", "maps,music", 1);
     auto session = std::make_shared<preview::Session>();
     assert(session->start() && session->tick(10000) == 1 && session->view.orbit);
@@ -51,7 +107,7 @@ int main() {
         UiRenderer::invalidate();
         for (size_t i = 0; i < v.itemCount; ++i) {
             v.focus = i;
-            v.orbitPhase = static_cast<unsigned char>(i * 14);
+            v.orbitPhase = static_cast<uint32_t>(i * 2901);
             v.telemetry = i == 8 ? Telemetry()
                                  : Telemetry{static_cast<unsigned>(i * 32),
                                              static_cast<unsigned>(i + 3), true, false};
@@ -69,10 +125,41 @@ int main() {
         auto hit = [&](size_t x, size_t y) {
             return UiRenderer::itemAt(int(x * w / 720), int(y * h / 270));
         };
+        nbt::ui::set_motion(true);
+        menu.focus = 0;
+        // A tenth of a second at 36 km/h advances exactly one metre.
+        // Reverse must undo the same step, even across the unsigned wrap.
+        menu.telemetry = Telemetry{36, 2, true, false};
+        UiRenderer::prepare(menu, 700);
+        UiRenderer::prepare(menu, 800);
+        assert(menu.orbitPhase == 0u - 4096u);
+        menu.telemetry.gear = 5;
+        UiRenderer::prepare(menu, 900);
+        assert(menu.orbitPhase == 0);
+        menu.telemetry = Telemetry{86, 8, true, false};
+        UiRenderer::prepare(menu, 1000);
+        menu.focus = 1;
+        for (unsigned t : {1033u, 1250u, 1320u, 1850u}) {
+            if (t == 1320) {
+                menu.focus = 2;
+            }
+            UiRenderer::prepare(menu, t);
+            assert(menu.orbitPhase && (menu.planet.arc != 0) == (t < 1850));
+            capture();
+        }
+        nbt::ui::set_motion(false);
         menu.appGrid = false;
+        UiRenderer::prepare(menu, 1900);
+        assert(!menu.orbitPhase && !menu.planet.arc);
         menu.focus = 0;
         capture();
         assert(hit(657, 21) == 8 && hit(693, 21) == 7 && hit(355, 68) == 0);
+        assert(hit(657, 43) < 0 && hit(693, 43) < 0);
+        // Changing the controller's help line must leave the entire list untouched.
+        auto list = data;
+        std::strcpy(menu.lines[0], "OPTION to configure");
+        assert(renderer.render(menu, NULL, frame).ok() && data == list);
+        std::strcpy(menu.lines[0], "Connected");
         menu.focus = 6;
         capture();
         assert(hit(355, 225) == 6);

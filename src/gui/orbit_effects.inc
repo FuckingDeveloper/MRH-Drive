@@ -13,14 +13,14 @@ bool dock(const Scene &p) {
         lv_opa_t opacity = LV_OPA_COVER;
         auto at = cursor_place(s, 0x4d524844, p.bounds(centers[target] - 22, 211, 44, 44), p.x(135),
                                &opacity);
-        auto *ring = box(p.screen, at.x1, at.y1, at.x2 - at.x1 + 1, at.y2 - at.y1 + 1, snow,
+        auto *ring = box(p.screen, at.x1, at.y1, at.x2 - at.x1 + 1, at.y2 - at.y1 + 1, coral,
                          LV_OPA_10, p.y(15));
         if (!ring) {
             return false;
         }
         lv_obj_set_style_border_width(ring, ui::draw::px(1), 0);
         lv_obj_set_style_border_opa(ring, LV_OPA_70, 0);
-        lv_obj_set_style_border_color(ring, lv_color_hex(snow), 0);
+        lv_obj_set_style_border_color(ring, lv_color_hex(coral), 0);
         lv_obj_set_style_opa(ring, opacity, 0);
         s.next.cursor.area = at;
         s.next.cursor.key = hash_value(hash_value(kSeed, at.x1), opacity);
@@ -58,41 +58,38 @@ bool dock(const Scene &p) {
     return true;
 }
 
-bool lights(const Scene &p, const lv_image_dsc_t &scene) {
-    if (tone(p.v)) {
-        auto region = p.bounds(543, 34, 108, 108);
-        auto *image = planetImage(scene, region, tone(p.v));
-        if (image) {
-            auto *planet = lv_image_create(p.screen);
-            if (!planet) {
-                return false;
-            }
-            lv_image_set_src(planet, image);
-            lv_obj_set_pos(planet, region.x1, region.y1);
-        }
+uint32_t planetKey(uint32_t key, const UiView &v) {
+    for (auto weight : v.planet.mix) {
+        key = hash_value(key, weight);
     }
-    // A small glint follows the luminous edge of the road. No frame texture copies.
-    int phase = p.v.orbitPhase;
-    if (phase == 0 || phase >= 136) {
-        return true;
+    return hash_value(key, v.planet.arc);
+}
+
+lv_area_t roadBounds(const Scene &p) {
+    return p.bounds(98, 50, 418, 154);
+}
+
+bool layer(const Scene &p, const lv_area_t &region, const lv_image_dsc_t *image) {
+    if (!image) {
+        return true; // Static backdrop remains available under memory pressure.
     }
-    int x = 391 + phase * 119 / 136;
-    int y = 201 - phase * 89 / 136;
-    int fade = phase < 24 ? phase : phase > 112 ? 136 - phase : 24;
-    for (int k = 4; k > 0; --k) {
-        int shift = k * 2;
-        if (!box(p.screen, p.x(x - 2 - shift), p.y(y - 2 + (shift * 3) / 4), p.x(4), p.y(4),
-                 0xff8a82, static_cast<lv_opa_t>(fade * (5 - k) / 2), LV_RADIUS_CIRCLE)) {
-            return false;
-        }
+    auto *object = lv_image_create(p.screen);
+    if (!object) {
+        return false;
     }
-    for (int radius : {8, 4, 2, 1}) {
-        auto *glow = box(p.screen, p.x(x - radius), p.y(y - radius), p.x(2 * radius),
-                         p.y(2 * radius), radius > 1 ? 0xff5847 : 0xffefe1,
-                         static_cast<lv_opa_t>(fade * 9 / radius), LV_RADIUS_CIRCLE);
-        if (!glow) {
-            return false;
-        }
+    lv_image_set_src(object, image);
+    lv_obj_set_pos(object, region.x1, region.y1);
+    return true;
+}
+
+bool drive(const Scene &p, const lv_image_dsc_t &scene) {
+    auto region = roadBounds(p);
+    if (!layer(p, region, roadImage(scene, region, p.v.orbitPhase))) {
+        return false;
+    }
+    if (tone(p.v) || p.v.planet.arc) {
+        region = p.bounds(543, 34, 108, 108);
+        return layer(p, region, planetImage(scene, region, tone(p.v), p.v.planet));
     }
     return true;
 }

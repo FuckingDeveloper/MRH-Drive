@@ -11,7 +11,7 @@ import time
 def revision():
     sdk = Path(os.environ["NBT_SDK_DIR"])
     paths = [Path("tools/simulator.cpp"), Path("Makefile"),
-             Path("art/orbit.bgra.zst"), Path("art/orbit-menu.bgra.zst")]
+             Path("art/orbit.bgra.zst"), Path("art/orbit-menu.bgra.zst"), Path("art/orbit-list.bgra.zst")]
     for folder in (Path("tools/macos"), Path("src/gui"), Path("include/nbt/gui"), Path("src/model"), Path("include/nbt/model"),
                    sdk / "ui", sdk / "include/nbt/ui"):
         paths.extend(p for p in folder.rglob("*")

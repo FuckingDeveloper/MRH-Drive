@@ -50,17 +50,16 @@ struct Menu {
     }
     bool surface(int l, int t, int width, int height, bool selected, int radius = 13) const {
         const unsigned mark = v.appPicked ? 0xffbe55 : coral;
-        auto *obj = box(screen, x(l), y(t), x(width), y(height), selected ? 0xf6d9e1 : 0xc3c7ef,
-                        selected ? LV_OPA_20 : LV_OPA_10, y(radius));
+        auto *obj = box(screen, x(l), y(t), x(width), y(height), selected ? 0xe67a64 : 0x7d7398,
+                        selected ? LV_OPA_30 : LV_OPA_10, y(radius));
         if (!obj) {
             return false;
         }
-        lv_obj_set_style_bg_grad_color(obj, lv_color_hex(selected ? 0xabafdb : 0x383854), 0);
+        lv_obj_set_style_bg_grad_color(obj, lv_color_hex(selected ? 0x703738 : 0x282639), 0);
         lv_obj_set_style_bg_grad_dir(obj, LV_GRAD_DIR_HOR, 0);
-        lv_obj_set_style_border_color(
-            obj, lv_color_hex(selected ? (v.appPicked ? mark : snow) : 0xe7e6ff), 0);
+        lv_obj_set_style_border_color(obj, lv_color_hex(selected ? mark : 0xb4a1ad), 0);
         lv_obj_set_style_border_width(obj, selected ? px(1) : 1, 0);
-        lv_obj_set_style_border_opa(obj, selected ? LV_OPA_60 : LV_OPA_20, 0);
+        lv_obj_set_style_border_opa(obj, selected ? LV_OPA_70 : LV_OPA_20, 0);
         return true;
     }
     bool arrow(int l, int cy, bool back, unsigned ink) const {
@@ -84,7 +83,7 @@ struct Menu {
             return false;
         }
         if (v.appViewSelector) {
-            if (!surface(642, 6, 30, 30, v.focus == v.appTiles + 1, 15)) {
+            if (v.focus == v.appTiles + 1 && !surface(642, 6, 30, 30, true, 15)) {
                 return false;
             }
             for (int i = 0; i < 4; i++) {
@@ -119,8 +118,8 @@ struct Menu {
                 return false;
             }
         }
-        if (v.busy && !box(screen, x(v.appViewSelector ? 567 : 187), y(23), x(16), y(4), coral,
-                           LV_OPA_COVER, y(2))) {
+        if (v.busy && !box(screen, x(v.appViewSelector ? 567 : 187), y(v.appViewSelector ? 19 : 23),
+                           x(16), y(4), coral, LV_OPA_COVER, y(2))) {
             return false;
         }
         const auto link = s.p->header.link;
@@ -139,7 +138,7 @@ struct Menu {
         } else if (!caption(title, 24, 67, 246, font, snow)) {
             return false;
         }
-        if (v.lineCount) {
+        if (v.lineCount && (!v.appViewSelector || v.appPicked)) {
             char note[2 * kTextMax + 2];
             snprintf(note, sizeof(note), "%s%s%s", v.lines[0], v.lineCount > 1 ? " " : "",
                      v.lineCount > 1 ? v.lines[1] : "");
@@ -248,7 +247,7 @@ struct Menu {
                             active ? snow : 0xdeddec)) {
             return false;
         }
-        return arrow(l + width - 24, cy, false, active ? snow : 0xccc9e2);
+        return arrow(l + width - 24, cy, false, active ? coral : 0xc0adba);
     }
 };
 

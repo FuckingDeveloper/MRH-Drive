@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Optional offline art export. Both runtimes consume the same lossless texture.
-// clang++ -std=c++11 -fobjc-arc -framework Cocoa -framework CoreImage tools/export_orbit.mm -o
-// build/export-orbit build/export-orbit && magick build/orbit.png -depth 8 BGRA:- | zstd -18 -f -o
-// art/orbit.bgra.zst build/export-orbit menu && magick build/orbit-menu.png -depth 8 BGRA:- | zstd
-// -18 -f -o art/orbit-menu.bgra.zst
+// Run tools/export_drive.sh from the repository root.
 #import <Cocoa/Cocoa.h>
 #import <CoreImage/CoreImage.h>
 #include <cmath>
@@ -82,7 +79,7 @@ void ring(double x, double y, double r, double h, double thickness, double alpha
     ellipse(0, 0, r, h, 0xffccb9, alpha, thickness);
     CGContextRestoreGState(ctx);
 }
-void landscape(bool menu, NSBitmapImageRep *rep) {
+void landscape(bool menu, bool list, NSBitmapImageRep *rep) {
     if (menu) {
         [color(0x080916) set];
         NSRectFill(NSMakeRect(0, 0, 720, 270));
@@ -100,8 +97,8 @@ void landscape(bool menu, NSBitmapImageRep *rep) {
         gradient(NSMakeRect(300, 0, 240, 270), 0x080916, 0, 1, 0);
         gradient(NSMakeRect(540, 0, 180, 270), 0x080916, 1, .48, 0);
         gradient(NSMakeRect(0, 0, 540, 60), 0x080916, 1, 1, 0);
-        gradient(NSMakeRect(310, 0, 230, 270), 0x50418c, 0, .24, 0);
-        gradient(NSMakeRect(540, 0, 180, 270), 0x50418c, .24, 0, 0);
+        gradient(NSMakeRect(310, 0, 230, 270), 0x473343, 0, .16, 0);
+        gradient(NSMakeRect(540, 0, 180, 270), 0x473343, .16, 0, 0);
         gradient(NSMakeRect(0, 0, 720, 270), 0x47374f, 0, .18, 22);
         for (int i = 0; i < 180; ++i) {
             double x = fmod(711.29 * i * i + 54, 720.), y = fmod(i * 43.91 + 32, 177.);
@@ -109,9 +106,10 @@ void landscape(bool menu, NSBitmapImageRep *rep) {
         }
         CGContextFlush(NSGraphicsContext.currentContext.CGContext);
         optics::Plate(rep).sky();
-        optics::Plate(rep).lens(279, 10, 422, 250, 24, false);
+        const int top = list ? 45 : 10;
+        optics::Plate(rep).lens(279, top, 422, 260 - top, 22, false);
         [NSGraphicsContext saveGraphicsState];
-        CGContextTranslateCTM(NSGraphicsContext.currentContext.CGContext, 38, 0);
+        CGContextTranslateCTM(NSGraphicsContext.currentContext.CGContext, list ? 0 : 38, 0);
     } else {
         NSRect all = NSMakeRect(0, 0, 720, 270);
         image(@"tools/macos/art/landscapes.png", CGRectMake(4, 1, 1440, 540), all);
@@ -144,7 +142,7 @@ void landscape(bool menu, NSBitmapImageRep *rep) {
         }
         ellipse(528, 105, 1.8, 1.8, 0xffefdb, 1);
 
-        gradient(NSMakeRect(393, 216, .55, 34), 0xffffff, .32, .1, 90);
+        gradient(NSMakeRect(393, 216, .55, 34), 0xffc7ba, .26, .08, 90);
     }
     ellipse(35, 25, 7, 7, 0xf57b68, 1);
     ring(35, 25, 12, 3, .9, 1);
@@ -176,8 +174,9 @@ void landscape(bool menu, NSBitmapImageRep *rep) {
     }
 }
 } // namespace
-int main(int argc, char **) {
+int main(int argc, char **argv) {
     bool menu = argc > 1;
+    bool list = menu && !strcmp(argv[1], "list");
     @autoreleasepool {
         auto rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
                                                            pixelsWide:1440
@@ -195,12 +194,14 @@ int main(int argc, char **) {
         CGContextScaleCTM(ctx, 2, -2);
         [NSGraphicsContext
             setCurrentContext:[NSGraphicsContext graphicsContextWithCGContext:ctx flipped:YES]];
-        landscape(menu, rep);
+        landscape(menu, list, rep);
         [NSGraphicsContext setCurrentContext:nil];
         auto png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-        return
-            [png writeToFile:(menu ? @"build/orbit-menu.png" : @"build/orbit.png") atomically:YES]
-                ? 0
-                : 1;
+        return [png writeToFile:(list   ? @"build/orbit-list.png"
+                                 : menu ? @"build/orbit-menu.png"
+                                        : @"build/orbit.png")
+                     atomically:YES]
+                   ? 0
+                   : 1;
     }
 }

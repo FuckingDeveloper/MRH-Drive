@@ -36,7 +36,7 @@ struct Plate {
     }
     // Spill from the sky at the far side of the settings panel.
     void sky() {
-        const double blue[] = {48, 72, 194}, warm[] = {168, 92, 134};
+        const double blue[] = {43, 42, 94}, warm[] = {137, 55, 62};
         for (int j = 0; j < 540; ++j) {
             for (int i = 440; i < 1440; ++i) {
                 const double u = (i - 440.) / 1000., v = j / 540.;
@@ -54,7 +54,7 @@ struct Plate {
         }
     }
     void lens(double left, double top, double width, double height, double r, bool dock) {
-        const double white[] = {218, 227, 255}, violet[] = {75, 96, 255}, red[] = {255, 96, 92};
+        const double white[] = {153, 135, 174}, violet[] = {66, 58, 125}, red[] = {238, 83, 77};
         for (int j = int(top * 2); j < int(2 * (top + height)); ++j) {
             for (int i = int(left * 2); i < int(2 * (left + width)); ++i) {
                 const double x = i * .5 + .25, y = j * .5 + .25;
@@ -71,7 +71,7 @@ struct Plate {
                 double bend = pow(1 - clamp(d / (r * .94)), 3);
                 double edge = pow(fabs(.81 * nx + .58 * ny), 6);
                 double rim =
-                    exp(-sq((d - .30) / .36)) * (.035 + .8 * edge + .20 * bell(u / .17, v / .42));
+                    exp(-sq((d - .30) / .36)) * (.045 + .63 * edge + .22 * bell(u / .17, v / .42));
                 double shine = dock ? bell((u - .865) / .14, (v - .158 - .38 * (u - .86)) / .176)
                                     : bell((u - .90) / .10, (v - .18) / .26);
                 double caustic = dock ? bell((u - .867) / .147,
@@ -93,15 +93,15 @@ struct Plate {
                                      (4 - abs(k)) * (4 - abs(m)) / 256;
                         }
                     }
-                    double base = value * (width > 400 ? .70 : 1.14) +
-                                  white[c] * (.012 + glint * (width > 400 ? .36 : 1.)) +
-                                  violet[c] * blue * (width > 400 ? .50 : 1.) +
+                    double base = value * (width > 400 ? .64 : .93) +
+                                  white[c] * (.012 + glint * (width > 400 ? .36 : .58)) +
+                                  violet[c] * blue * (width > 400 ? .28 : .70) +
                                   red[c] * (dock ? .18 * bell((u - .55) / .17, v / .60)
                                                  : .15 * bell((u - .19) / .35, (v - .5) / .42));
                     double light =
-                        shine * (width > 400 ? .22 : .48) + caustic * .23 + .115 * bend * edge;
+                        shine * (width > 400 ? .065 : .105) + caustic * .12 + .085 * bend * edge;
                     double glass = base + (white[c] - base) * clamp(light);
-                    glass += (255 - glass) * rim;
+                    glass += (white[c] - glass) * rim;
                     int pos = at(i, j) + c;
                     dst[pos] = static_cast<unsigned char>(
                         255 * clamp((original[pos] + (glass - original[pos]) * clamp(d * 2 + .18)) /

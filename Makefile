@@ -119,12 +119,14 @@ $(BUILD_DIR):
 	mkdir -p $@
 
 # Orbit uses the same scene and the pinned SDK page layout on both targets.
+$(BUILD_DIR)/orbit-list.inc: art/orbit-list.bgra.zst tools/embed_orbit.py | $(BUILD_DIR)
+	python3 tools/embed_orbit.py $< $@
 $(BUILD_DIR)/orbit-menu.inc: art/orbit-menu.bgra.zst tools/embed_orbit.py | $(BUILD_DIR)
 	python3 tools/embed_orbit.py $< $@
 $(BUILD_DIR)/orbit.inc: art/orbit.bgra.zst tools/embed_orbit.py | $(BUILD_DIR)
 	python3 tools/embed_orbit.py $< $@
 ORBIT_TEXTURE_OBJ = $(foreach kind,host testing qnx,$(OBJ_DIR)/$(kind)/src/gui/orbit_texture.o)
-$(ORBIT_TEXTURE_OBJ): $(BUILD_DIR)/orbit.inc $(BUILD_DIR)/orbit-menu.inc
+$(ORBIT_TEXTURE_OBJ): $(BUILD_DIR)/orbit.inc $(BUILD_DIR)/orbit-menu.inc $(BUILD_DIR)/orbit-list.inc
 $(ORBIT_TEXTURE_OBJ): CPPFLAGS += -I$(BUILD_DIR)
 $(ORBIT_TEXTURE_OBJ): QNX_CXXFLAGS += -I$(BUILD_DIR)
 ORBIT_OBJ = $(foreach kind,host testing qnx,$(OBJ_DIR)/$(kind)/src/gui/orbit.o $(OBJ_DIR)/$(kind)/src/gui/orbit_menu.o)

@@ -9,7 +9,7 @@ CXXFLAGS := $(CFLAGS)
 include Makefile
 export CPLUS_INCLUDE_PATH := $(NBT_SDK_DIR)/third_party/OpenGL-Registry/api:$(NBT_SDK_DIR)/third_party/EGL-Registry/api
 
-native_src := $(addprefix src/gui/,telemetry hmi_hold orbit orbit_menu orbit_texture app_icons frame ui_renderer ui_view \
+native_src := $(addprefix src/gui/,telemetry hmi_hold orbit orbit_menu orbit_motion orbit_road orbit_texture app_icons frame ui_renderer ui_view \
  install_draw install_steps install_view text text_tables screen_window theme) \
  src/model/theme src/model/language src/core/system src/core/text src/storage/presentation \
  src/storage/path_open src/storage/path_policy src/storage/path_rules src/storage/managed_root \

@@ -45,6 +45,10 @@ NSString *tip(const UiView &v) {
         if (v.focus > v.appTiles) {
             return @"Нажми Enter, чтобы сменить вид меню.";
         }
+        if (v.orbit && !v.appGrid) {
+            return @"O — настройки и закрепление. Удерживай O для остановки, Enter — для "
+                   @"перемещения.";
+        }
         if (v.orbit && v.appGrid) {
             return @"O — закрепить через настройки. Справа два недавних. +/− скорость, G передача, "
                    @"X сигнал.";

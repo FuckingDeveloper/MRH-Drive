@@ -223,10 +223,7 @@ int UiRenderer::rowHeight() {
 }
 
 void UiRenderer::prepare(UiView &view, uint64_t now) {
-    view.orbitPhase = view.orbit && view.appGrid && view.appTiles && !view.modal.shown &&
-                              !view.installCard && ui::motion()
-                          ? static_cast<unsigned char>((now / 90) % 144)
-                          : 0;
+    animateDrive(view, now);
     const ViewItems items(view);
     ui::Dialog dialog;
     ui::Custom custom = ui::Custom();
