@@ -60,6 +60,15 @@ if sys.argv[1:] == ["info"]:
              f"pid = {{os.getpid()}}"]
     with open(os.environ["NBT_FAKE_WAL_TABLE"]) as table:
         lines += table.read().splitlines()
+    # Another WalControl's start after so many of this one's lines, once for each number there.
+    others = os.environ["NBT_FAKE_WAL_TABLE"] + ".others"
+    if os.path.exists(others):
+        with open(others) as names:
+            left = names.read().split()
+        if left:
+            lines.insert(int(left[0]), "[wal::libwal] version = 1004f, build date = x, pid = 1")
+        with open(others, "w") as names:
+            names.write(" ".join(left[1:]))
     with open(os.environ["NBT_TEST_WAL_EVENTS"], "ab") as out:
         out.write(b"".join(slog_event(line) for line in lines))
 """
@@ -319,6 +328,33 @@ class CarScreenTests(unittest.TestCase):
                          (2, "SCREEN unknown incomplete WalControl window table"))
         self.assertEqual(self.lines(self.wal).count("info"), 5)
         self.assertEqual([line for line in self.lines(self.wal) if line != "info"], [])
+
+    def others_ask(self, *after):
+        """Another program asks WalControl at the same time, once for each of `after`."""
+        Path(str(self.table) + ".others").write_text(" ".join(map(str, after)))
+
+    def test_two_programs_asking_at_once_are_told_apart(self):
+        # Before the first window, "no window" ended the application that had just come back;
+        # between two windows, the rest was missing: the camera's, as if it were not shown.
+        self.others_ask(1)
+        self.assertEqual(self.launcher("--screen-check"), (0, "SCREEN free"))
+        self.assertEqual(self.lines(self.wal), ["info"] * 2)
+        self.table.write_text(table_text([(0x100, 5, True), (0x41c, 2, True)]))
+        self.others_ask(1, 4)
+        self.assertEqual(self.launcher("--screen-check"), (1, "SCREEN busy 0x41c"))
+        self.assertEqual(self.lines(self.wal), ["info"] * 5)
+        self.others_ask(*[4] * 50)  # without end: unknown, and soon
+        code, said = self.launcher("--screen-check")
+        self.assertEqual((code, said.split(" (")[0]), (2, "SCREEN unknown incomplete WalControl window table"))
+        self.assertLessEqual(len(self.lines(self.wal)), 13)
+
+    def test_the_menu_is_shown_while_another_program_asks(self):
+        self.others_ask(1, 4, 1)
+        process = self.start()
+        self.wait_for(lambda: "4752 visible 1" in self.lines(self.wal))
+        self.assertNotIn("not shown", self.debug.read_text())
+        process.terminate()
+        process.wait(timeout=10)
 
     def test_the_volume_bar_is_drawn_over_the_menu(self):
         # No window of ours carries transparency here: the bar is put over the menu's frames
