@@ -29,12 +29,16 @@ void Dock::remove(Id *list, size_t n, size_t i) {
 }
 void Dock::start(const char *root) {
     data = Data();
-    persistent = root != NULL;
+    // Never replace an unreadable or unknown profile with the fallback pins.
+    mode = root ? Mode::ReadOnly : Mode::Memory;
     if (!root || !root_.initialize(root).ok()) {
         return;
     }
     auto f = root_.open(NBT_FS_MANAGER_DOCK, "manager", NULL, NBT_FS_READ);
     if (!f.get()) {
+        if (f.status().code() == ENOENT) {
+            mode = Mode::Writable;
+        }
         return;
     }
     char record[limit + 1];
@@ -76,10 +80,11 @@ void Dock::start(const char *root) {
     }
     next.ready = true;
     data = next;
+    mode = Mode::Writable;
 }
 bool Dock::save() const {
-    if (!persistent) {
-        return true;
+    if (mode != Mode::Writable) {
+        return mode == Mode::Memory;
     }
     char record[limit] = "v1\n";
     size_t n = 3;

@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -79,10 +80,26 @@ static void checkDock() {
     ui.outstanding = R_LIST;
     assert(!ui.reply("APPS\t4\ta\tb\td\tc", 3));
     check(1, 2, 0, 4, 0);
+    // An unreadable profile is not a first launch. A writable parent would
+    // still allow rename() over the original even with the file mode at 0000.
+    const std::string path = manager + "/dock";
+    if (geteuid() != 0) {
+        assert(!chmod(path.c_str(), 0000));
+        load();
+        check(1, 2, 3, 0, 0);
+        launch("d", "OK");
+        assert(!ui.appMenu.dock.toggle("e"));
+        assert(!chmod(path.c_str(), 0600));
+        load();
+        check(1, 2, 0, 4, 0);
+    }
     for (const char *bad : {"v1\n+b\n+b\n", "v1\n+../a\n", "v1\n+b", "v1\n+a\n+b\n+c\n+d\n"}) {
         std::ofstream(manager + "/dock") << bad;
         load();
         check(1, 2, 3, 0, 0);
+        launch("e", "OK");
+        std::ifstream saved(path);
+        assert(std::string(std::istreambuf_iterator<char>(saved), {}) == bad);
     }
     assert(!unlink((manager + "/dock").c_str()) && !unlink((state + "/manager/sync").c_str()));
     assert(!rmdir((state + "/manager").c_str()) && !rmdir(state.c_str()) &&

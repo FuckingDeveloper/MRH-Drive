@@ -25,7 +25,8 @@ private:
         bool ready = false;
     } data;
     storage::ManagedRoot root_;
-    bool persistent = false;
+    enum class Mode { Memory, ReadOnly, Writable };
+    Mode mode = Mode::Memory;
     bool save() const;
     static size_t find(const Id *list, size_t n, const char *id);
     static void remove(Id *list, size_t n, size_t i);
