@@ -170,7 +170,8 @@ core::Status patchedPackage(int fd, const Patch &patch, int baseFd, int outputFd
     unsigned char head[kPackageHeaderSize + NBT_MANIFEST_MAX + NBT_SIGNATURE_SIZE];
     const size_t size = static_cast<size_t>(patch.headSize);
     const off_t at = patch.segments - static_cast<off_t>(patch.headSize);
-    if (patch.manager || patch.headSize > sizeof(head) || at <= 0 || lseek(fd, at, SEEK_SET) != at ||
+    if (patch.manager || patch.headSize > sizeof(head) || at <= 0 ||
+        lseek(fd, at, SEEK_SET) != at ||
         !PackageStream::readExact(fd, core::Span<uint8_t>(head, size)).ok()) {
         return failure("invalid patch");
     }
