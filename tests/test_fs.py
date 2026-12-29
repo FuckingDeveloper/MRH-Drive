@@ -27,6 +27,19 @@ class PathPolicyTests(unittest.TestCase):
     def probe(self, command, app="test", tx="0" * 32):
         return subprocess.run([PROBE, self.root, command, app, tx], capture_output=True).returncode
 
+    def test_provision_dirs_undoes_only_its_own_directories(self):
+        (self.root / "data").mkdir(mode=0o700)
+        for parent in ("apps", "state"):
+            with self.subTest(parent=parent):
+                existing = self.root / parent / "partial"
+                existing.mkdir(mode=0o700)
+                original = set(self.root.rglob("*"))
+                self.assertEqual(self.probe("provision-dirs", "partial"), 1)
+                self.assertEqual(set(self.root.rglob("*")), original)
+                existing.rmdir()
+        self.assertEqual(self.probe("provision-dirs", "partial"), 0)
+        self.assertTrue((self.root / "apps/partial/bin").is_dir())
+
     def test_create_is_constrained_and_exclusive(self):
         self.assertEqual(self.probe("create"), 0)
         self.assertEqual((self.root / "state/test/upload").read_text(), "safe")

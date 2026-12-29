@@ -72,13 +72,31 @@ int nbt_fs_provision_dirs(nbt_fs *fs, const char *app) {
         errno = EPERM;
         return -1;
     }
-    for (size_t i = 0; i < count; ++i) {
-        if (nbt_fs_path(fs, nbt::storage::kProvisionDirs[i], app, NULL, path, sizeof(path)) ||
-            mkdir(path, 0700) || nbt::storage::SafePathOpen::privateDir(fs, path, false)) {
-            return -1;
+    size_t created = 0;
+    while (created < count) {
+        if (nbt_fs_path(fs, nbt::storage::kProvisionDirs[created], app, NULL, path, sizeof(path)) ||
+            mkdir(path, 0700)) {
+            break;
+        }
+        ++created;
+        if (nbt::storage::SafePathOpen::privateDir(fs, path, false)) {
+            break;
+        }
+        if (created == count) {
+            return 0;
         }
     }
-    return 0;
+    // A previous installation can own the path that failed. Undo only our
+    // successful mkdir calls, deepest first, and never remove file contents.
+    const int failure = errno;
+    while (created) {
+        const auto kind = nbt::storage::kProvisionDirs[--created];
+        if (!nbt_fs_path(fs, kind, app, NULL, path, sizeof(path))) {
+            (void)rmdir(path);
+        }
+    }
+    errno = failure;
+    return -1;
 }
 
 int nbt_fs_provision_create(nbt_fs *fs, nbt_fs_path_kind kind, const char *app, const char *tx) {

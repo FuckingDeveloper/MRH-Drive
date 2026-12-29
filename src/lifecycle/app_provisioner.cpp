@@ -121,32 +121,37 @@ int installBaseline(nbt_fs *fs, const char *app, const char *compat, const char 
     nbt_bridge_provider provider;
     char text[512 + NBT_BRIDGE_TEXT_MAX];
     char hash[65];
-    int lock = -1;
-    int created = 0;
     int result = -1;
     int n = 0;
-    const int operation = nbt_tx_manager_lock(fs);
-    if (operation < 0) {
+    core::UniqueFd operation(nbt_tx_manager_lock(fs));
+    if (!operation.valid()) {
         return fail(error, errorSize,
                     errno == EBUSY ? "manager update awaiting confirmation"
                                    : "manager operation is in progress");
     }
     memset(&provider, 0, sizeof(provider));
     if (package.bridge.major && activeProvider(fs, &provider)) {
-        fail(error, errorSize, "cannot verify active manager bridge");
-        goto done;
+        return fail(error, errorSize, "cannot verify active manager bridge");
     }
     if (nbt_bridge_check(&package.bridge, &provider, NULL, NULL, error, errorSize)) {
-        goto done;
+        return -1;
+    }
+    if (!nbt_app_bundled(app)) {
+        char names[NBT_APP_LIST_MAX][NBT_APP_NAME_MAX + 1];
+        const int count = nbt_fs_list_apps(fs, names);
+        if (count < 0 || count == NBT_APP_LIST_MAX) {
+            return fail(error, errorSize,
+                        count == NBT_APP_LIST_MAX || errno == ENOSPC
+                            ? "application limit reached"
+                            : "cannot list installed applications");
+        }
     }
     if (nbt_fs_provision_dirs(fs, app)) {
-        fail(error, errorSize, "cannot create application directories");
-        goto done;
+        return fail(error, errorSize, "cannot create application directories");
     }
-    created = 1;
-    lock = nbt_tx_lock(fs, app);
+    core::UniqueFd lock(nbt_tx_lock(fs, app));
     memset(&record, 0, sizeof(record));
-    if (lock < 0 || nbt_hex(package.payload_hash, 32, hash, sizeof(hash)) ||
+    if (!lock.valid() || nbt_hex(package.payload_hash, 32, hash, sizeof(hash)) ||
         (package.assets_size &&
          nbt_hex(package.assets_hash, 32, record.assets, sizeof(record.assets)))) {
         fail(error, errorSize, "cannot lock application");
@@ -175,13 +180,10 @@ int installBaseline(nbt_fs *fs, const char *app, const char *compat, const char 
     }
     result = 0;
 done:
-    if (lock >= 0) {
-        close(lock);
-    }
-    if (result && created && nbt_fs_provision_discard(fs, app)) {
+    lock.reset();
+    if (result && nbt_fs_provision_discard(fs, app)) {
         fail(error, errorSize, "provisioning failed and cleanup was incomplete");
     }
-    close(operation);
     nbt_clear(text, sizeof(text));
     return result;
 }

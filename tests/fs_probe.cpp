@@ -12,6 +12,9 @@ int main(int argc, char **argv) {
     if (argc != 5 || nbt_fs_init(&fs, argv[1], error, sizeof(error))) {
         return 2;
     }
+    if (!strcmp(argv[2], "provision-dirs")) {
+        return nbt_fs_provision_dirs(&fs, argv[3]) ? 1 : 0;
+    }
     if (!strcmp(argv[2], "setup-layout")) {
         return nbt_fs_setup_layout(&fs) ? 1 : 0;
     }

@@ -101,6 +101,25 @@ class AppFixture(unittest.TestCase):
 class AppProvisionTests(AppFixture):
     """The launcher's --provision-app: the operator's way to add an application."""
 
+    def test_application_limit_before_writing(self):
+        profiles = self.root / "trust/apps"
+        for name in [f"demo{i}" for i in range(15)] + ["manager-selftest-native"]:
+            profile = profiles / f"{name}.conf"
+            profile.write_bytes(b"NBTAPP1\ncompat=demo-1\n")
+            profile.chmod(0o600)
+        result = self.provision()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        before = self.tree()
+        other = self.packages["other-app"]
+        result = self.provision(package=other, app="other")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"application limit", result.stderr)
+        self.assertEqual(self.tree(), before)
+        self.assertEqual((self.root / "apps/test/bin/app").read_bytes(), self.payload)
+        (profiles / "demo0.conf").unlink()
+        result = self.provision(package=other, app="other")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_provisions_a_complete_baseline(self):
         result = self.provision()
         self.assertEqual((result.returncode, result.stdout), (0, b"PROVISIONED\n"), result.stderr)
