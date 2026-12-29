@@ -15,7 +15,7 @@ struct Timeline {
 void animateDrive(UiView &view, uint64_t now) {
     static Timeline clock;
     view.orbitPhase = 0;
-    if (!view.showsOrbitRoad() || view.modal.shown || !ui::motion()) {
+    if (!view.showsOrbitRoad() || !ui::motion()) {
         clock = Timeline();
         return;
     }
@@ -26,7 +26,7 @@ void animateDrive(UiView &view, uint64_t now) {
     }
     const auto &car = view.telemetry;
     const uint64_t dt = now - clock.last;
-    if (!car.hasSpeed || !car.speed || car.speed > 400) {
+    if (view.modal.shown || !car.hasSpeed || !car.speed || car.speed > 400) {
         clock.last = now;
     } else if (dt >= 32) {
         // km/h * milliseconds / 3600 = metres. Never replay a long stall.

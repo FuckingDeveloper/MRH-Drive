@@ -3,7 +3,7 @@
 
 namespace nbt {
 namespace gui {
-// The list shows a translated crop at the same scale as the home camera.
+// All inner menus show a translated crop at the same scale as the home camera.
 // Multiples of nine also land on whole pixels at 1280 x 480.
 enum { ListPan = 171, ListDrop = 27, ListRoadLeft = 16, ListRoadEnd = 276 };
 

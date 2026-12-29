@@ -17,6 +17,56 @@ void orbitDialog(ui::PageRenderer::State &s) {
 }
 namespace {
 using namespace orbit;
+// A short status fits below the tyres. Longer explanations (file usage,
+// status and the pre-test instructions) need the width of the glass panel.
+// Return the space reserved above the rows in logical coordinates.
+int notes(const Menu &m) {
+    auto &d = m.s.next;
+    const auto &v = m.v;
+    const auto *font = m.s.fonts.line;
+    d.lines.area = none();
+    if (!v.lineCount) {
+        return 0;
+    }
+    for (size_t i = 0; i < v.lineCount; ++i) {
+        d.lines.key = hash_text(d.lines.key, v.lines[i]);
+    }
+    const int line = lv_font_get_line_height(font);
+    lv_point_t size;
+    if (v.lineCount <= 2 && v.screen != SelfTest && v.screen != Status) {
+        char note[2 * kTextMax + 2];
+        snprintf(note, sizeof(note), "%s%s%s", v.lines[0], v.lineCount > 1 ? " " : "",
+                 v.lineCount > 1 ? v.lines[1] : "");
+        lv_text_get_size(&size, note, font, 0, 0, m.x(248), LV_TEXT_FLAG_NONE);
+        if (size.y <= line * 3 || v.screen == SettingsSections || v.appViewSelector) {
+            d.lines.area = m.rect(0, 209, 278, 61);
+            const bool single = size.y <= line;
+            if (note[0] &&
+                !ui::draw::paragraph(m.screen, note, font, snow, m.x(20), m.y(single ? 234 : 211),
+                                     m.x(248), single ? 1 : 3)) {
+                return -1;
+            }
+            return 0;
+        }
+    }
+    int top = m.y(26);
+    for (size_t i = 0; i < v.lineCount; ++i) {
+        if (!v.lines[i][0]) {
+            continue;
+        }
+        lv_text_get_size(&size, v.lines[i], font, 0, 0, m.x(366), LV_TEXT_FLAG_NONE);
+        if (top + size.y > m.y(204) ||
+            !ui::draw::paragraph(m.screen, v.lines[i], font, snow, m.x(306), top, m.x(366),
+                                 size.y / line)) {
+            return -1; // Keep the standard page if the instructions cannot fit.
+        }
+        top += size.y + m.y(4);
+    }
+    const int offset = (top * 270 + m.h - 1) / m.h - 10;
+    d.lines.area = m.rect(296, 20, 388, offset);
+    return offset;
+}
+
 int drawMenu(void *context, const ui::DrawContext &where) {
     auto &s = *static_cast<ui::PageRenderer::State *>(where.kit);
     const auto &v = *static_cast<const UiView *>(context);
@@ -36,52 +86,51 @@ int drawMenu(void *context, const ui::DrawContext &where) {
     lv_image_set_src(bg, texture);
     Menu m{s, where.screen, v, w, h};
     auto &d = s.next;
-    d.lines.area = none();
-    d.custom.area = m.rect(0, 0, 720, 270);
-    if (v.appViewSelector) {
-        // Only the left crop changes during travel. Keep the list and the
-        // selected app's status out of the per-frame invalidation.
-        d.custom.area = m.rect(ListRoadLeft, 50 + ListDrop, ListRoadEnd - ListRoadLeft, 154);
-        d.custom.key = hash_value(kSeed, v.orbitPhase);
-        if (!drawRoad(where.screen, *texture, d.custom.area, v)) {
-            return -1;
-        }
-        d.lines.area = m.rect(0, 209, 278, 61);
-        for (size_t i = 0; i < v.lineCount; ++i) {
-            d.lines.key = hash_text(d.lines.key, v.lines[i]);
-        }
-    }
-    if (!m.header()) {
+    // Every menu shares the same camera. Travel invalidates just this crop,
+    // independently of the heading, notes, glass and touch targets.
+    d.custom.area = m.rect(ListRoadLeft, 50 + ListDrop, ListRoadEnd - ListRoadLeft, 154);
+    d.custom.key = hash_value(kSeed, v.orbitPhase);
+    if (!drawRoad(where.screen, *texture, d.custom.area, v)) {
         return -1;
     }
+    const int offset = notes(m);
+    if (offset < 0 || !m.header()) {
+        return -1;
+    }
+    // A changed layout may also move the separators and the scroll track.
+    d.layout = hash_value(hash_value(d.layout, v.screen), offset);
     const bool tiles = v.screen == SettingsSections;
     const size_t count = s.p->item_count();
+    if (!count) {
+        return -1;
+    }
     size_t rows = tiles || count < 5 ? count : 5;
+    const int available = 234 - offset;
+    while (offset && rows > 1 && static_cast<int>(rows) * 40 > available) {
+        --rows;
+    }
     size_t first = v.focus < count ? v.focus / rows * rows : 0;
     if (first + rows > count) {
         first = count - rows;
     }
-    const int pitch = tiles               ? (rows == 7 ? 67 : 78)
-                      : v.appViewSelector ? 40
-                      : rows <= 3         ? 60
-                      : rows == 4         ? 53
-                                          : 45;
+    int pitch = tiles               ? (rows == 7 ? 67 : 78)
+                : v.appViewSelector ? 40
+                : rows <= 3         ? 60
+                : rows == 4         ? 53
+                                    : 45;
+    if (offset && static_cast<int>(rows) * pitch > available) {
+        pitch = available / static_cast<int>(rows);
+    }
     const int top = tiles               ? 18
                     : v.appViewSelector ? 53
-                                        : (270 - static_cast<int>(rows) * pitch) / 2;
+                                        : (270 + offset - static_cast<int>(rows) * pitch) / 2;
     s.row_height = m.y(pitch);
     s.rows_in_sight = rows;
     d.rows = rows;
     d.first = first;
     d.list = v.appViewSelector ? m.rect(278, 45, 442, 215) : m.rect(278, 0, 442, 270);
-    if (v.appViewSelector) {
-        // Our two top controls are fixed. The kit's standard sliding tabs
-        // are not drawn here and must not extend a road update to the header.
-        d.header.area = m.rect(550, 0, 170, 44);
-        d.header.key = header_key(*s.p);
-    } else {
-        d.header.area = m.rect(0, 0, 277, 44);
-    }
+    d.header.area = v.appViewSelector ? m.rect(550, 0, 170, 44) : m.rect(0, 0, 278, 88);
+    d.header.key = header_key(*s.p);
 
     for (size_t j = 0; j < rows; ++j) {
         const int n = static_cast<int>(j);
@@ -110,11 +159,12 @@ int drawMenu(void *context, const ui::DrawContext &where) {
         s.target(m.rect(left, t, width, height), Hit::kSlot, i);
     }
     if (count > rows) {
-        int length = static_cast<int>(rows * 198 / count);
-        int start = (v.appViewSelector ? 53 : 25) +
-                    static_cast<int>(first) * (198 - length) / static_cast<int>(count - rows);
-        if (!box(where.screen, m.x(705), m.y(v.appViewSelector ? 53 : 25), px(2), m.y(198), snow,
-                 LV_OPA_10, px(1)) ||
+        const int track = v.appViewSelector ? 53 : 25 + offset;
+        const int span = offset ? 220 - offset : 198;
+        const int length = static_cast<int>(rows) * span / static_cast<int>(count);
+        const int start =
+            track + static_cast<int>(first) * (span - length) / static_cast<int>(count - rows);
+        if (!box(where.screen, m.x(705), m.y(track), px(2), m.y(span), snow, LV_OPA_10, px(1)) ||
             !box(where.screen, m.x(705), m.y(start), px(2), m.y(length), coral, LV_OPA_COVER,
                  px(1))) {
             return -1;
@@ -125,45 +175,14 @@ int drawMenu(void *context, const ui::DrawContext &where) {
 } // namespace
 
 void orbitMenu(const UiView &v, ui::Page &page, ui::Custom &custom) {
-    if (!page.item_count() || v.lineCount > 2 || v.code[0] || v.progress >= 0 || v.spinner ||
-        page.art) {
-        return;
-    }
-    switch (v.screen) {
-    case Apps:
-        if (!v.appViewSelector || v.appGrid) {
-            return;
-        }
-        break;
-    case SettingsSections:
-        if (v.itemCount != 6 && v.itemCount != 7) {
-            return;
-        }
-        break;
-    case Choice:
-#ifdef NBT_MACOS_PREVIEW
-        if (v.itemCount == 12 && !strncmp(v.items[0], "apple design", 12)) {
-            return;
-        }
-#endif
-        break;
-    case Settings:
-    case LanguagePick:
-    case Shortcuts:
-    case ShortcutPick:
-    case PairMethod:
-    case Phones:
-    case Tools:
-        break;
-    default:
-        return;
-    }
+    // Empty phone/file menus still offer Back or Import and a status line.
+    page.art = NULL;
     auto key = hash_text(hash_value(kSeed, v.screen), v.title);
     for (size_t i = 0; i < v.lineCount; ++i) {
         key = hash_text(key, v.lines[i]);
     }
+    key = hash_value(key, v.orbitPhase);
     if (v.appViewSelector) {
-        key = hash_value(key, v.orbitPhase);
         for (size_t i = 0; i < v.appTiles; ++i) {
             key = hash_value(key, v.appIcons[i]);
         }

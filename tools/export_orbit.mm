@@ -2,7 +2,6 @@
 // Optional offline art export. Both runtimes consume the same lossless texture.
 // Run tools/export_drive.sh from the repository root.
 #import <Cocoa/Cocoa.h>
-#import <CoreImage/CoreImage.h>
 #include <cmath>
 #include <initializer_list>
 
@@ -48,32 +47,8 @@ void image(NSString *file, CGRect source, CGRect frame) {
     CGContextRestoreGState(ctx);
     CGImageRelease(img);
 }
-// Sample the scene before compositing the glass. Refraction, blur and edge
-// illumination are baked at 2x, never computed in the head unit's frame loop.
-void frost(NSRect r, double blur) {
-    auto ctx = NSGraphicsContext.currentContext.CGContext;
-    auto frame = CGBitmapContextCreateImage(ctx);
-    CIImage *input = [CIImage imageWithCGImage:frame];
-    CIImage *out = [[input imageByClampingToExtent] imageByApplyingFilter:@"CIGaussianBlur"
-                                                      withInputParameters:@{
-                                                          kCIInputRadiusKey : @(blur)
-                                                      }];
-    auto region =
-        CGRectMake(r.origin.x * 2, 540 - NSMaxY(r) * 2, r.size.width * 2, r.size.height * 2);
-    auto patch = [[CIContext contextWithOptions:@{
-        kCIContextUseSoftwareRenderer : @YES
-    }] createCGImage:out fromRect:region];
-    CGContextSaveGState(ctx);
-    CGContextTranslateCTM(ctx, NSMidX(r), NSMidY(r));
-    CGContextScaleCTM(ctx, 1.04, -1.06);
-    CGContextDrawImage(ctx, NSMakeRect(-NSWidth(r) / 2, -NSHeight(r) / 2, NSWidth(r), NSHeight(r)),
-                       patch);
-    CGContextRestoreGState(ctx);
-    CGImageRelease(patch);
-    CGImageRelease(frame);
-}
 void landscape(bool menu, bool list, int recent, NSBitmapImageRep *rep) {
-    if (list) {
+    if (menu) {
         using namespace nbt::gui;
         const NSRect all = NSMakeRect(0, 0, 720, 270);
         [color(0x060712) set];
@@ -81,40 +56,18 @@ void landscape(bool menu, bool list, int recent, NSBitmapImageRep *rep) {
         image(@"tools/macos/art/landscapes.png", CGRectMake(4, 1, 1440, 540),
               NSMakeRect(-ListPan, ListDrop, 720, 270));
         gradient(NSMakeRect(0, ListDrop, 720, 48), 0x060712, 1, 0, 90);
+        if (!list) {
+            // Keep the mountain ridge behind the heading faint. End before the moving crop.
+            gradient(NSMakeRect(0, 0, 720, 54), 0x060712, .12, .8, 90);
+            gradient(NSMakeRect(0, 54, 720, 22), 0x060712, .8, 0, 90);
+        }
         gradient(NSMakeRect(0, 177, 720, 93), 0x040411, 0, .98, 90);
         gradient(NSMakeRect(225, 0, 310, 270), 0x060712, 0, 1, 0);
         gradient(NSMakeRect(535, 0, 185, 270), 0x060712, 1, 1, 0);
         CGContextFlush(NSGraphicsContext.currentContext.CGContext);
-        optics::Plate(rep).lens(279, 45, 422, 215, 22, false);
-        return;
-    }
-    if (menu) {
-        [color(0x080916) set];
-        NSRectFill(NSMakeRect(0, 0, 720, 270));
-        image(@"tools/macos/art/landscapes.png", CGRectMake(4, 1, 1440, 540),
-              NSMakeRect(0, 0, 720, 270));
-        frost(NSMakeRect(0, 0, 720, 270), 32);
-        gradient(NSMakeRect(0, 0, 720, 270), 0x060612, .95, .20, 0);
-        gradient(NSMakeRect(0, 0, 720, 270), 0x301c32, 0, .25, 57);
-        image(@"tools/macos/art/landscapes.png", CGRectMake(4, 1, 1440, 540),
-              NSMakeRect(-150, 60, 690, 259));
-        gradient(NSMakeRect(0, 60, 540, 84), 0x080916, 1, 0, 90);
-        gradient(NSMakeRect(0, 160, 540, 110), 0x070817, 0, .98, 90);
-        gradient(NSMakeRect(0, 175, 540, 95), 0x060713, 0, .75, 90);
-        gradient(NSMakeRect(194, 0, 346, 270), 0x080916, 0, .54, 0);
-        gradient(NSMakeRect(300, 0, 240, 270), 0x080916, 0, 1, 0);
-        gradient(NSMakeRect(540, 0, 180, 270), 0x080916, 1, .48, 0);
-        gradient(NSMakeRect(0, 0, 540, 60), 0x080916, 1, 1, 0);
-        gradient(NSMakeRect(310, 0, 230, 270), 0x473343, 0, .16, 0);
-        gradient(NSMakeRect(540, 0, 180, 270), 0x473343, .16, 0, 0);
-        gradient(NSMakeRect(0, 0, 720, 270), 0x47374f, 0, .18, 22);
-        for (int i = 0; i < 180; ++i) {
-            double x = fmod(711.29 * i * i + 54, 720.), y = fmod(i * 43.91 + 32, 177.);
-            ellipse(x, y, i % 9 ? .36 : .7, i % 9 ? .36 : .7, 0xe4ddff, .35 * (1 - y / 180.));
-        }
-        CGContextFlush(NSGraphicsContext.currentContext.CGContext);
-        optics::Plate(rep).sky();
-        optics::Plate(rep).lens(279, 10, 422, 250, 22, false);
+        // The app list reserves a row above the glass for its two controls.
+        const int top = list ? 45 : 10;
+        optics::Plate(rep).lens(279, top, 422, 260 - top, 22, false);
         return;
     }
     NSRect all = NSMakeRect(0, 0, 720, 270);

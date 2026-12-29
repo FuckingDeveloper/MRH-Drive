@@ -3,7 +3,7 @@
 # Bake the shared 2x artwork and its two different menu safe areas.
 set -euo pipefail
 mkdir -p build
-clang++ -O2 -std=c++11 -fobjc-arc -Iinclude -framework Cocoa -framework CoreImage tools/export_orbit.mm -o build/export-orbit
+clang++ -O2 -std=c++11 -fobjc-arc -Iinclude -framework Cocoa tools/export_orbit.mm -o build/export-orbit
 for count in 0 1 2; do
     build/export-orbit "$count"
 done

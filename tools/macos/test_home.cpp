@@ -418,11 +418,21 @@ int main(int argc, char **argv) {
     assert(s.view.screen == SettingsSections);
     s.switchTheme(preview::Orbit);
     draw();
-    assert(s.view.orbit && !s.view.telemetry.simulated);
+    assert(s.view.showsOrbitRoad() && s.view.telemetry.simulated);
+    nbt::ui::set_motion(true);
+    draw();
+    const auto still = s.pixels;
+    now += 100;
+    draw();
+    const uint32_t distance = s.view.orbitPhase;
+    assert(distance && s.pixels != still);
     click(w * 350 / 720, h * 45 / 270);
     assert(s.view.screen == Settings);
     click(w * 390 / 720, h * 165 / 270);
-    assert(s.view.screen == LanguagePick);
+    assert(s.view.screen == LanguagePick && s.view.orbitPhase >= distance);
+    nbt::ui::set_motion(false);
+    draw();
+    assert(!s.view.orbitPhase);
     for (int i = 0; i < 10; ++i) {
         press(KeyDown);
     }
@@ -440,8 +450,8 @@ int main(int argc, char **argv) {
     assert(s.view.itemCount == 12);
     for (int i = 1; i <= 7; ++i) {
         assert(strstr(s.view.items[i], preview::name(static_cast<preview::Design>(i))));
-        int x = w * (1 + 2 * (i % 4)) / 8;
-        int y = (99 + 63 * (i / 4)) * scale;
+        int x = s.view.orbit ? w * 2 / 3 : w * (1 + 2 * (i % 4)) / 8;
+        int y = s.view.orbit ? h * (44 + 45 * i) / 270 : (99 + 63 * (i / 4)) * scale;
         assert(UiRenderer::itemAt(x, y) == i);
         click(x, y);
         assert(s.view.screen == Settings && preview::design() == i);

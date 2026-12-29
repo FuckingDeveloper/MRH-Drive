@@ -7,6 +7,36 @@ namespace nbt {
 namespace ui {
 const Palette &originalPalette(Theme theme);
 namespace page {
+static const Palette &samplePalette(size_t i) {
+    return i < preview::Designs ? preview::colors(static_cast<preview::Design>(i))
+                                : originalPalette(i == 10   ? kThemeMini
+                                                  : i == 11 ? kThemeSupra
+                                                            : kThemeBmw);
+}
+
+static bool placeImage(lv_obj_t *parent, const lv_image_dsc_t *img, int x, int y) {
+    auto *tile = lv_image_create(parent);
+    if (!tile) {
+        return false;
+    }
+    lv_image_set_src(tile, img);
+    lv_obj_set_pos(tile, x, y);
+    return true;
+}
+
+bool themeSample(lv_obj_t *parent, size_t index, int x, int y, int w, int h) {
+    if (const auto *img = preview::thumbnail(static_cast<int>(index), w, h)) {
+        return placeImage(parent, img, x, y);
+    }
+    // Stock themes have no artwork. Show their actual panel and focus colours.
+    const auto &p = samplePalette(index);
+    return draw::box(parent, x, y, w, h, p.panel, LV_OPA_COVER, h / 8) &&
+           draw::box(parent, x + w / 12, y + h / 5, w * 5 / 6, h / 4, p.highlight, LV_OPA_COVER,
+                     1) &&
+           draw::box(parent, x + w / 12, y + h / 5, w / 18, h / 4, p.accent, LV_OPA_COVER, 1) &&
+           draw::box(parent, x + w / 12, y + h * 2 / 3, w / 2, h / 10, p.muted, LV_OPA_COVER, 1);
+}
+
 int swatches(PageRenderer::State &s, lv_obj_t *parent, int left, int top, int width, int height) {
     using draw::px;
     const auto &p = *s.p;
@@ -21,10 +51,7 @@ int swatches(PageRenderer::State &s, lv_obj_t *parent, int left, int top, int wi
         p.items->get(i, item);
         const int x = left + (i % 4) * (w + gap), y = top + (i / 4) * (h + gap);
         const bool custom = i < preview::Designs;
-        const auto &sample = custom ? preview::colors(static_cast<preview::Design>(i))
-                                    : originalPalette(i == 10   ? kThemeMini
-                                                      : i == 11 ? kThemeSupra
-                                                                : kThemeBmw);
+        const auto &sample = samplePalette(i);
         const bool focused = p.focus == i;
         if (!glass(parent, x, y, w, h, px(9), focused ? s.colors.highlight : s.colors.panel,
                    LV_OPA_90, focused)) {
@@ -32,13 +59,8 @@ int swatches(PageRenderer::State &s, lv_obj_t *parent, int left, int top, int wi
         }
         const int inset = px(3);
         auto *img = custom ? preview::thumbnail(i, w - 2 * inset, h - 2 * inset) : nullptr;
-        if (img) {
-            auto *tile = lv_image_create(parent);
-            if (!tile) {
-                return -1;
-            }
-            lv_image_set_src(tile, img);
-            lv_obj_set_pos(tile, x + inset, y + inset);
+        if (img && !placeImage(parent, img, x + inset, y + inset)) {
+            return -1;
         }
         const int baseline = y + (img ? h - px(6) - lv_font_get_line_height(s.fonts.line)
                                       : (h - lv_font_get_line_height(s.fonts.line)) / 2);

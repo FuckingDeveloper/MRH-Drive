@@ -23,7 +23,7 @@
 bool prepareDemo();
 
 // Pipe the actual preview frames to an encoder. Never read a user's app folder.
-static int movie() {
+static int movie(bool menus) {
     using namespace nbt::gui;
     unsetenv("NBT_SIM_APPS");
     setenv("NBT_LANGUAGE", "ru", 1);
@@ -45,12 +45,24 @@ static int movie() {
     CHECK(s.view.appGrid && !s.view.focus && s.view.appTiles == 5);
     CHECK(!s.view.dock[3] && !s.view.dock[4]);
     nbt::ui::set_motion(true);
-    // Launch Test, then Music from the list. Return home after each to show
-    // all three widths using actual controller replies and touch targets.
+    // Exercise the same controls as the interactive preview. Each take lasts 10 s.
+    const struct Event {
+        unsigned frame;
+        Key key;
+    } navigation[] = {{80, KeySelect},  {106, KeyDown},   {122, KeyDown},
+                      {140, KeySelect}, {180, KeyBack},   {196, KeyBack},
+                      {215, KeyDown},   {232, KeySelect}, {275, KeyBack}};
     for (unsigned i = 0; i < 300; ++i) {
-        if (i == 45 || i == 109 || i == 150 || i == 212) {
-            s.click(657 * s.width / 720, 21 * s.height / 270);
+        if (menus ? (i == 0 || i == 36) : (i == 45 || i == 109 || i == 150 || i == 212)) {
+            s.click((menus && i ? 693 : 657) * s.width / 720, 21 * s.height / 270);
             s.ui.release(KeySelect);
+        } else if (menus) {
+            for (const auto &event : navigation) {
+                if (event.frame == i) {
+                    s.ui.press(event.key);
+                    s.ui.release(event.key);
+                }
+            }
         } else if (i == 96 || i == 195) {
             s.ui.press(KeySelect);
             s.ui.release(KeySelect);
@@ -61,17 +73,21 @@ static int movie() {
             s.ui.press(KeyUp);
         }
         step(now + i * 1000 / 30);
-        if (i == 72 || i == 168) {
+        if (menus) {
+            CHECK(!i || (s.view.showsOrbitRoad() && s.view.orbitPhase));
+            CHECK(i != 160 || s.view.screen == LanguagePick);
+        } else if (i == 72 || i == 168) {
             CHECK(!s.view.appGrid && s.view.showsOrbitRoad() && s.view.orbitPhase);
-        }
-        if (i == 130) {
+        } else if (i == 130) {
             CHECK(s.view.appGrid && s.view.dock[3] == 5 && !s.view.dock[4]);
         }
         if (std::fwrite(s.pixels.data(), 1, s.pixels.size(), stdout) != s.pixels.size()) {
             return 1;
         }
     }
-    CHECK(s.view.screen == Apps && s.view.appGrid && s.view.dock[3] == 4 && s.view.dock[4] == 5);
+    CHECK(menus ? s.view.screen == SettingsSections
+                : s.view.screen == Apps && s.view.appGrid && s.view.dock[3] == 4 &&
+                      s.view.dock[4] == 5);
     return std::fflush(stdout) == 0 ? 0 : 1;
 }
 #endif
@@ -86,8 +102,8 @@ int main(int argc, char **argv) {
     unsetenv("NBT_SIM_FRAME");
     unsetenv("NBT_SIM_ROOT");
     setenv("NBT_THEME", "orbit", 1);
-    if (argc == 2 && !strcmp(argv[1], "--demo")) {
-        return movie();
+    if (argc == 2 && (!strcmp(argv[1], "--demo") || !strcmp(argv[1], "--demo-menus"))) {
+        return movie(!strcmp(argv[1], "--demo-menus"));
     }
     setenv("NBT_SIM_APPS", "maps,music", 1);
     auto session = std::make_shared<preview::Session>();
@@ -244,6 +260,11 @@ int main(int argc, char **argv) {
         menu.focus = 6;
         capture(menu);
         CHECK(hit(355, 225) == 6);
+        nbt::ui::set_motion(true);
+        menu.telemetry = Telemetry{36, 5, true, false};
+        UiRenderer::prepare(menu, 2400);
+        UiRenderer::prepare(menu, 2500);
+        CHECK(menu.orbitPhase == 4096);
         menu.screen = SettingsSections;
         menu.appViewSelector = false;
         menu.appTiles = 0;
@@ -257,6 +278,8 @@ int main(int argc, char **argv) {
         }
         for (size_t i = 0; i < 7; ++i) {
             menu.focus = i;
+            UiRenderer::prepare(menu, 2600 + 100 * i);
+            CHECK(menu.orbitPhase == (i + 2) * 4096);
             capture(menu);
             CHECK(hit(350 + 210 * (i % 2), 35 + 67 * (i / 2)) == static_cast<int>(i));
             CHECK(UiRenderer::backAt(int(31 * w / 720), int(25 * h / 270)));
@@ -267,6 +290,8 @@ int main(int argc, char **argv) {
         std::strcpy(menu.title, "Display");
         std::strcpy(menu.items[0], "Theme: Night vision");
         std::strcpy(menu.items[1], "Language: English");
+        UiRenderer::prepare(menu, 3300);
+        CHECK(menu.orbitPhase == 9 * 4096);
         capture(menu);
         CHECK(hit(430, 105) == 0 && hit(430, 165) == 1);
         menu.modal.shown = 1;
@@ -274,7 +299,10 @@ int main(int argc, char **argv) {
         std::strcpy(menu.modal.title, "Settings");
         std::strcpy(menu.modal.text, "Saved");
         std::strcpy(menu.modal.items[0], "OK");
+        UiRenderer::prepare(menu, 3400);
+        CHECK(menu.orbitPhase == 9 * 4096);
         capture(menu);
+        nbt::ui::set_motion(false);
         CHECK(!UiRenderer::backAt(int(31 * w / 720), int(25 * h / 270)));
         CHECK(frames == 24);
     }

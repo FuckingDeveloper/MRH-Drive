@@ -45,6 +45,35 @@ const char *screenName(Screen screen) {
                                                                             : "unknown";
 }
 
+// The renderer, vehicle data lease and simulator must agree on the active scene.
+bool UiView::showsOrbitRoad() const {
+    if (!orbit || installCard || !itemCount || code[0] || progress >= 0 || spinner) {
+        return false;
+    }
+    if (appViewSelector) {
+        return screen == Apps && appTiles && (appGrid || lineCount <= 2);
+    }
+    switch (screen) {
+    case SettingsSections:
+        return itemCount == 6 || itemCount == 7;
+    case Settings:
+    case Choice:
+    case LanguagePick:
+    case Shortcuts:
+    case ShortcutPick:
+    case PairMethod:
+    case Phones:
+    case Files:
+    case UsbFiles:
+    case Tools:
+    case Status:
+    case SelfTest:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void UiView::setErrorMessage(const char *message) {
     *this = UiView();
     screen = Error;

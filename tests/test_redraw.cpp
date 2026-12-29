@@ -178,6 +178,8 @@ void appMenuSteps(int theme, std::vector<Step> &steps) {
     v.orbit = true;
     v.screen = SettingsSections;
     steps.push_back(Step{"Orbit sections", v, false});
+    v.orbitPhase += 4096;
+    steps.push_back(Step{"Orbit menu moving", v, false});
     v.focus = 1;
     steps.push_back(Step{"Orbit controller", v, false});
     v.focus = 6;
@@ -186,8 +188,23 @@ void appMenuSteps(int theme, std::vector<Step> &steps) {
     v.focus = 0;
     strcpy(v.items[0], "Language: English");
     steps.push_back(Step{"Orbit preferences", v, false});
+    v.orbitPhase += 4096;
+    steps.push_back(Step{"Orbit menu moving", v, false});
     v.focus = 1;
     steps.push_back(Step{"Orbit preferences next", v, false});
+    strcpy(v.title, "Display and input");
+    steps.push_back(Step{"Orbit heading only", v, false});
+    v.lineCount = 1;
+    strcpy(v.lines[0], "Changes saved");
+    steps.push_back(Step{"Orbit note only", v, false});
+    v.lineCount = 3;
+    strcpy(v.lines[1], "Changes will take effect at next launch");
+    strcpy(v.lines[2], "Autostart paused");
+    steps.push_back(Step{"Orbit extended note", v, false});
+    v.orbitPhase += 4096;
+    steps.push_back(Step{"Orbit menu moving", v, false});
+    v.lineCount = 0;
+    steps.push_back(Step{"Orbit note removed", v, false});
     v.modal.shown = 1;
     strcpy(v.modal.title, "Orbit");
     strcpy(v.modal.items[0], "OK");
@@ -407,7 +424,7 @@ void test_partial(size_t width, size_t height, int theme) {
             CHECK(UiRenderer::backAt(static_cast<int>(width * 31 / 720),
                                      static_cast<int>(height * 25 / 270)) ==
                   (s.view.screen != Apps && !s.view.modal.shown));
-            if (!strcmp(s.what, "Orbit list moving")) {
+            if (!strcmp(s.what, "Orbit list moving") || !strcmp(s.what, "Orbit menu moving")) {
                 CHECK(changed.width && changed.x + changed.width < width * 2 / 5);
                 CHECK(before != pixels);
             }

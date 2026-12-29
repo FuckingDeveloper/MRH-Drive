@@ -41,7 +41,33 @@ static void hold(UiController &ui, Key key) {
     ui.release(key);
 }
 
+static void roadMenus() {
+    UiView v = {};
+    v.orbit = true;
+    v.progress = -1;
+    v.itemCount = 1;
+    for (Screen screen : {Settings, Choice, LanguagePick, Shortcuts, ShortcutPick, PairMethod,
+                          Phones, Files, UsbFiles, Tools, Status, SelfTest}) {
+        v.screen = screen;
+        CHECK(v.showsOrbitRoad());
+    }
+    for (Screen screen : {Pairing, PhoneConfirm, Progress, Uninstall, SelfTestRun, FileDelete}) {
+        v.screen = screen;
+        CHECK(!v.showsOrbitRoad());
+    }
+    v.screen = Settings;
+    v.orbit = false;
+    CHECK(!v.showsOrbitRoad());
+    v.orbit = true;
+    v.progress = 50;
+    CHECK(!v.showsOrbitRoad());
+    v.progress = -1;
+    v.itemCount = 0;
+    CHECK(!v.showsOrbitRoad());
+}
+
 int main() {
+    roadMenus();
     const unsigned columns[] = {1, 1, 2, 3, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5};
     for (size_t i = 0; i < sizeof(columns) / sizeof(columns[0]); ++i) {
         CHECK(appColumns(i) == columns[i]);

@@ -178,10 +178,12 @@ void toPage(const UiView &v, const ViewItems &items, ui::Dialog &dialog, ui::Cus
         dialog.focus = v.modal.focus;
         page.dialog = &dialog;
     }
-    if (allowOrbit && v.orbit && v.screen == Apps && v.appGrid && v.appTiles && !v.installCard) {
-        orbitPage(v, page, custom);
-    } else if (allowOrbit && v.orbit && !v.installCard) {
-        orbitMenu(v, page, custom);
+    if (allowOrbit && v.showsOrbitRoad()) {
+        if (v.appGrid) {
+            orbitPage(v, page, custom);
+        } else {
+            orbitMenu(v, page, custom);
+        }
     }
     if (v.installCard) {
         custom.draw = drawInstall;

@@ -34,25 +34,6 @@ struct Plate {
         return (1 - v) * ((1 - u) * p(i, j) + u * p(i + 1, j)) +
                v * ((1 - u) * p(i, j + 1) + u * p(i + 1, j + 1));
     }
-    // Spill from the sky at the far side of the settings panel.
-    void sky() {
-        const double blue[] = {43, 42, 94}, warm[] = {137, 55, 62};
-        for (int j = 0; j < 540; ++j) {
-            for (int i = 440; i < 1440; ++i) {
-                const double u = (i - 440.) / 1000., v = j / 540.;
-                const double k = v - (.48 + .22 * cos(u * 5.2) - .18 * u);
-                double a = clamp(u * 3) *
-                           (.34 * bell((u - .64) / .4, (k - .10) / .32) + .37 * exp(-fabs(k) * 18));
-                double b = .58 * bell((u - .36) / .3, (k + .08) / .12) +
-                           .36 * bell((u - .89) / .26, (k - .70) / .32);
-                for (int c = 0; c < 3; ++c) {
-                    int pos = at(i, j) + c;
-                    dst[pos] = static_cast<unsigned char>(
-                        std::min(255., original[pos] + a * blue[c] + b * warm[c]));
-                }
-            }
-        }
-    }
     void lens(double left, double top, double width, double height, double r, bool dock) {
         const double white[] = {153, 135, 174}, violet[] = {66, 58, 125}, red[] = {238, 83, 77};
         for (int j = int(top * 2); j < int(2 * (top + height)); ++j) {

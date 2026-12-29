@@ -5,6 +5,9 @@
 #include "nbt/gui/section_paths.hpp"
 #include "nbt/gui/text.hpp"
 #include "page_state.hpp"
+#ifdef NBT_MACOS_PREVIEW
+#include "menus.hpp"
+#endif
 #include <stdio.h>
 #include <string.h>
 
@@ -17,7 +20,7 @@ using ui::draw::box;
 using ui::draw::label;
 using ui::draw::px;
 using ui::draw::text_width;
-const unsigned snow = 0xf8f8ff, coral = 0xff9982, muted = 0xb9bace;
+const unsigned snow = 0xf8f8ff, coral = 0xff9982, muted = 0xd5d5e0;
 
 struct Menu {
     ui::PageRenderer::State &s;
@@ -49,12 +52,9 @@ struct Menu {
         return obj != NULL;
     }
     bool surface(int l, int t, int width, int height, bool selected, int radius = 13) const {
-        const unsigned accent = v.appViewSelector ? 0xff9078 : coral;
-        const unsigned mark = v.appPicked ? 0xffbe55 : accent;
-        const lv_opa_t fill = v.appViewSelector ? LV_OPA_20 : LV_OPA_30;
-        const lv_opa_t edge = v.appViewSelector ? LV_OPA_COVER : LV_OPA_70;
+        const unsigned mark = v.appPicked ? 0xffbe55 : 0xff9078;
         auto *obj = box(screen, x(l), y(t), x(width), y(height), selected ? 0xe67a64 : 0x7d7398,
-                        selected ? fill : LV_OPA_10, y(radius));
+                        selected ? LV_OPA_20 : LV_OPA_10, y(radius));
         if (!obj) {
             return false;
         }
@@ -62,7 +62,7 @@ struct Menu {
         lv_obj_set_style_bg_grad_dir(obj, LV_GRAD_DIR_HOR, 0);
         lv_obj_set_style_border_color(obj, lv_color_hex(selected ? mark : 0xb4a1ad), 0);
         lv_obj_set_style_border_width(obj, selected ? px(1) : 1, 0);
-        lv_obj_set_style_border_opa(obj, selected ? edge : LV_OPA_20, 0);
+        lv_obj_set_style_border_opa(obj, selected ? LV_OPA_COVER : LV_OPA_20, 0);
         return true;
     }
     bool arrow(int l, int cy, bool back, unsigned ink) const {
@@ -133,28 +133,18 @@ struct Menu {
         }
         if (!v.appViewSelector) {
             if (text_width(v.title, s.fonts.item) > x(246)) {
-                if (!ui::draw::paragraph(screen, v.title, s.fonts.item, snow, x(24), y(49), x(246),
+                if (!ui::draw::paragraph(screen, v.title, s.fonts.item, snow, x(24), y(41), x(246),
                                          2)) {
                     return false;
                 }
-            } else if (!caption(v.title, 24, 67, 246,
+            } else if (!caption(v.title, 24, 58, 246,
                                 text_width(v.title, s.fonts.title) <= x(246) ? s.fonts.title
                                                                              : s.fonts.item,
                                 snow)) {
                 return false;
             }
         }
-        if (!v.lineCount) {
-            return true;
-        }
-        char note[2 * kTextMax + 2];
-        snprintf(note, sizeof(note), "%s%s%s", v.lines[0], v.lineCount > 1 ? " " : "",
-                 v.lineCount > 1 ? v.lines[1] : "");
-        const bool single = v.appViewSelector && text_width(note, s.fonts.line) <= x(248);
-        const int top = !v.appViewSelector ? 195 : single ? 234 : 211;
-        return !note[0] ||
-               ui::draw::paragraph(screen, note, s.fonts.line, v.appViewSelector ? snow : muted,
-                                   x(v.appViewSelector ? 20 : 24), y(top), x(248), single ? 1 : 3);
+        return true;
     }
     bool symbol(int cx, int cy, int index, unsigned ink) const {
         static lv_point_precise_t points[6][3][12];
@@ -189,7 +179,7 @@ struct Menu {
         if (index == 6) {
             return caption(v.items[index], l, cy, width, s.fonts.line, active ? snow : muted, true);
         }
-        if (!symbol(l + 26, cy, static_cast<int>(index), active ? snow : 0xd2d4f5)) {
+        if (!symbol(l + 26, cy, static_cast<int>(index), active ? snow : 0xe9e9fa)) {
             return false;
         }
         if (text_width(v.items[index], s.fonts.line) > x(width - 56)) {
@@ -230,6 +220,15 @@ struct Menu {
                 return false;
             }
         }
+#ifdef NBT_MACOS_PREVIEW
+        // Keep the Mac theme samples in the same scrolling rows as the head unit.
+        if (v.screen == Choice && v.itemCount == 12 && !strncmp(v.items[0], "apple design", 12)) {
+            if (!ui::page::themeSample(screen, index, x(left), y(cy - 16), x(84), y(32))) {
+                return false;
+            }
+            left += 96;
+        }
+#endif
         const int room = l + width - left - (v.appViewSelector ? 57 : 40);
         const char *value =
             (v.screen == Settings || v.screen == Shortcuts) ? strstr(v.items[index], ": ") : NULL;
@@ -250,16 +249,10 @@ struct Menu {
                                      y(cy) - lv_font_get_line_height(s.fonts.line), x(room), 2)) {
                 return false;
             }
-        } else if (!caption(v.items[index], left, cy, room, s.fonts.item,
-                            v.appViewSelector ? 0xf6f5ff
-                            : active          ? snow
-                                              : 0xdeddec)) {
+        } else if (!caption(v.items[index], left, cy, room, s.fonts.item, 0xf6f5ff)) {
             return false;
         }
-        return arrow(l + width - 24, cy, false,
-                     active              ? coral
-                     : v.appViewSelector ? 0xd5d5e0
-                                         : 0xc0adba);
+        return arrow(l + width - 24, cy, false, active ? coral : muted);
     }
 };
 
