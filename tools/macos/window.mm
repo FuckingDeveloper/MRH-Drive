@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #import "help.hpp"
+#include "nbt/gui/text.hpp"
 #include "nbt/ui/motion.hpp"
 #include "session.hpp"
 #import <Cocoa/Cocoa.h>
@@ -143,6 +144,7 @@ static void quitPreview(int) {
 @property(nonatomic, strong) NSBitmapImageRep *image;
 @property(nonatomic, strong) PreviewHelp *help;
 @property(nonatomic, assign) double wheel;
+@property(nonatomic, copy) NSString *mode;
 @end
 
 @implementation PreviewView
@@ -159,7 +161,18 @@ static void quitPreview(int) {
 - (void)refresh:(NSTimer *)timer {
     const int result = stopping ? 2 : self.session->tick();
     if (result == 1) {
-        self.image = bitmap(*self.session);
+        const Session &s = *self.session;
+        NSString *mode = !s.view.telemetry.simulated ? @"Preview"
+                         : currentLanguage() == nbt::model::LangRu ? @"ДЕМО" : @"DEMO";
+        if (![self.mode isEqualToString:mode]) {
+            self.mode = mode;
+            self.window.title = [NSString stringWithFormat:@"NBT EVO   /   %d × %d   ·   %@",
+                                                           s.width, s.height, mode];
+            if (getenv("MRH_TRACE")) {
+                fprintf(stderr, "Window title: %s\n", self.window.title.UTF8String);
+            }
+        }
+        self.image = bitmap(s);
         [self.help updateSession:*self.session];
         [self setNeedsDisplay:YES];
         if (getenv("MRH_TRACE")) {
@@ -251,7 +264,6 @@ static int window(Session &s) {
                       defer:NO];
     win.releasedWhenClosed = NO;
     win.tabbingMode = NSWindowTabbingModeDisallowed;
-    win.title = [NSString stringWithFormat:@"NBT EVO   /   %d × %d   ·   Preview", s.width, s.height];
     win.contentAspectRatio = NSMakeSize(s.width, s.height);
     win.contentMinSize = NSMakeSize(s.width / 3.0, s.height / 3.0);
     PreviewView *panel = [[PreviewView alloc] initWithFrame:rect];

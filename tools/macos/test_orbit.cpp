@@ -136,7 +136,16 @@ int main(int argc, char **argv) {
             v.appPicked = i == 2;
             capture(v);
             CHECK(hit(657, 21) == 8 && hit(693, 21) == 7);
+            CHECK(hit(40, 110) < 0 && hit(40, 233) < 0);
+            CHECK(hit(40, 22) == (i < v.appTiles ? int(i) : -1));
             if (!i) {
+                CHECK(hit(160, 22) == 0 && hit(540, 22) < 0);
+                // Simulated readings are marked in the Mac window, outside the shared frame.
+                const auto connected = data;
+                v.telemetry.simulated = true;
+                UiRenderer::invalidate();
+                CHECK(renderer.render(v, NULL, frame).ok() && data == connected);
+                v.telemetry.simulated = false;
                 CHECK(hit(311, 233) == 0 && hit(367, 233) == 1 && hit(423, 233) == 2);
                 CHECK(hit(250, 233) < 0 && hit(484, 233) < 0);
             } else if (i == 1) {

@@ -35,6 +35,7 @@ def main():
                         "v1", "+android-auto", "+diagnostics", "+gauges"]:
                     raise RuntimeError("Missing or unexpected saved dock")
                 wait_for(log, "Help visible: apple design / Night vision / Android Auto")
+                wait_for(log, "·   Preview")
                 config.write_text(source.replace("Night vision", "Live preview test"))
                 wait_for(log, "Frame ready: Live preview test")
                 wait_for(log, "Help visible: apple design / Live preview test")
@@ -62,6 +63,7 @@ def main():
             proc = subprocess.Popen([binary], env=dict(env, MRH_TRACE="1"), cwd=work, stderr=stream)
             try:
                 wait_for(log, "Help visible: Night vision / Night vision / Android Auto")
+                wait_for(log, "·   ДЕМО")
             finally:
                 proc.terminate()
                 proc.wait(timeout=5)

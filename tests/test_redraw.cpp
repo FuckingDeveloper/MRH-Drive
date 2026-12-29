@@ -115,6 +115,10 @@ void appMenuSteps(int theme, std::vector<Step> &steps) {
     steps.push_back(Step{"Dock restores one recent app", v, false});
     v.telemetry = Telemetry{0, 3, true, false};
     steps.push_back(Step{"Orbit stop", v, false});
+    v.telemetry = Telemetry{0, 3, false, false};
+    steps.push_back(Step{"Orbit speed missing in park", v, false});
+    v.telemetry = Telemetry{400, 0, true, false};
+    steps.push_back(Step{"Orbit speed without gear", v, false});
     v.telemetry = Telemetry{120, 11, true, false};
     steps.push_back(Step{"Orbit moving", v, false});
     v.telemetry = Telemetry();
@@ -124,6 +128,13 @@ void appMenuSteps(int theme, std::vector<Step> &steps) {
     steps.push_back(Step{"Orbit page two", v, false});
     v.appNameTick = 40;
     steps.push_back(Step{"Orbit title scroll", v, false});
+    strcpy(v.appControls, "Options");
+    strcpy(v.lines[0], "Connected to the phone with an unusually long name");
+    steps.push_back(Step{"Orbit status beside scrolling title", v, false});
+    v.appNameTick = 0;
+    steps.push_back(Step{"Orbit title scroll", v, false});
+    v.lines[0][0] = 0;
+    steps.push_back(Step{"Orbit status removed", v, false});
     v.focus = 6;
     v.appNameTick = 0;
     steps.push_back(Step{"Orbit previous app", v, false});

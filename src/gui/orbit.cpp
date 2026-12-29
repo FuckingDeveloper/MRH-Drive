@@ -42,15 +42,17 @@ struct Scene {
         }
         return l != NULL;
     }
-    bool title() const {
+    static int aboveBaseline(const lv_font_t *font) {
+        return lv_font_get_line_height(font) - font->base_line;
+    }
+    bool title(lv_area_t &status) const {
+        status = none();
         const char *name = v.items[v.focus];
-        int room = x(196);
-        const lv_font_t *font = s.fonts.title;
-        if (text_width(name, font) > room) {
-            font = s.fonts.item;
-        }
+        const auto *font = s.fonts.item;
         const int length = text_width(name, font), height = lv_font_get_line_height(font);
-        auto *clip = box(screen, x(28), y(110) - height / 2, room, height, 0, LV_OPA_TRANSP, 0);
+        const int left = x(24), top = y(22) - height / 2;
+        const int room = x(224);
+        auto *clip = box(screen, left, top, room, height, 0, LV_OPA_TRANSP, 0);
         if (!clip) {
             return false;
         }
@@ -64,21 +66,26 @@ struct Scene {
         if (v.focus >= v.appTiles) {
             return true;
         }
-        s.target(bounds(20, 88, 204, 62), Hit::kSlot, v.focus);
-        const bool active = v.appActive[v.focus];
-        const char *note = v.lineCount && v.appControls[0] ? v.lines[0] : "";
-        if (!note[0]) {
-            return box(screen, x(29), y(139), x(36), y(2), active ? 0x63efd0 : coral, LV_OPA_COVER,
-                       y(1)) != NULL;
+        int end = left + (length < room ? length : room);
+        if (v.lineCount && v.appControls[0] && v.lines[0][0]) {
+            const int dot = end + x(12), start = dot + x(10);
+            const int limit = x(530) - start;
+            const int baseline = top + aboveBaseline(font);
+            const unsigned ink = v.appPicked ? 0xffbe55 : v.appActive[v.focus] ? 0x62efc9 : coral;
+            if (!box(screen, dot - x(2), y(20), x(4), y(4), ink, LV_OPA_COVER, LV_RADIUS_CIRCLE) ||
+                !label(screen, v.lines[0], s.fonts.line, 0xb9bac8, start,
+                       baseline - aboveBaseline(s.fonts.line), limit)) {
+                return false;
+            }
+            const int note = text_width(v.lines[0], s.fonts.line);
+            end = start + (note < limit ? note : limit);
+            status = area(dot - x(5), 0, end - dot + x(10), y(44));
         }
-        if (!box(screen, x(29), y(137), x(6), y(6),
-                 v.appPicked ? 0xffbe55
-                 : active    ? 0x63efd0
-                             : coral,
-                 LV_OPA_COVER, LV_RADIUS_CIRCLE)) {
-            return false;
+        if (end < x(120)) {
+            end = x(120);
         }
-        return caption(note, s.fonts.line, 41, 140, 183, 0xd4d3e2);
+        s.target(area(x(14), 0, end + x(10) - x(14), y(44)), Hit::kSlot, v.focus);
+        return true;
     }
     bool button(int cx, bool gear) const {
         const size_t slot = gear ? s.p->gear_slot() : s.p->tabs_slot();
@@ -128,29 +135,25 @@ struct Scene {
         if (car.hasSpeed) {
             snprintf(digits, sizeof(digits), "%u", car.speed);
         }
-        const lv_font_t *font = car.hasSpeed ? s.fonts.code : s.fonts.title;
-        if (text_width(digits, font) > x(90)) {
-            font = s.fonts.title;
-        }
-        auto *speed = label(screen, digits, font, car.hasSpeed ? snow : 0x92909f, x(12),
-                            y(232) - lv_font_get_line_height(font) / 2, x(91));
+        const auto *font = s.fonts.title;
+        const auto *small = s.fonts.line;
+        const char *units = currentLanguage() == model::LangRu ? "км/ч" : "km/h";
+        const int top = y(233) - lv_font_get_line_height(font) / 2;
+        const int baseline = top + aboveBaseline(font);
+        // Keep units and gear still when the speed crosses 9 or 99.
+        const int right = x(8) + text_width("888", font);
+        const int after = right + x(6), unit = text_width(units, small);
+        const int dot = after + unit + x(13);
+        auto *speed = label(screen, digits, font, car.hasSpeed ? snow : 0x92909f, 0, top, right);
         if (!speed) {
             return false;
         }
         lv_obj_set_style_text_align(speed, LV_TEXT_ALIGN_RIGHT, 0);
-        if (!caption(currentLanguage() == model::LangRu ? "км/ч" : "km/h", s.fonts.line, 109,
-                     car.simulated ? 241 : 233, 48, 0xbfbfce)) {
-            return false;
-        }
-        if (car.simulated && !caption(currentLanguage() == model::LangRu ? "ДЕМО" : "DEMO",
-                                      s.fonts.line, 109, 222, 53, coral)) {
-            return false;
-        }
-        if (!box(screen, x(163), y(219), ui::draw::px(1), y(27), 0xffffff, LV_OPA_30, 0)) {
-            return false;
-        }
-        return caption(gearLabel(car.gear), s.fonts.item, 166, 233, 45, car.gear ? snow : 0x92909f,
-                       true);
+        return label(screen, units, small, 0xaeaebc, after, baseline - aboveBaseline(small),
+                     unit + 1) &&
+               box(screen, dot, y(232), x(3), y(3), 0x686976, LV_OPA_COVER, LV_RADIUS_CIRCLE) &&
+               label(screen, gearLabel(car.gear), s.fonts.item, car.gear ? 0xd5d5e0 : 0x92909f,
+                     dot + x(15), baseline - aboveBaseline(s.fonts.item), x(43));
     }
 };
 
@@ -159,8 +162,7 @@ struct Scene {
 uint32_t telemetryKey(const Telemetry &car) {
     auto key = hash_value(kSeed, car.speed);
     key = hash_value(key, car.gear);
-    key = hash_value(key, car.hasSpeed);
-    return hash_value(key, car.simulated);
+    return hash_value(key, car.hasSpeed);
 }
 
 uint32_t dockKey(const UiView &v) {
@@ -211,7 +213,8 @@ int draw(void *context, const ui::DrawContext &where) {
     if (!drive(panel, *texture) || !dock(panel, layout)) {
         return -1;
     }
-    if (!panel.instruments() || !panel.title() || !panel.button(657, false) ||
+    auto &d = s.next;
+    if (!panel.instruments() || !panel.title(d.row[4].area) || !panel.button(657, false) ||
         !panel.button(693, true)) {
         return -1;
     }
@@ -224,20 +227,21 @@ int draw(void *context, const ui::DrawContext &where) {
         link_icon(s.colors, where.screen, link, panel.x(602), panel.y(7), panel.y(28))) {
         return -1;
     }
-    auto &d = s.next;
     d.header.area = panel.bounds(550, 0, 170, 39);
     d.lines.area = d.custom.area = none();
-    d.rows = 4;
+    d.rows = 5;
     d.first = 0;
     d.list = area(0, 0, width, height);
-    d.row[0].area = panel.bounds(16, 74, 218, 101);
-    d.row[0].key = hash_value(titleKey(v), s.p->name_tick);
+    // Scrolling only moves the name. The status has its own bounds beside it.
+    d.row[0].area = panel.bounds(14, 0, 240, 44);
+    d.row[0].key = hash_value(hash_text(kSeed, v.items[v.focus]), s.p->name_tick);
+    d.row[4].key = titleKey(v);
     d.row[1].area = roadBounds(panel);
     d.row[1].key = hash_value(kSeed, v.orbitPhase);
     // Always include the largest dock to erase vacated glass and icons on shrink.
     d.row[2].area = panel.bounds(205, 196, 323, 74);
     d.row[2].key = dockKey(v);
-    d.row[3].area = panel.bounds(0, 193, 213, 77);
+    d.row[3].area = panel.bounds(0, 210, 205, 46);
     d.row[3].key = telemetryKey(v.telemetry);
     s.row_height = height;
     s.rows_in_sight = 1;
