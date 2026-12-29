@@ -100,6 +100,7 @@ const KindPath kManagerPaths[] = {
     {NBT_FS_MANAGER_SELFTEST, "state/manager/selftest.txt"},
     {NBT_FS_MANAGER_SELFTEST_NEXT, "state/manager/selftest.txt.next"},
     {NBT_FS_MANAGER_BUNDLED, "state/manager/bundled.nbt"},
+    {NBT_FS_MANAGER_BUNDLED_MADE, "state/manager/bundled.made"},
     {NBT_FS_MANAGER_OPERATION_LOCK, "state/manager/operation.lock"},
     {NBT_FS_CAR_ID, "state/manager/car-id"},
     {NBT_FS_CAR_ID_NEXT, "state/manager/car-id.next"},

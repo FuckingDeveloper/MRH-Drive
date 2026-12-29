@@ -6,6 +6,7 @@
 
 #include "nbt/core/secure.hpp"
 #include "nbt/package/manifest_scanner.hpp"
+#include "nbt/package/package_manifest.hpp"
 #include "nbt/package/zstd_reader.hpp"
 #include "nbt/util.h"
 
@@ -163,6 +164,18 @@ core::Status applyPatch(int fd, const Patch &patch, int baseFd, int outputFd,
         return failure("invalid payload hash or ARM ELF");
     }
     return core::Status();
+}
+
+core::Status patchedPackage(int fd, const Patch &patch, int baseFd, int outputFd) {
+    unsigned char head[kPackageHeaderSize + NBT_MANIFEST_MAX + NBT_SIGNATURE_SIZE];
+    const size_t size = static_cast<size_t>(patch.headSize);
+    const off_t at = patch.segments - static_cast<off_t>(patch.headSize);
+    if (patch.manager || patch.headSize > sizeof(head) || at <= 0 || lseek(fd, at, SEEK_SET) != at ||
+        !PackageStream::readExact(fd, core::Span<uint8_t>(head, size)).ok()) {
+        return failure("invalid patch");
+    }
+    const core::Status written = writeDecoded(outputFd, head, size, "patched file write failed");
+    return written.ok() ? applyPatch(fd, patch, baseFd, outputFd) : written;
 }
 
 } // namespace package

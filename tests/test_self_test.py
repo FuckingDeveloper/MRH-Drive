@@ -6,6 +6,7 @@ summed up; their ids refused from a phone. Then the applications' own side:
 their screens on the SDK's UI kit, their texts and fonts."""
 import os
 from pathlib import Path
+import random
 import re
 import select
 import shutil
@@ -46,6 +47,16 @@ def elf(kind, tag, machine=0x28):
     data[16:20] = bytes((kind, 0, machine, 0))
     data[-1] = tag
     return bytes(data)
+
+
+def runner_elf(mode, tag):
+    """A module (1) or a guest (2) for nbt-runner: the SDK's NBT ABI note in it."""
+    note = struct.pack('<III', 4, 12, 1) + b'NBT\0' + struct.pack('<III', 1, 1, mode)
+    header = bytearray(elf(3 if mode == 1 else 2, tag)[:52])
+    struct.pack_into('<I', header, 20, 1)
+    struct.pack_into('<I', header, 28, 52)
+    struct.pack_into('<HHH', header, 40, 52, 32, 1)
+    return bytes(header) + struct.pack('<IIIIIIII', 4, 84, 0, 0, len(note), len(note), 4, 4) + note
 
 
 class SelfTestTests(unittest.TestCase):
@@ -90,6 +101,25 @@ class SelfTestTests(unittest.TestCase):
                 cls.path / 'release-bundled', *common, *components)
         checked('python3', PACK, '--version', 'v2', '--sequence', 2, '--output',
                 cls.path / 'release-plain', *common)
+        # As the release makes them since 0.60.0 (tools/bundled_apps.py): the
+        # guest and the module as patches of the native program, which most
+        # of theirs is. Over 4 MiB: more than one segment.
+        cls.programs = cls.path / 'selftest'
+        cls.programs.mkdir()
+        same = random.Random(1).randbytes(5 << 20)
+        for name, head in (('selftest-native', elf(2, 1)), ('selftest-guest.guest', runner_elf(2, 2)),
+                           ('selftest-module.so', runner_elf(1, 3))):
+            (cls.programs / name).write_bytes(head + name.encode() * 99 + same)
+        for key in ('manager', 'apps'):
+            made = cls.bundled(key)
+            if key == 'apps':  # the first as it should be: only its patches are at fault
+                made[0] = cls.bundled('manager', 'again')[0]
+            checked('python3', PACK, '--version', 'v2', '--sequence', 2, '--output',
+                    cls.path / f'release-patches-{key}', *common, *made)
+        # Patches of a native program that is not the one the release carries.
+        made = cls.bundled('manager', 'other', 'v3')
+        checked('python3', PACK, '--version', 'v2', '--sequence', 2, '--output',
+                cls.path / 'release-patches-other', *common, components[0], components[1], *made[1:])
         # The original NBT's: i386 programs, no test applications.
         x86 = cls.path / 'parts-x86'
         shutil.copytree(plugin, x86 / 'plugin')
@@ -100,6 +130,16 @@ class SelfTestTests(unittest.TestCase):
                 cls.path / 'release-x86', '--platform', 'qnx6.5-x86', '--compat', 'demo-1',
                 '--key', cls.path / 'manager.pem', '--launcher', x86 / 'launcher', '--gui',
                 x86 / 'gui', '--worker', x86 / 'worker', '--plugin-dir', x86 / 'plugin')
+
+    @classmethod
+    def bundled(cls, key, folder=None, version='v2'):
+        """What tools/bundled_apps.py gives package_release.py."""
+        made = run('python3', ROOT / 'tools/bundled_apps.py', '--programs', cls.programs, '--version',
+                   version, '--sequence', 2, '--key', cls.path / f'{key}.pem', '--output',
+                   cls.path / f'bundled-{folder or key}')
+        if made.returncode:
+            raise RuntimeError(made.stderr.decode())
+        return made.stdout.decode().splitlines()
 
     @classmethod
     def tearDownClass(cls):
@@ -280,6 +320,55 @@ class SelfTestTests(unittest.TestCase):
         self.assertIn('unit.firmware\tp\tNBTevo_Y21432J', kept)
         # Its parts are there, the Wi-Fi a phone joins is not up: no pass.
         self.assertIn('unit.wifi\ts\tWi-Fi Direct, CarPlay, wfd0 down', kept)
+
+    def installed(self, app):
+        return self.root / 'apps' / app / 'bin/app'
+
+    def prepared(self):
+        """SELFTEST PREPARE, nothing of it left in the worker's folder."""
+        reply = self.command('SELFTEST PREPARE')
+        self.assertEqual(list((self.root / 'state/manager').glob('bundled*')), [])
+        return reply
+
+    def test_applications_carried_as_patches_install_as_their_packages_do(self):
+        folder = self.path / 'bundled-manager'
+        self.assertEqual(sorted(path.name for path in folder.iterdir() if path.suffix == '.nbtd'),
+                         ['selftest.nbtd', 'selftest_guest.nbtd'])
+        for name in ('selftest', 'selftest_guest'):
+            self.assertEqual((folder / f'{name}.nbtd').read_bytes()[:8], b'NBTDLT1\n')
+            self.assertLess((folder / f'{name}.nbtd').stat().st_size, 20000)
+        self.start('release-patches-manager')
+        self.assertEqual(self.prepared(), READY)
+        programs = [self.programs / name for name in ('selftest-native', 'selftest-guest.guest',
+                                                      'selftest-module.so')]
+        for program, (_, app) in zip(programs, BUNDLED):
+            self.assertEqual(self.installed(app).read_bytes(), program.read_bytes())
+            profile = (self.root / 'trust/apps' / f'{app}.conf').read_text()
+            self.assertEqual(profile, 'NBTAPP1\ncompat=nbt_6.5_armv7\nsigner=manager\n')
+        # The next run keeps all three; one that is gone is made again.
+        inodes = [self.installed(app).stat().st_ino for _, app in BUNDLED]
+        self.assertEqual(self.prepared(), READY)
+        self.assertEqual([self.installed(app).stat().st_ino for _, app in BUNDLED], inodes)
+        for part in ('apps', 'state', 'data'):
+            shutil.rmtree(self.root / part / 'manager-selftest-guest')
+        (self.root / 'trust/apps/manager-selftest-guest.conf').unlink()
+        self.assertEqual(self.prepared(), READY)
+        self.assertEqual(self.installed(BUNDLED[1][1]).read_bytes(), programs[1].read_bytes())
+
+    def only_the_first_installs(self, release):
+        self.start(release)
+        self.assertEqual(self.prepared(), 'SELFTEST\tready\tmanager-selftest-native')
+        for app in ('manager-selftest', 'manager-selftest-guest'):
+            self.assertFalse(self.installed(app).exists())
+        rows = self.command('SELFTEST REPORT - -').split('\t')[4:]
+        for group in ('guest', 'module'):
+            self.assertIn(f'{group}.start|f|install failed', rows)
+
+    def test_patches_not_signed_with_the_manager_key_are_refused(self):
+        self.only_the_first_installs('release-patches-apps')
+
+    def test_patches_of_another_program_are_refused(self):
+        self.only_the_first_installs('release-patches-other')
 
     def test_wifi_passes_only_when_its_interface_is_up(self):
         self.start('release-plain', wifi='lo')

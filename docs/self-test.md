@@ -15,8 +15,10 @@ with nothing to tap first.
 ## The bundled applications
 
 The release carries them as named components (`docs/manager-release.md`),
-each an ordinary signed package (`apps/selftest/`), signed with the
-**manager key**, not the apps key:
+signed with the **manager key**, not the apps key (`apps/selftest/`). They are
+nearly the same program, so the native one is an ordinary package and the two
+others are patches of its executable (`NBTDLT1`, PROTOCOL.md "Patch updates";
+since 0.60.0, three packages before): the release is 1.7 MB smaller.
 
 | Component | Application | Form |
 | --- | --- | --- |
@@ -31,6 +33,11 @@ each an ordinary signed package (`apps/selftest/`), signed with the
   `release.nbtr`, verified again against the manager key; signer `manager`
   in their profiles (`nbt/signers.h`). A newer release's components replace
   them at the next self test; an unchanged one is kept.
+- A patch is applied to the native program just installed and gives the
+  application's own uncompressed package (`state/manager/bundled.made`),
+  verified and installed as any other; an application already installed is
+  kept without making it again. A component that is a whole package still
+  installs.
 - A release without them reports "not in this release".
 - Their screens are the SDK's UI kit (`sdk/docs/ui.md`) in the manager's
   theme and language: the colour bars, the prompt above them, the touch

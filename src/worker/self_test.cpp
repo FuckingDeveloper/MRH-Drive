@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 /* The self test's preparation (docs/self-test.md), on the worker's job: the
  * running slot's release, verified again against the manager key, carries
- * the bundled applications as named components; each is copied out,
- * verified as a package against the manager key and installed with signer
- * "manager", unless the same one is installed already. */
+ * the bundled applications as named components: the first as a package, the
+ * others as patches of its program (older releases: packages too). Each is
+ * copied out, verified as a package against the manager key and installed
+ * with signer "manager", unless the same one is installed already. */
 #include "nbt/worker/self_test.hpp"
 
 #include "nbt/app_faults.h"
@@ -17,6 +18,7 @@
 #include "nbt/manager_store.h"
 #include "nbt/package.h"
 #include "nbt/package/package_verifier.hpp"
+#include "nbt/package/patch.hpp"
 #include "nbt/process/audio_mixer.hpp"
 #include "nbt/release.h"
 #include "nbt/signers.h"
@@ -67,53 +69,97 @@ int openRelease(nbt_fs *fs, UniqueFd &fd, nbt_release &release, SelfTestPrepared
     return 0;
 }
 
-/* The component as a package in state/manager/bundled.nbt, verified against
- * the manager key: its descriptor, or -1. */
-int copyPackage(nbt_fs *fs, int releaseFd, const nbt_release &release, unsigned index,
-                const char *app, nbt_package &package) {
-    char error[128] = "";
-    if (nbt_fs_unlink(fs, NBT_FS_MANAGER_BUNDLED, "manager", NULL) && errno != ENOENT) {
-        return -1;
-    }
-    {
-        UniqueFd out(nbt_fs_open(fs, NBT_FS_MANAGER_BUNDLED, "manager", NULL, NBT_FS_CREATE));
-        if (!out.valid() || nbt_release_copy_component(releaseFd, &release, index, out.get(), error,
-                                                       sizeof(error))) {
-            nbt_logf("self test: %s: copy: %s", app, error);
-            return -1;
-        }
-    }
-    UniqueFd in(nbt_fs_open(fs, NBT_FS_MANAGER_BUNDLED, "manager", NULL, NBT_FS_READ));
-    UniqueFd key(nbt_signer_key_fd(fs, NBT_SIGNER_MANAGER));
-    if (!in.valid() || !key.valid()) {
-        return -1;
-    }
-    // Its own compatibility id, as for any first install (nbt_app_install_new).
-    core::Result<nbt_package> named = package::PackageVerifier::peekApp(in.get());
-    if (!named.get() || nbt_package_verify(in.get(), key.get(), app, named.value().compatibility,
-                                           &package, error, sizeof(error))) {
-        nbt_logf("self test: %s: package: %s", app, error);
-        return -1;
-    }
-    return in.release();
+/* The file is there no more. */
+bool dropped(nbt_fs *fs, nbt_fs_path_kind kind) {
+    return !nbt_fs_unlink(fs, kind, "manager", NULL) || errno == ENOENT;
 }
 
-/* Installs bundled application `i`, or keeps the same one. */
-bool install(nbt_fs *fs, int releaseFd, const nbt_release &release, unsigned index,
-             const char *app) {
-    nbt_package package;
-    UniqueFd fd(copyPackage(fs, releaseFd, release, index, app, package));
-    if (!fd.valid()) {
-        return false;
+bool failed(const char *app, const char *step, const char *error) {
+    nbt_logf("self test: %s: %s: %s", app, step, error);
+    return false;
+}
+
+/* The component in state/manager/bundled.nbt: the application's package, or a
+ * patch that gives it. */
+int copyComponent(nbt_fs *fs, int releaseFd, const nbt_release &release, unsigned index,
+                  const char *app) {
+    char error[128] = "";
+    if (!dropped(fs, NBT_FS_MANAGER_BUNDLED)) {
+        return -1;
     }
+    UniqueFd out(nbt_fs_open(fs, NBT_FS_MANAGER_BUNDLED, "manager", NULL, NBT_FS_CREATE));
+    if (!out.valid() ||
+        nbt_release_copy_component(releaseFd, &release, index, out.get(), error, sizeof(error))) {
+        failed(app, "copy", error);
+        return -1;
+    }
+    return nbt_fs_open(fs, NBT_FS_MANAGER_BUNDLED, "manager", NULL, NBT_FS_READ);
+}
+
+/* The package a verified patch gives, in state/manager/bundled.made. The
+ * release makes its patches from the first bundled application's program
+ * (tools/bundled_apps.py), installed just before. */
+int makePackage(nbt_fs *fs, int patchFd, const package::Patch &patch, const char *app) {
+    UniqueFd base(nbt_fs_open(fs, NBT_FS_ACTIVE, nbt_bundled_apps[0].app, NULL, NBT_FS_READ));
+    if (!dropped(fs, NBT_FS_MANAGER_BUNDLED_MADE) || !package::isPatchBase(base.get(), patch)) {
+        failed(app, "patch", "not of the first application");
+        return -1;
+    }
+    UniqueFd out(nbt_fs_open(fs, NBT_FS_MANAGER_BUNDLED_MADE, "manager", NULL, NBT_FS_CREATE));
+    if (!out.valid()) {
+        return -1;
+    }
+    const core::Status made = package::patchedPackage(patchFd, patch, base.get(), out.get());
+    if (!made.ok()) {
+        failed(app, "patch", made.message());
+        return -1;
+    }
+    return nbt_fs_open(fs, NBT_FS_MANAGER_BUNDLED_MADE, "manager", NULL, NBT_FS_READ);
+}
+
+/* Whether this very package is installed. */
+bool isInstalled(nbt_fs *fs, const char *app, const nbt_package &package) {
     char hash[65];
     nbt_installed record;
-    const int present = nbt_fs_exists(fs, NBT_FS_PROFILE, app, NULL);
-    if (present == 1 && !nbt_tx_installed(fs, app, &record) &&
-        !nbt_hex(package.payload_hash, 32, hash, sizeof(hash)) && !strcmp(record.sha256, hash) &&
-        record.sequence == package.sequence) {
-        return true; // the same one
+    return nbt_fs_exists(fs, NBT_FS_PROFILE, app, NULL) == 1 &&
+           !nbt_tx_installed(fs, app, &record) &&
+           !nbt_hex(package.payload_hash, 32, hash, sizeof(hash)) && !strcmp(record.sha256, hash) &&
+           record.sequence == package.sequence;
+}
+
+/* Installs a bundled application, or keeps the same one. */
+bool install(nbt_fs *fs, int releaseFd, const nbt_release &release, unsigned index,
+             const char *app) {
+    UniqueFd fd(copyComponent(fs, releaseFd, release, index, app));
+    UniqueFd key(nbt_signer_key_fd(fs, NBT_SIGNER_MANAGER));
+    if (!fd.valid() || !key.valid()) {
+        return false;
     }
+    if (package::isPatch(fd.get())) {
+        const core::Result<package::Patch> patch = package::verifyPatch(fd.get(), key.get(), false);
+        if (!patch.ok()) {
+            return failed(app, "patch", patch.status().message());
+        }
+        if (!strcmp(patch.value().target.app, app) && isInstalled(fs, app, patch.value().target)) {
+            return true;
+        }
+        fd.reset(makePackage(fs, fd.get(), patch.value(), app));
+        if (!fd.valid()) {
+            return false;
+        }
+    }
+    // Its own compatibility id, as for any first install (nbt_app_install_new).
+    char error[160] = "";
+    nbt_package package;
+    core::Result<nbt_package> named = package::PackageVerifier::peekApp(fd.get());
+    if (!named.get() || nbt_package_verify(fd.get(), key.get(), app, named.value().compatibility,
+                                           &package, error, sizeof(error))) {
+        return failed(app, "package", error);
+    }
+    if (isInstalled(fs, app, package)) {
+        return true;
+    }
+    const int present = nbt_fs_exists(fs, NBT_FS_PROFILE, app, NULL);
     if (present != 0 || nbt_fs_app_present(fs, app) > 0) {
         const int removed = nbt_app_remove(fs, app);
         if (removed != NBT_APP_REMOVED && removed != NBT_APP_REMOVE_MISSING) {
@@ -121,11 +167,9 @@ bool install(nbt_fs *fs, int releaseFd, const nbt_release &release, unsigned ind
             return false;
         }
     }
-    char error[160] = "";
     if (nbt_app_install_new(fs, app, fd.get(), package.package_hash, NBT_SIGNER_MANAGER, error,
                             sizeof(error))) {
-        nbt_logf("self test: %s: install: %s", app, error);
-        return false;
+        return failed(app, "install", error);
     }
     nbt_logf("self test: %s %s installed", app, package.version);
     return true;
@@ -159,7 +203,7 @@ int selfTestPrepare(nbt_fs *fs, SelfTestPrepared &out) {
         }
         out.ready |= 1u << i;
     }
-    if (nbt_fs_unlink(fs, NBT_FS_MANAGER_BUNDLED, "manager", NULL) && errno != ENOENT) {
+    if (!dropped(fs, NBT_FS_MANAGER_BUNDLED) || !dropped(fs, NBT_FS_MANAGER_BUNDLED_MADE)) {
         nbt_logf("self test: cannot remove the copied package (errno %d)", errno);
     }
     process::MixerState audio;

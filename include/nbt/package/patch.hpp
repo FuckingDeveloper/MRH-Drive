@@ -37,7 +37,8 @@ struct Patch {
     /* The file it gives. */
     uint64_t size;
     unsigned char hash[32];
-    off_t segments; // where they start in the patch
+    uint64_t headSize; // the update's own header, manifest and signature, just before them
+    off_t segments;    // where they start in the patch
     uint64_t segmentsSize;
     /* target.assets_kept: the installed asset files' tree digest
      * (nbt/storage/asset_tree.hpp). */
@@ -60,6 +61,10 @@ bool isPatchBase(int baseFd, const Patch &patch);
  * application's is a program. `progress` is told the patch's bytes used. */
 core::Status applyPatch(int fd, const Patch &patch, int baseFd, int outputFd,
                         void (*progress)(void *, uint64_t) = NULL, void *context = NULL);
+/* The application's full package, to outputFd, when that holds its executable
+ * uncompressed and no asset files (package.py --compress none): the caller
+ * verifies it as any package, which refuses what another kind gives. */
+core::Status patchedPackage(int fd, const Patch &patch, int baseFd, int outputFd);
 
 } // namespace package
 } // namespace nbt

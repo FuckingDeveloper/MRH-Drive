@@ -201,11 +201,13 @@ typedef enum {
     NBT_FS_DIAG_LOCK,
     /* The self test (docs/self-test.md): state/manager/selftest.txt, the last
      * report, replaced through its .next; state/manager/bundled.nbt, a bundled
-     * application's package copied out of the release while it installs; and
+     * application's package or patch copied out of the release while it
+     * installs; bundled.made, the package a patch gives; and
      * data/<app>/selftest.txt, what a bundled application found. */
     NBT_FS_MANAGER_SELFTEST,
     NBT_FS_MANAGER_SELFTEST_NEXT,
     NBT_FS_MANAGER_BUNDLED,
+    NBT_FS_MANAGER_BUNDLED_MADE,
     NBT_FS_DATA_SELFTEST,
     /* state/manager/diag-gateway: the car's gateway the diagnostics search
      * found (docs/engine-diagnostics.md), "address:port tester", replaced

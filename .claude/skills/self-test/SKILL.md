@@ -6,8 +6,8 @@ description: NBT Manager's self test (Settings › Self test) - add or change a 
 # The self test
 
 Contract: `docs/self-test.md` (read it first). In short: the release carries
-three packages signed with the manager key (`selftest_native`,
-`selftest_guest`, `selftest`: one app in three forms); `SELFTEST PREPARE`
+one app in three forms signed with the manager key (`selftest_native`, a
+package; `selftest_guest` and `selftest`, patches of it); `SELFTEST PREPARE`
 installs them from the running slot's `release.nbtr` under hidden
 `manager-...` ids; the GUI starts each as `START` does, asks two questions,
 then `SELFTEST REPORT` gathers the worker's checks and each app's
@@ -17,12 +17,12 @@ then `SELFTEST REPORT` gathers the worker's checks and each app's
 | --- | --- |
 | `apps/selftest/` | The app: `main.cpp` (phases, drawing, the tone, controller, the phone page and its answer button, the guest's exit 125), `probes.cpp` (bridge, denied, files, car data, touch and swipe), `diag_probe.cpp` (policy, diag, obd, codes, units: the native program's thread), `report.cpp`; `common.args` + `<form>.args`; `selftest.mk` |
 | `include/nbt/bundled.h`, `src/model/bundled.cpp` | Components, ids and forms, in run order |
-| `src/worker/self_test.cpp` | Prepare: release verified, packages installed or kept (signer `manager`) |
+| `src/worker/self_test.cpp` | Prepare: release verified, packages made from their patches, installed or kept (signer `manager`) |
 | `src/worker/self_test_checks.cpp` | The worker's checks: `manager.*` (release, runner, files, space, audio with the native audio input, plugin as the installer's coding check sees it) and `<form>.crash` |
 | `src/worker/self_test_report.cpp` | The apps' reports read with bounds, the kept report, the reply |
 | `src/worker/ipc_selftest.cpp` | `SELFTEST PREPARE`/`REPORT`/`LAST` |
 | `src/gui/selftest_*.cpp` | The flow (`selftest_ui`), reply parsers (`selftest_reply`), screens and labels (`selftest_view`) |
-| `tools/bundled_apps.py` | Signs the three for `build_release.py` and the release workflow |
+| `tools/bundled_apps.py` | Signs the three, two as patches of the first, for `build_release.py` and the release workflow |
 | `GET /v1/selftest` (`selfTestPhone`) | The kept report for the phone, worker and door; the phone app's `src/protocol/selfTest.ts`, `src/car/selfTest.ts`, `src/screens/SelfTestPanel.tsx` (labels `selfTest.*` in its seven catalogs) |
 
 ## Adding a check

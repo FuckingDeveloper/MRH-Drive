@@ -160,6 +160,7 @@ core::Result<Patch> readPatch(int fd, PatchFile &file) {
              .ok()) {
         return refused("invalid patch");
     }
+    out.headSize = file.headSize;
     out.segments = static_cast<off_t>(payloadAt + file.headSize);
     if (!out.manager) {
         const bool full = out.segmentsSize != file.storedSize - file.headSize;

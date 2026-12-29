@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: MPL-2.0
 """The manager's bundled applications (docs/self-test.md) as packages signed
 with the manager key, for a release's named components: prints one
---component NAME=PATH argument per line for tools/package_release.py."""
+--component NAME=PATH argument per line for tools/package_release.py. The
+first is an ordinary package. The others hold nearly the same program: each is
+a patch (tools/patch_package.py) of the first one's, which the car has
+installed by then, giving an uncompressed package."""
 
 import argparse
 from pathlib import Path
@@ -10,6 +13,7 @@ import subprocess
 import sys
 
 from package import PLATFORM
+import patch_package
 
 ROOT = Path(__file__).resolve().parent.parent
 # (component, form, program in the build folder), as nbt/bundled.h lists them.
@@ -21,7 +25,7 @@ BUNDLED = (("selftest_native", "native", "selftest-native"),
 def package(programs, version, sequence, key, output, platform=PLATFORM):
     """Signs each bundled application for `platform` into `output`; their
     component arguments."""
-    arguments = []
+    arguments, first = [], None
     output.mkdir(parents=True, exist_ok=True)
     for name, form, binary in BUNDLED:
         program = programs / binary
@@ -33,8 +37,14 @@ def package(programs, version, sequence, key, output, platform=PLATFORM):
                         f"@{ROOT / 'apps/selftest/common.args'}",
                         f"@{ROOT / 'apps/selftest' / (form + '.args')}",
                         "--version", version, "--sequence", str(sequence), "--key", str(key),
-                        "--platform", platform, "--output", str(signed), str(program)],
+                        "--platform", platform, "--compress", "none" if first else "zstd",
+                        "--output", str(signed), str(program)],
                        check=True, stdout=subprocess.DEVNULL)
+        made = patch_package.Package(signed)
+        if first:
+            signed = signed.with_suffix(".nbtd")
+            signed.write_bytes(patch_package.make(first, made, key, bundled=True))
+        first = first or made
         arguments.append(f"{name}={signed}")
     return arguments
 

@@ -125,11 +125,14 @@ def same_target(base, new):
         raise ValueError("the two files are not of one application and head unit")
 
 
-def make(base, new, key):
-    """The patch's bytes; `base` None: a whole NBT Manager release, compressed."""
+def make(base, new, key, bundled=False):
+    """The patch's bytes; `base` None: a whole NBT Manager release, compressed.
+    `bundled`: `base` is another application, installed just before `new`
+    (tools/bundled_apps.py)."""
     if base is None and not new.manager:
         raise ValueError("an application's patch needs --base")
-    same_target(base, new)
+    if not bundled:
+        same_target(base, new)
     content = base.content if base else b""
     with tempfile.TemporaryDirectory() as folder:
         public = Path(folder) / "public.pem"
