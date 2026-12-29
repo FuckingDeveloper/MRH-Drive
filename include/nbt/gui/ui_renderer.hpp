@@ -24,6 +24,7 @@ public:
     /* The next render draws the whole frame: its pixels were changed
      * elsewhere (a window opened again). */
     static void invalidate();
+    static bool backAt(int x, int y);
     /* The item of the last frame's list at a point of the frame, or -1. */
     static int itemAt(int x, int y);
     /* That list's row height in frame pixels (a usual one without a list). */

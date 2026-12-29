@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "nbt/gui/app_icons.hpp"
 #include "nbt/gui/menu_keys.hpp"
-#include "nbt/gui/theme.hpp"
 #include "nbt/gui/ui_controller.hpp"
 #include "nbt/gui/view_builder.hpp"
 
@@ -26,7 +25,6 @@ void appMenuView(const UiController &ui, UiView &view) {
     ViewBuilder::formatText(view.title, sizeof(view.title), "NBT App Manager %s", ui.version);
     view.appViewSelector = ui.appMenu.enabled();
     view.appGrid = view.appViewSelector && ui.appMenu.icons();
-    view.orbit = view.appGrid && orbitSelected();
     view.appPicked = ui.appMenu.picked();
     view.appTiles = view.appViewSelector ? ui.appCount : 0;
     const char *focusedName = NULL;

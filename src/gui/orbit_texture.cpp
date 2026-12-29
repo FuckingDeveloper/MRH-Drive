@@ -8,17 +8,21 @@ namespace {
 const unsigned char texture[] = {
 #include "orbit.inc"
 };
+const unsigned char menuTexture[] = {
+#include "orbit-menu.inc"
+};
 const unsigned width = 1440, height = 540;
 
 // The texture is prepared offline as native opaque BGRX. The standard
 // icon decoder's 1 MiB allocation limit remains untouched.
-lv_draw_buf_t *decode() {
+lv_draw_buf_t *decode(bool menu) {
     auto *buf = lv_draw_buf_create(width, height, LV_COLOR_FORMAT_XRGB8888, width * 4);
     if (!buf) {
         return NULL;
     }
     const size_t size = width * height * 4;
-    if (ZSTD_decompress(buf->data, size, texture, sizeof(texture)) != size) {
+    if (ZSTD_decompress(buf->data, size, menu ? menuTexture : texture,
+                        menu ? sizeof(menuTexture) : sizeof(texture)) != size) {
         lv_draw_buf_destroy(buf);
         return NULL;
     }
@@ -65,18 +69,20 @@ lv_draw_buf_t *convert(lv_draw_buf_t *src, unsigned w, unsigned h) {
 }
 } // namespace
 
-const lv_image_dsc_t *orbitTexture(unsigned w, unsigned h) {
+const lv_image_dsc_t *orbitTexture(unsigned w, unsigned h, bool menu) {
+    static bool cachedMenu;
     static lv_image_dsc_t image;
     static lv_draw_buf_t *cache;
     if (w < 640 || h < 240 || w > 1920 || h > 720) {
         return NULL;
     }
-    if (!cache || image.header.w != w || image.header.h != h) {
+    if (!cache || cachedMenu != menu || image.header.w != w || image.header.h != h) {
         if (cache) {
             lv_draw_buf_destroy(cache);
             cache = NULL;
         }
-        auto *src = decode();
+        cachedMenu = menu;
+        auto *src = decode(menu);
         if (!src) {
             return NULL;
         }

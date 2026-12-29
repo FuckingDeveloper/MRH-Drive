@@ -5,6 +5,8 @@
 namespace nbt {
 namespace gui {
 void orbitPage(const UiView &view, ui::Page &page, ui::Custom &custom);
-const lv_image_dsc_t *orbitTexture(unsigned width, unsigned height);
+void orbitMenu(const UiView &view, ui::Page &page, ui::Custom &custom);
+void orbitDialog(ui::PageRenderer::State &state);
+const lv_image_dsc_t *orbitTexture(unsigned width, unsigned height, bool menu = false);
 } // namespace gui
 } // namespace nbt

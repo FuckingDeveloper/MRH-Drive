@@ -133,6 +133,36 @@ void appMenuSteps(int theme, std::vector<Step> &steps) {
     v.modal.itemCount = 1;
     steps.push_back(Step{"Orbit dialog", v, false});
     v.modal.shown = 0;
+    v.appGrid = false;
+    steps.push_back(Step{"Orbit rows header", v, false});
+    v.focus = 0;
+    steps.push_back(Step{"Orbit rows first", v, false});
+    v.focus = 1;
+    steps.push_back(Step{"Orbit rows second", v, false});
+    v.focus = 15;
+    steps.push_back(Step{"Orbit rows last", v, false});
+    v.appPicked = true;
+    steps.push_back(Step{"Orbit rows picked", v, false});
+    v = menu(theme, 7);
+    v.orbit = true;
+    v.screen = SettingsSections;
+    steps.push_back(Step{"Orbit sections", v, false});
+    v.focus = 1;
+    steps.push_back(Step{"Orbit controller", v, false});
+    v.focus = 6;
+    steps.push_back(Step{"Orbit reset", v, false});
+    v.screen = Settings;
+    v.focus = 0;
+    strcpy(v.items[0], "Language: English");
+    steps.push_back(Step{"Orbit preferences", v, false});
+    v.focus = 1;
+    steps.push_back(Step{"Orbit preferences next", v, false});
+    v.modal.shown = 1;
+    strcpy(v.modal.title, "Orbit");
+    strcpy(v.modal.items[0], "OK");
+    v.modal.itemCount = 1;
+    steps.push_back(Step{"Orbit preferences dialog", v, false});
+    v.modal.shown = 0;
     v.orbit = false;
     steps.push_back(Step{"Orbit back to stock", v, false});
 }
@@ -331,12 +361,20 @@ void test_partial(size_t width, size_t height, int theme) {
         before = pixels;
         Area changed = Area();
         CHECK(renderer.render(s.view, s.qr ? &qr : NULL, frame, &changed).ok());
-        if (s.view.orbit && !s.view.modal.shown) {
+        if (s.view.orbit && s.view.appGrid && !s.view.modal.shown) {
             CHECK(UiRenderer::itemAt(static_cast<int>(width * 657 / 720),
                                      static_cast<int>(height * 21 / 270)) ==
                   static_cast<int>(s.view.appTiles + 1));
             if (!strcmp(s.what, "Orbit title scroll") || !strcmp(s.what, "Orbit moving")) {
                 CHECK(changed.width > 0 && changed.width < width / 2);
+            }
+        }
+        if (s.view.orbit && !s.view.appGrid) {
+            CHECK(UiRenderer::backAt(static_cast<int>(width * 31 / 720),
+                                     static_cast<int>(height * 25 / 270)) ==
+                  (s.view.screen != Apps && !s.view.modal.shown));
+            if (!strcmp(s.what, "Orbit rows second")) {
+                CHECK(changed.width > 0 && changed.width < width * 2 / 3);
             }
         }
         part = pixels;

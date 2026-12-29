@@ -626,7 +626,7 @@ void preview::Session::click(int x, int y) {
         }
         return;
     }
-    if (backHit(x, y)) {
+    if (UiRenderer::backAt(x, y) || backHit(x, y)) {
         ui.press(KeyBack);
         return;
     }
@@ -692,7 +692,7 @@ int preview::Session::tick(uint64_t now) {
     if (!ui.view(view).ok()) {
         return -1;
     }
-    if (view.orbit) {
+    if (view.orbit && view.appGrid) {
         view.telemetry = drive.at(now);
     }
     applyStyle(now);

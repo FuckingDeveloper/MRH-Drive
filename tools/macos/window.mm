@@ -47,7 +47,7 @@ static bool save(const Session &session, NSString *path) {
 }
 
 static bool input(Session &s, unichar key, bool down, bool repeated) {
-    if (s.view.orbit && s.drive.key(key, down, repeated)) {
+    if (s.view.orbit && s.view.appGrid && s.drive.key(key, down, repeated)) {
         return true;
     }
     if (key == NSDownArrowFunctionKey || key == 'd' || key == NSRightArrowFunctionKey) {

@@ -9,6 +9,7 @@
 #include "nbt/gui/phone_ui.hpp"
 #include "nbt/gui/settings_sections.hpp"
 #include "nbt/gui/shortcut_ui.hpp"
+#include "nbt/gui/theme.hpp"
 #include "nbt/gui/tools_ui.hpp"
 
 #include <stdarg.h>
@@ -190,6 +191,7 @@ core::Status ViewBuilder::build(const UiController &ui, UiView &v) {
     memset(&v, 0, sizeof(v));
     v.screen = ui.screen;
     v.theme = currentTheme();
+    v.orbit = orbitSelected();
     v.phoneLink = ui.phoneLink;
     v.progress = v.modal.progress = v.stepProgress = -1;
     if (shortcutLaunchView(ui, v)) { // an App shortcut's application starting

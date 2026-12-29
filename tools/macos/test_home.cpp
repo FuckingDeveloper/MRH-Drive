@@ -128,6 +128,18 @@ int main(int argc, char **) {
         s.ui.release(KeySelect);
         draw();
         assert(!s.view.appGrid);
+        if (number == preview::Orbit) {
+            assert(s.view.orbit && !s.view.telemetry.simulated);
+            assert(UiRenderer::itemAt(w * 31 / 720, h * 25 / 270) == count + 1);
+            assert(UiRenderer::itemAt(w * 247 / 720, h * 25 / 270) == count);
+            for (int i = 0; i < count + 2; ++i) {
+                s.ui.press(KeyDown);
+                s.ui.release(KeyDown);
+                draw();
+                assert(s.view.screen == Apps && !s.view.appGrid);
+            }
+            assert(s.view.focus == static_cast<size_t>(count + 1));
+        }
         s.ui.press(KeySelect);
         s.ui.release(KeySelect);
         draw();
@@ -207,6 +219,23 @@ int main(int argc, char **) {
     };
     click(0, 0);
     assert(s.view.screen == SettingsSections);
+    s.switchTheme(preview::Orbit);
+    draw();
+    assert(s.view.orbit && !s.view.telemetry.simulated);
+    click(w * 350 / 720, h * 45 / 270);
+    assert(s.view.screen == Settings);
+    click(w * 390 / 720, h * 165 / 270);
+    assert(s.view.screen == LanguagePick);
+    for (int i = 0; i < 10; ++i) {
+        press(KeyDown);
+    }
+    assert(s.view.focus == s.view.itemCount - 1);
+    click(w * 31 / 720, h * 25 / 270);
+    assert(s.view.screen == Settings);
+    click(w * 31 / 720, h * 25 / 270);
+    assert(s.view.screen == SettingsSections);
+    s.switchTheme(preview::Apple);
+    draw();
     click(w / 6, h / 3);
     assert(s.view.screen == Settings && strstr(s.view.items[0], "apple design"));
     click(w / 2, 88 * scale);

@@ -123,7 +123,7 @@ const ui::Art *pageArt(const UiView &v) {
 
 /* The view as a page; `items`, `dialog` and `custom` hold what it points to. */
 void toPage(const UiView &v, const ViewItems &items, ui::Dialog &dialog, ui::Custom &custom,
-            ui::Page &page) {
+            ui::Page &page, bool allowOrbit = true) {
     header.shown = false;
     page.title = v.title;
     page.busy = v.busy != 0;
@@ -177,8 +177,10 @@ void toPage(const UiView &v, const ViewItems &items, ui::Dialog &dialog, ui::Cus
         dialog.focus = v.modal.focus;
         page.dialog = &dialog;
     }
-    if (v.orbit && v.screen == Apps && v.appGrid && v.appTiles && !v.installCard) {
+    if (allowOrbit && v.orbit && v.screen == Apps && v.appGrid && v.appTiles && !v.installCard) {
         orbitPage(v, page, custom);
+    } else if (allowOrbit && v.orbit && !v.installCard) {
+        orbitMenu(v, page, custom);
     }
     if (v.installCard) {
         custom.draw = drawInstall;
@@ -195,12 +197,17 @@ void UiRenderer::invalidate() {
     pages().invalidate();
 }
 
+bool UiRenderer::backAt(int x, int y) {
+    const auto hit = pages().hit(x, y);
+    return hit.kind == ui::Hit::kSlot && hit.index == kItems;
+}
+
 int UiRenderer::itemAt(int x, int y) {
     const ui::Hit hit = pages().hit(x, y);
     if (header.shown && hit.kind == ui::Hit::kTab) { // the view that is not shown
         return static_cast<int>(header.tabsItem);
     }
-    if (hit.kind != ui::Hit::kSlot) {
+    if (hit.kind != ui::Hit::kSlot || hit.index == kItems) {
         return -1;
     }
     if (header.shown && hit.index == header.gearSlot) {
@@ -253,7 +260,9 @@ core::Status UiRenderer::render(const UiView &view, const ui::QrCode *qr, Frame 
     if (!pages().render(page, pixels, changed)) {
         // A missing scene buffer must not make the manager unreachable.
         if (view.orbit && page.custom && !view.installCard) {
-            page.custom = NULL;
+            page = ui::Page();
+            toPage(view, items, dialog, custom, page, false);
+            page.qr = qr;
             pages().invalidate();
             if (pages().render(page, pixels, changed)) {
                 return core::Status();

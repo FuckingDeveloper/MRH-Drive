@@ -28,7 +28,7 @@
 
 **Демонстрационные элементы.** Показания приборов, связь, погода, медиаплеер, маршрут, билет, профиль Sport и климат иллюстрируют компоновку. Эти виджеты не управляют автомобилем и не получают данные от него или внешних сервисов.
 
-Главный экран [Orbit](orbit.md) использует общий код C++ и LVGL для менеджера и Mac. Команда `NBT_THEME=orbit ./preview.command --watch` открывает его сразу. Остальные шесть вариантов в [dashboard.mm](../tools/macos/dashboard.mm) используют AppKit и Core Graphics. Меню и диалоги используют контроллер менеджера. Лимит выбора из двенадцати вариантов включён только в сборке macOS. В сборке менеджера доступны Automatic, BMW, MINI, Supra и Orbit.
+Главный экран, список приложений и настройки [Orbit](orbit.md) используют общий код C++ и LVGL для менеджера и Mac. Команда `NBT_THEME=orbit ./preview.command --watch` открывает его сразу. Остальные шесть вариантов в [dashboard.mm](../tools/macos/dashboard.mm) используют AppKit и Core Graphics. Меню и диалоги используют контроллер менеджера. Лимит выбора из двенадцати вариантов включён только в сборке macOS. В сборке менеджера доступны Automatic, BMW, MINI, Supra и Orbit.
 
 В сетке Orbit нажми `+` или `-`, чтобы изменить скорость на 5 км/ч. `G` перебирает [готовые сочетания скорости и передачи](../tools/macos/telemetry_demo.hpp), `X` отключает и возвращает показания. Начальное состояние DEMO — 86 км/ч и D5. Нажми `H`, чтобы открыть подсказку. В режиме снимков последовательность `2gggg` показывает P и 0 км/ч, `2x` показывает потерю обоих сигналов.
 
@@ -95,6 +95,8 @@ cd MRH-Drive
 ./preview.command --snapshot build/preview/sections.png ae
 ./preview.command --snapshot build/preview/theme.png aeee
 ./preview.command --snapshot build/preview/orbit.png 2
+./preview.command --snapshot build/preview/orbit-settings.png 2ae
+./preview.command --snapshot build/preview/orbit-list.png 2aaedd
 ./preview.command --snapshot build/preview/vector-settings.png 6ae
 ./preview.command --snapshot build/preview/diagnostics.png do
 NBT_SIM_FRAME=1280x480 ./preview.command --snapshot build/preview/wide.png

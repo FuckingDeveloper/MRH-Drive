@@ -152,9 +152,15 @@ void GuiSession::applyTouch(const TouchGesture &gesture) {
         return;
     }
     const Frame &frame = screen_.frame();
-    const int item = UiRenderer::itemAt(
-        static_cast<int>(static_cast<size_t>(gesture.x) * frame.width / screen_.targetWidth()),
-        static_cast<int>(static_cast<size_t>(gesture.y) * frame.height / screen_.targetHeight()));
+    const int x =
+        static_cast<int>(static_cast<size_t>(gesture.x) * frame.width / screen_.targetWidth());
+    const int y =
+        static_cast<int>(static_cast<size_t>(gesture.y) * frame.height / screen_.targetHeight());
+    if (gesture.kind == TouchGesture::Tap && UiRenderer::backAt(x, y)) {
+        ui_.press(KeyBack);
+        return;
+    }
+    const int item = UiRenderer::itemAt(x, y);
     if (item < 0) {
         return;
     }

@@ -2,6 +2,8 @@
 // Optional offline art export. Both runtimes consume the same lossless texture.
 // clang++ -std=c++11 -fobjc-arc -framework Cocoa tools/export_orbit.mm -o build/export-orbit
 // build/export-orbit && magick build/orbit.png -depth 8 BGRA:- | zstd -18 -f -o art/orbit.bgra.zst
+// build/export-orbit menu && magick build/orbit-menu.png -depth 8 BGRA:- | zstd -18 -f -o
+// art/orbit-menu.bgra.zst
 #import <Cocoa/Cocoa.h>
 #include <cmath>
 #include <initializer_list>
@@ -65,35 +67,54 @@ void ring(double x, double y, double r, double h, double thickness, double alpha
     ellipse(0, 0, r, h, 0xffccb9, alpha, thickness);
     CGContextRestoreGState(ctx);
 }
-void landscape() {
-    NSRect all = NSMakeRect(0, 0, 720, 270);
-    image(@"tools/macos/art/landscapes.png", CGRectMake(4, 1, 1440, 540), all);
-    gradient(NSMakeRect(0, 0, 245, 270), 0x060612, .81, 0, 0);
-    gradient(NSMakeRect(0, 0, 720, 65), 0x060712, .72, 0, 90);
-    gradient(NSMakeRect(0, 164, 720, 106), 0x040411, 0, .98, 90);
-    gradient(NSMakeRect(425, 0, 295, 270), 0x050616, 0, .53, 0);
-    glass(NSMakeRect(517, 75, 160, 125), 16);
-    for (double r = 64; r > 37; r -= .5) {
-        ellipse(597, 88, r, r, 0xf5735c, .007);
+void landscape(bool menu) {
+    if (menu) {
+        [color(0x080916) set];
+        NSRectFill(NSMakeRect(0, 0, 720, 270));
+        image(@"tools/macos/art/landscapes.png", CGRectMake(4, 1, 1440, 540),
+              NSMakeRect(-150, 60, 690, 259));
+        gradient(NSMakeRect(0, 60, 540, 84), 0x080916, 1, 0, 90);
+        gradient(NSMakeRect(0, 160, 540, 110), 0x070817, 0, .98, 90);
+        gradient(NSMakeRect(0, 175, 540, 95), 0x060713, 0, .75, 90);
+        gradient(NSMakeRect(194, 0, 346, 270), 0x080916, 0, 1, 0);
+        gradient(NSMakeRect(314, 0, 226, 270), 0x080916, 0, 1, 0);
+        gradient(NSMakeRect(0, 0, 720, 270), 0x47374f, 0, .18, 22);
+        for (int i = 0; i < 180; ++i) {
+            double x = fmod(711.29 * i * i + 54, 720.), y = fmod(i * 43.91 + 32, 177.);
+            ellipse(x, y, i % 9 ? .36 : .7, i % 9 ? .36 : .7, 0xe4ddff, .35 * (1 - y / 180.));
+        }
+        [NSGraphicsContext saveGraphicsState];
+        CGContextTranslateCTM(NSGraphicsContext.currentContext.CGContext, 38, 0);
+    } else {
+        NSRect all = NSMakeRect(0, 0, 720, 270);
+        image(@"tools/macos/art/landscapes.png", CGRectMake(4, 1, 1440, 540), all);
+        gradient(NSMakeRect(0, 0, 245, 270), 0x060612, .81, 0, 0);
+        gradient(NSMakeRect(0, 0, 720, 65), 0x060712, .72, 0, 90);
+        gradient(NSMakeRect(0, 164, 720, 106), 0x040411, 0, .98, 90);
+        gradient(NSMakeRect(425, 0, 295, 270), 0x050616, 0, .53, 0);
+        glass(NSMakeRect(517, 75, 160, 125), 16);
+        for (double r = 64; r > 37; r -= .5) {
+            ellipse(597, 88, r, r, 0xf5735c, .007);
+        }
+        ellipse(597, 88, 52, 52, 0xffb5a0, .18, .6);
+        ring(597, 88, 90, 25, .6, .35);
+        ring(597, 88, 82, 19, .55, .42);
+        [NSGraphicsContext saveGraphicsState];
+        auto disc = NSMakeRect(548, 39, 98, 98);
+        [[NSBezierPath bezierPathWithOvalInRect:disc] addClip];
+        image(@"tools/macos/art/media.png", CGRectMake(630, 630, 620, 620), disc);
+        [NSGraphicsContext restoreGraphicsState];
+        [NSGraphicsContext saveGraphicsState];
+        NSRectClip(NSMakeRect(497, 88, 200, 60));
+        ring(597, 88, 90, 25, .65, .25);
+        ring(597, 88, 82, 19, .65, .6);
+        [NSGraphicsContext restoreGraphicsState];
+        for (double r = 7; r >= 1; r -= .2) {
+            ellipse(528, 105, r, r, 0xff967e, .045);
+        }
+        ellipse(528, 105, 1.8, 1.8, 0xffefdb, 1);
+        glass(NSMakeRect(218, 207, 284, 52), 23);
     }
-    ellipse(597, 88, 52, 52, 0xffb5a0, .18, .6);
-    ring(597, 88, 90, 25, .6, .35);
-    ring(597, 88, 82, 19, .55, .42);
-    [NSGraphicsContext saveGraphicsState];
-    auto disc = NSMakeRect(548, 39, 98, 98);
-    [[NSBezierPath bezierPathWithOvalInRect:disc] addClip];
-    image(@"tools/macos/art/media.png", CGRectMake(630, 630, 620, 620), disc);
-    [NSGraphicsContext restoreGraphicsState];
-    [NSGraphicsContext saveGraphicsState];
-    NSRectClip(NSMakeRect(497, 88, 200, 60));
-    ring(597, 88, 90, 25, .65, .25);
-    ring(597, 88, 82, 19, .65, .6);
-    [NSGraphicsContext restoreGraphicsState];
-    for (double r = 7; r >= 1; r -= .2) {
-        ellipse(528, 105, r, r, 0xff967e, .045);
-    }
-    ellipse(528, 105, 1.8, 1.8, 0xffefdb, 1);
-    glass(NSMakeRect(218, 207, 284, 52), 23);
     // Orbit insignia and a wide geometric wordmark. No platform font is embedded.
     ellipse(35, 25, 7, 7, 0xf57b68, 1);
     ring(35, 25, 12, 3, .9, 1);
@@ -123,6 +144,10 @@ void landscape() {
     p.lineWidth = 1.35;
     [color(0xf4f5ff) set];
     [p stroke];
+    if (menu) {
+        [NSGraphicsContext restoreGraphicsState];
+        return;
+    }
     // Two control symbols. Selection and hit geometry are owned by LVGL.
     for (double dy : {-4., 0., 4.}) {
         ellipse(651, 21 + dy, 1, 1, 0xffffff, 1);
@@ -135,7 +160,8 @@ void landscape() {
     }
 }
 } // namespace
-int main() {
+int main(int argc, char **) {
+    bool menu = argc > 1;
     @autoreleasepool {
         auto rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
                                                            pixelsWide:1440
@@ -153,9 +179,12 @@ int main() {
         CGContextScaleCTM(ctx, 2, -2);
         [NSGraphicsContext
             setCurrentContext:[NSGraphicsContext graphicsContextWithCGContext:ctx flipped:YES]];
-        landscape();
+        landscape(menu);
         [NSGraphicsContext setCurrentContext:nil];
         auto png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-        return [png writeToFile:@"build/orbit.png" atomically:YES] ? 0 : 1;
+        return
+            [png writeToFile:(menu ? @"build/orbit-menu.png" : @"build/orbit.png") atomically:YES]
+                ? 0
+                : 1;
     }
 }

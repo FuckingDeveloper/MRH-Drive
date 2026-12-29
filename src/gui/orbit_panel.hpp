@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+#include "nbt/gui/app_icons.hpp"
+#include "nbt/gui/orbit.hpp"
+#include "nbt/gui/section_paths.hpp"
+#include "nbt/gui/text.hpp"
+#include "page_state.hpp"
+#include <stdio.h>
+#include <string.h>
+
+namespace nbt {
+namespace gui {
+namespace orbit {
+using namespace ui::page;
+using ui::Hit;
+using ui::draw::box;
+using ui::draw::label;
+using ui::draw::px;
+using ui::draw::text_width;
+const unsigned snow = 0xf8f8ff, coral = 0xff9982, muted = 0xb9bace;
+
+struct Menu {
+    ui::PageRenderer::State &s;
+    lv_obj_t *screen;
+    const UiView &v;
+    int w, h;
+    int x(int i) const {
+        return (i * w + 360) / 720;
+    }
+    int y(int i) const {
+        return (i * h + 135) / 270;
+    }
+    lv_area_t rect(int l, int t, int width, int height) const {
+        return area(x(l), y(t), x(l + width) - x(l), y(t + height) - y(t));
+    }
+    bool caption(const char *text, int l, int cy, int width, const lv_font_t *font, unsigned ink,
+                 bool center = false) const {
+        if (!text[0]) {
+            return true;
+        }
+        if (text_width(text, font) > x(width)) {
+            font = s.fonts.line;
+        }
+        auto *obj = label(screen, text, font, ink, x(l), y(cy) - lv_font_get_line_height(font) / 2,
+                          x(width));
+        if (obj && center) {
+            lv_obj_set_style_text_align(obj, LV_TEXT_ALIGN_CENTER, 0);
+        }
+        return obj != NULL;
+    }
+    bool surface(int l, int t, int width, int height, bool selected, int radius = 13) const {
+        const unsigned mark = v.appPicked ? 0xffbe55 : coral;
+        auto *obj = box(screen, x(l), y(t), x(width), y(height), selected ? 0x683c44 : 0x222334,
+                        selected ? LV_OPA_COVER : LV_OPA_80, y(radius));
+        if (!obj) {
+            return false;
+        }
+        lv_obj_set_style_bg_grad_color(obj, lv_color_hex(selected ? 0x352433 : 0x161726), 0);
+        lv_obj_set_style_bg_grad_dir(obj, LV_GRAD_DIR_HOR, 0);
+        lv_obj_set_style_border_color(obj, lv_color_hex(selected ? mark : 0xd9d8fa), 0);
+        lv_obj_set_style_border_width(obj, selected ? px(1) : 1, 0);
+        lv_obj_set_style_border_opa(obj, selected ? LV_OPA_COVER : LV_OPA_10, 0);
+        return true;
+    }
+    bool arrow(int l, int cy, bool back, unsigned ink) const {
+        static const lv_point_precise_t path[][3] = {{{0, 0}, {5, 5}, {0, 10}},
+                                                     {{0, 0}, {10, 10}, {0, 20}},
+                                                     {{5, 0}, {0, 5}, {5, 10}},
+                                                     {{10, 0}, {0, 10}, {10, 20}}};
+        auto *line = lv_line_create(screen);
+        if (!line) {
+            return false;
+        }
+        lv_line_set_points(line, path[(back ? 2 : 0) + ui::draw::density() - 1], 3);
+        lv_obj_set_pos(line, x(l), y(cy) - px(5));
+        lv_obj_set_style_line_color(line, lv_color_hex(ink), 0);
+        lv_obj_set_style_line_width(line, px(2), 0);
+        lv_obj_set_style_line_rounded(line, true, 0);
+        return true;
+    }
+    bool header() const {
+        if (!surface(16, 10, 30, 30, v.appViewSelector && v.focus == v.appTiles + 1, 15)) {
+            return false;
+        }
+        if (v.appViewSelector) {
+            for (int i = 0; i < 4; i++) {
+                if (!box(screen, x(25 + 7 * (i % 2)), y(19 + 7 * (i / 2)), x(5), y(5), snow,
+                         LV_OPA_COVER, px(1))) {
+                    return false;
+                }
+            }
+            s.target(rect(12, 6, 38, 38), Hit::kTab, 0);
+            s.target(rect(228, 6, 38, 38), Hit::kSlot, s.p->gear_slot());
+            if (!surface(232, 10, 30, 30, v.focus == v.appTiles, 15) || !symbol(247, 25, 5, snow)) {
+                return false;
+            }
+        } else {
+            s.target(rect(12, 6, 38, 38), Hit::kSlot, kItems);
+            if (!arrow(28, 25, true, snow)) {
+                return false;
+            }
+        }
+        if (v.busy && !box(screen, x(166), y(23), x(16), y(4), coral, LV_OPA_COVER, y(2))) {
+            return false;
+        }
+        const auto link = s.p->header.link;
+        if ((link == ui::kLinkUsb || link == ui::kLinkWifi) &&
+            link_icon(s.colors, screen, link, x(193), y(11), y(28))) {
+            return false;
+        }
+        const char *title = v.appViewSelector ? text(T_APP_LIST) : v.title;
+        const auto *font =
+            text_width(title, s.fonts.title) <= x(246) ? s.fonts.title : s.fonts.item;
+        if (text_width(title, s.fonts.item) > x(246)) {
+            if (!ui::draw::paragraph(screen, title, s.fonts.item, snow, x(24), y(49), x(246), 2)) {
+                return false;
+            }
+        } else if (!caption(title, 24, 67, 246, font, snow)) {
+            return false;
+        }
+        if (v.lineCount) {
+            char note[2 * kTextMax + 2];
+            snprintf(note, sizeof(note), "%s%s%s", v.lines[0], v.lineCount > 1 ? " " : "",
+                     v.lineCount > 1 ? v.lines[1] : "");
+            if (note[0] &&
+                !ui::draw::paragraph(screen, note, s.fonts.line, muted, x(24), y(195), x(248), 3)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    bool symbol(int cx, int cy, int index, unsigned ink) const {
+        static lv_point_precise_t points[6][3][12];
+        int side = y(v.appViewSelector ? 22 : 34);
+        for (int k = 0; k < 3; ++k) {
+            const auto &path = sections::glyphs[index][k];
+            if (!path.count) {
+                continue;
+            }
+            for (int j = 0; j < path.count; ++j) {
+                points[index][k][j].x = path.pts[j].x * side / 36;
+                points[index][k][j].y = path.pts[j].y * side / 36;
+            }
+            auto *line = lv_line_create(screen);
+            if (!line) {
+                return false;
+            }
+            lv_line_set_points(line, points[index][k], static_cast<uint32_t>(path.count));
+            lv_obj_set_pos(line, x(cx) - side / 2, y(cy) - side / 2);
+            lv_obj_set_style_line_color(line, lv_color_hex(ink), 0);
+            lv_obj_set_style_line_width(line, px(2), 0);
+            lv_obj_set_style_line_rounded(line, true, 0);
+        }
+        return true;
+    }
+    bool section(size_t index, int l, int t, int width, int height) const {
+        const bool active = index == v.focus;
+        const int cy = t + height / 2;
+        if (!surface(l, t, width, height, active)) {
+            return false;
+        }
+        if (index == 6) {
+            return caption(v.items[index], l, cy, width, s.fonts.line, active ? snow : muted, true);
+        }
+        if (!symbol(l + 26, cy, static_cast<int>(index), active ? coral : 0xccc6df)) {
+            return false;
+        }
+        if (text_width(v.items[index], s.fonts.line) > x(width - 56)) {
+            return ui::draw::paragraph(screen, v.items[index], s.fonts.line, snow, x(l + 50),
+                                       y(cy) - lv_font_get_line_height(s.fonts.line), x(width - 56),
+                                       2);
+        }
+        return caption(v.items[index], l + 50, cy, width - 56, s.fonts.item, snow);
+    }
+    bool row(size_t index, int l, int t, int width, int height) const {
+        const bool active = index == v.focus;
+        int left = l + 18, cy = t + height / 2;
+        if (active && !surface(l, t, width, height, true, 11)) {
+            return false;
+        }
+        if (v.appViewSelector) {
+            const auto *icon = appIconImage(v.appIcons[index], true);
+            if (icon && icon->header.w) {
+                auto *image = lv_image_create(screen);
+                if (!image) {
+                    return false;
+                }
+                lv_image_set_src(image, icon);
+                lv_obj_set_pos(image, x(left + 14) - int(icon->header.w) / 2,
+                               y(cy) - int(icon->header.h) / 2);
+                lv_image_set_scale(image, static_cast<uint32_t>(y(27) * 256 / icon->header.w));
+            } else {
+                char initial[] = {v.items[index][0], 0};
+                if (!surface(left, cy - 13, 26, 26, false, 7) ||
+                    !caption(static_cast<unsigned char>(initial[0]) < 128 ? initial : "?", left, cy,
+                             26, s.fonts.line, snow, true)) {
+                    return false;
+                }
+            }
+            left += 43;
+            if (v.appActive[index] && !box(screen, x(l + width - 49), y(cy - 3), y(6), y(6),
+                                           0x66efbd, LV_OPA_COVER, LV_RADIUS_CIRCLE)) {
+                return false;
+            }
+        }
+        const int room = l + width - left - (v.appViewSelector ? 57 : 40);
+        const char *value =
+            (v.screen == Settings || v.screen == Shortcuts) ? strstr(v.items[index], ": ") : NULL;
+        if (value && value[2] && text_width(v.items[index], s.fonts.line) < x(room - 24)) {
+            char key[kItemTextMax + 1];
+            size_t n = static_cast<size_t>(value - v.items[index]);
+            memcpy(key, v.items[index], n);
+            key[n] = 0;
+            int space = (text_width(value + 2, s.fonts.line) + 1) * 720 / w + 2;
+            if (!caption(key, left, cy, room - space - 20, s.fonts.item, snow) ||
+                !caption(value + 2, left + room - space, cy, space, s.fonts.line,
+                         active ? coral : muted)) {
+                return false;
+            }
+        } else if (active && text_width(v.items[index], s.fonts.line) > x(room) &&
+                   y(height) >= 2 * lv_font_get_line_height(s.fonts.line)) {
+            if (!ui::draw::paragraph(screen, v.items[index], s.fonts.line, snow, x(left),
+                                     y(cy) - lv_font_get_line_height(s.fonts.line), x(room), 2)) {
+                return false;
+            }
+        } else if (!caption(v.items[index], left, cy, room, s.fonts.item,
+                            active ? snow : 0xdeddec)) {
+            return false;
+        }
+        return arrow(l + width - 24, cy, false, active ? coral : 0x777589);
+    }
+};
+
+} // namespace orbit
+} // namespace gui
+} // namespace nbt

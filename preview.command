@@ -49,7 +49,7 @@ if [[ $# -eq 1 && "$1" == --check-orbit ]]; then
     trap 'rm -rf "$out"' EXIT
     build/orbit-native/orbit > "$out/manager"
     build/preview/orbit | cmp "$out/manager" -
-    echo "Orbit: 27 frames match, all four bytes per pixel"
+    echo "Orbit: 60 frames match, all four bytes per pixel"
     exit 0
 fi
 if [[ $# -eq 1 && "$1" == --check-home ]]; then

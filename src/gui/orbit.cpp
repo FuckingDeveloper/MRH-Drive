@@ -213,6 +213,7 @@ int draw(void *context, const ui::DrawContext &where) {
     auto &s = *static_cast<ui::PageRenderer::State *>(where.kit);
     const auto &v = *static_cast<const UiView *>(context);
     const int width = where.right + where.left, height = where.bottom + where.left;
+    orbitDialog(s);
     Scene panel{s, where.screen, v, width, height};
     auto *texture = orbitTexture(static_cast<unsigned>(width), static_cast<unsigned>(height));
     if (!texture) {

@@ -57,6 +57,53 @@ int main() {
             assert(UiRenderer::itemAt(int(657 * w / 720), int(21 * h / 270)) == 8);
             assert(std::fwrite(data.data(), 1, data.size(), stdout) == data.size());
         }
+        UiView menu = v;
+        auto capture = [&] {
+            assert(renderer.render(menu, NULL, frame).ok());
+            assert(std::fwrite(data.data(), 1, data.size(), stdout) == data.size());
+        };
+        auto hit = [&](size_t x, size_t y) {
+            return UiRenderer::itemAt(int(x * w / 720), int(y * h / 270));
+        };
+        menu.appGrid = false;
+        menu.focus = 0;
+        capture();
+        assert(hit(31, 25) == 8 && hit(247, 25) == 7 && hit(355, 42) == 0);
+        menu.focus = 6;
+        capture();
+        assert(hit(355, 225) == 6);
+        menu.screen = SettingsSections;
+        menu.appViewSelector = false;
+        menu.appTiles = 0;
+        menu.itemCount = 7;
+        menu.lineCount = 0;
+        std::strcpy(menu.title, "Settings");
+        const char *sections[] = {"Display",       "Controller",  "Sound",           "Pairing",
+                                  "App shortcuts", "Maintenance", "Reset apps order"};
+        for (size_t i = 0; i < 7; ++i) {
+            std::strcpy(menu.items[i], sections[i]);
+        }
+        for (size_t i = 0; i < 7; ++i) {
+            menu.focus = i;
+            capture();
+            assert(hit(350 + 210 * (i % 2), 35 + 67 * (i / 2)) == static_cast<int>(i));
+            assert(UiRenderer::backAt(int(31 * w / 720), int(25 * h / 270)));
+        }
+        menu.screen = Settings;
+        menu.itemCount = 2;
+        menu.focus = 1;
+        std::strcpy(menu.title, "Display");
+        std::strcpy(menu.items[0], "Theme: Orbit");
+        std::strcpy(menu.items[1], "Language: English");
+        capture();
+        assert(hit(430, 105) == 0 && hit(430, 165) == 1);
+        menu.modal.shown = 1;
+        menu.modal.itemCount = 1;
+        std::strcpy(menu.modal.title, "Settings");
+        std::strcpy(menu.modal.text, "Saved");
+        std::strcpy(menu.modal.items[0], "OK");
+        capture();
+        assert(!UiRenderer::backAt(int(31 * w / 720), int(25 * h / 270)));
     }
     return std::fflush(stdout) == 0 ? 0 : 1;
 }
