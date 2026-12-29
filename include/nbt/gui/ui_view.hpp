@@ -130,6 +130,9 @@ struct UiView {
     uint32_t orbitPhase; // signed travel modulo 2^32, 4096 units/m
     bool orbit;          // shared Orbit theme, independent of SDK palettes
     bool orbitIdle;      // show just the road, speed and gear on the home screen
+    // 0 means settled. During a transition fade is the backdrop opacity.
+    unsigned char orbitFade, orbitPress;
+    bool orbitPressed;
     NightOptions night;
     Telemetry telemetry;
     bool appPicked;

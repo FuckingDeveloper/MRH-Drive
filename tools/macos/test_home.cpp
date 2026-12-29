@@ -275,10 +275,10 @@ int main(int argc, char **argv) {
             stopped = s.view.orbitPhase;
             s.ui.press(KeyDown);
             draw();
-            assert(s.view.focus == 1 && s.view.orbitPhase == stopped);
+            assert(s.view.focus == 1 && s.view.orbitPhase == stopped && s.view.orbitPress);
             now += 170;
             draw();
-            assert(s.view.orbitPhase == stopped);
+            assert(s.view.orbitPhase == stopped && !s.view.orbitPress);
             s.ui.press(KeyUp);
             draw();
             now += 500;

@@ -129,6 +129,34 @@ int main(int argc, char **argv) {
         menu = v;
         nbt::ui::set_motion(true);
         menu.focus = 0;
+        UiRenderer::prepare(menu, 10);
+        menu.orbitIdle = true;
+        UiRenderer::prepare(menu, 100);
+        UiRenderer::prepare(menu, 280);
+        CHECK(menu.orbitFade == 128);
+        capture(menu);
+        CHECK(hit(693, 21) < 0);
+        const auto half = data;
+        menu.orbitIdle = false; // Wake halfway through. No flash or stale hit areas.
+        UiRenderer::prepare(menu, 280);
+        CHECK(menu.orbitFade == 128);
+        CHECK(renderer.render(menu, NULL, frame).ok() && data == half);
+        CHECK(hit(693, 21) == 7);
+        UiRenderer::prepare(menu, 370);
+        CHECK(menu.orbitFade == 64);
+        capture(menu);
+        CHECK(data != half);
+        UiRenderer::prepare(menu, 460);
+        CHECK(!menu.orbitFade);
+        menu.orbitIdle = true;
+        menu.night.value[NightOptions::Transitions] = 1;
+        UiRenderer::prepare(menu, 480);
+        CHECK(!menu.orbitFade);
+        menu.orbitIdle = false;
+        menu.night.value[NightOptions::Transitions] = 0;
+        nbt::ui::set_motion(false);
+        UiRenderer::prepare(menu, 500);
+        nbt::ui::set_motion(true);
         // A tenth of a second at 36 km/h advances exactly one metre.
         // Reverse must undo the same step, even across the unsigned wrap.
         menu.telemetry = Telemetry{36, 2, true, false};
@@ -141,7 +169,7 @@ int main(int argc, char **argv) {
         menu.telemetry = Telemetry{86, 8, true, false};
         UiRenderer::prepare(menu, 1000);
         menu.focus = 1;
-        for (unsigned t : {1033u, 1250u, 1320u, 1850u}) {
+        for (unsigned t : {1033u, 1250u, 1320u, 1550u}) {
             if (t == 1320) {
                 menu.focus = 2;
             }
@@ -152,8 +180,14 @@ int main(int argc, char **argv) {
         const uint32_t travel = menu.orbitPhase;
         menu.appGrid = false;
         menu.focus = 0;
-        menu.telemetry = Telemetry{36, 5, true, false};
+        menu.telemetry = Telemetry{0, 3, true, false};
+        UiRenderer::prepare(menu, 1550);
+        UiRenderer::prepare(menu, 1650);
+        CHECK(menu.orbitFade && menu.orbitFade < 186);
+        capture(menu);
         UiRenderer::prepare(menu, 1850);
+        CHECK(!menu.orbitFade);
+        menu.telemetry = Telemetry{36, 5, true, false};
         CHECK(menu.orbitPhase == travel);
         capture(menu);
         CHECK(hit(657, 21) == 8 && hit(693, 21) == 7 && hit(355, 68) == 0);
@@ -249,7 +283,7 @@ int main(int argc, char **argv) {
         capture(menu);
         nbt::ui::set_motion(false);
         CHECK(!UiRenderer::backAt(int(31 * w / 720), int(25 * h / 270)));
-        CHECK(frames == 26);
+        CHECK(frames == 29);
     }
     return std::fflush(stdout) == 0 ? 0 : 1;
 }

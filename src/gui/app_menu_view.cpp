@@ -104,6 +104,7 @@ void appMenuView(const UiController &ui, UiView &view) {
     view.appViewSelector = ui.appMenu.enabled();
     view.appGrid = view.appViewSelector && ui.appMenu.icons();
     view.appPicked = ui.appMenu.picked();
+    view.orbitPressed = view.orbit && view.appGrid && ui.holding && ui.holdKey == KeySelect;
     if (view.orbit) {
         ui.appMenu.dock.slots(ui, view.dock);
         if (view.appPicked) {

@@ -121,8 +121,8 @@ struct Scene {
             }
             lv_image_set_src(img, icon);
             lv_obj_set_pos(img, x(cx) - int(icon->header.w) / 2, y(233) - int(icon->header.h) / 2);
-            lv_image_set_scale(img,
-                               static_cast<uint32_t>(y(selected ? 33 : 28) * 256 / icon->header.w));
+            const int size = y(selected ? 33 : 28) * 256 - (selected ? y(4) * v.orbitPress : 0);
+            lv_image_set_scale(img, static_cast<uint32_t>(size) / icon->header.w);
             lv_obj_set_style_image_opa(img, selected ? LV_OPA_COVER : LV_OPA_80, 0);
         } else {
             unsigned char initial = static_cast<unsigned char>(v.items[index][0]);
@@ -178,7 +178,7 @@ uint32_t telemetryKey(const Telemetry &car) {
 }
 
 uint32_t dockKey(const UiView &v) {
-    uint32_t key = hash_value(kSeed, v.focus);
+    uint32_t key = hash_value(hash_value(kSeed, v.focus), v.orbitPress);
     key = hash_value(key, v.appPicked);
     for (auto id : v.dock) {
         key = hash_value(key, id);
@@ -209,8 +209,9 @@ int draw(void *context, const ui::DrawContext &where) {
         ++recent;
     }
     const OrbitDock layout(static_cast<int>(recent));
+    const bool hidden = v.orbitIdle && !v.orbitFade;
     auto *texture = orbitTexture(static_cast<unsigned>(width), static_cast<unsigned>(height),
-                                 v.orbitIdle ? IdleArt : HomeArt, v.orbitIdle ? 0 : recent);
+                                 hidden ? IdleArt : HomeArt, hidden ? 0 : recent);
     if (!texture) {
         return -1;
     }
@@ -238,7 +239,7 @@ int draw(void *context, const ui::DrawContext &where) {
     d.row[3].key = hash_value(telemetryKey(v.telemetry), v.night);
     s.row_height = height;
     s.rows_in_sight = 1;
-    if (v.orbitIdle) {
+    if (hidden) {
         cursor_gone(s);
         d.header.area = d.row[0].area = d.row[2].area = d.row[4].area = none();
         return 0;
@@ -256,6 +257,14 @@ int draw(void *context, const ui::DrawContext &where) {
         link_icon(s.colors, where.screen, link, panel.x(602), panel.y(7), panel.y(28))) {
         return -1;
     }
+    if (v.orbitIdle) {
+        s.target_count = 0;
+    }
+    if (v.orbitFade) {
+        // If a scratch buffer is unavailable, keep the page usable and snap at the end.
+        (void)fadeOrbitControls(where.screen, *texture, v.orbitFade);
+    }
+    d.layout = hash_value(d.layout, v.orbitFade);
     d.header.area = panel.bounds(550, 0, 170, 39);
     // Scrolling the name leaves the status line below it untouched.
     d.row[0].key = hash_value(hash_text(kSeed, v.items[v.focus]), s.p->name_tick);
@@ -270,7 +279,8 @@ int draw(void *context, const ui::DrawContext &where) {
 void orbitPage(const UiView &v, ui::Page &page, ui::Custom &custom) {
     custom.context = const_cast<UiView *>(&v);
     custom.draw = draw;
-    const uint32_t controls = v.orbitIdle ? kSeed : titleKey(v);
+    const auto controls =
+        hash_value(v.orbitIdle && !v.orbitFade ? kSeed : titleKey(v), v.orbitFade);
     custom.key = hash_value(hash_value(hash_value(hash_value(controls, v.night), v.orbitIdle),
                                        telemetryKey(v.telemetry)),
                             v.orbitPhase);

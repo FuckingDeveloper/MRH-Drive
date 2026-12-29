@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "nbt/gui/orbit.hpp"
+#include "orbit_layer.hpp"
 #include <zstd.h>
 
 namespace nbt {
@@ -17,34 +18,27 @@ const unsigned char listTexture[] = {
 const unsigned width = 1440, height = 540;
 
 // Shared 408 rows, three dock strips, then the clean bottom and header.
-// Decode directly into the existing scene buffer, including on wake.
-bool home(unsigned char *dst, unsigned recent, bool idle) {
-    if (recent > 2) {
-        return false;
-    }
-    const size_t top = width * 408 * 4, bottom = width * height * 4 - top;
+bool unpack(unsigned frame, unsigned char *dst, size_t size) {
     const unsigned char *p = texture;
     size_t left = sizeof(texture);
-    const unsigned strip = idle ? 4 : recent + 1;
-    for (unsigned frame = 0; frame <= strip; ++frame) {
+    for (unsigned i = 0; i <= frame; ++i) {
         const size_t bytes = ZSTD_findFrameCompressedSize(p, left);
         if (ZSTD_isError(bytes) || !bytes || bytes > left) {
             return false;
         }
-        if (!frame && ZSTD_decompress(dst, top, p, bytes) != top) {
-            return false;
-        }
-        if (frame == strip) {
-            if (ZSTD_decompress(dst + top, bottom, p, bytes) != bottom) {
-                return false;
-            }
-            const size_t header = width * 68 * 4;
-            return !idle || ZSTD_decompress(dst, header, p + bytes, left - bytes) == header;
+        if (i == frame) {
+            return ZSTD_decompress(dst, size, p, bytes) == size;
         }
         p += bytes;
         left -= bytes;
     }
     return false;
+}
+
+bool home(unsigned char *dst, unsigned recent, bool idle) {
+    const size_t top = width * 408 * 4, bottom = width * 132 * 4;
+    return recent <= 2 && unpack(0, dst, top) && unpack(idle ? 4 : recent + 1, dst + top, bottom) &&
+           (!idle || unpack(5, dst, width * 68 * 4));
 }
 
 lv_draw_buf_t *decode(OrbitArt art, unsigned recent) {
@@ -78,32 +72,86 @@ struct Axis {
         return (256 - frac) * left + frac * right;
     }
 };
+void sample(const lv_draw_buf_t &src, lv_draw_buf_t &out, unsigned w, unsigned h, unsigned x0,
+            unsigned y0, unsigned first) {
+    auto row = [&](unsigned i) {
+        unsigned y = i < first ? 0u : i - first;
+        return src.data + (y < src.header.h ? y : src.header.h - 1u) * src.header.stride;
+    };
+    for (unsigned y = 0; y < out.header.h; ++y) {
+        Axis v(y + y0, h, height);
+        const auto *a = row(v.a), *b = row(v.b);
+        auto *dst = out.data + y * out.header.stride;
+        for (unsigned x = 0; x < out.header.w; ++x, dst += 4) {
+            Axis u(x + x0, w, width);
+            for (unsigned c = 0; c < 3; ++c) {
+                unsigned l = u.a * 4 + c, r = u.b * 4 + c;
+                dst[c] = static_cast<unsigned char>(
+                    (v.mix(u.mix(a[l], a[r]), u.mix(b[l], b[r])) + 32768) >> 16);
+            }
+            dst[3] = 255;
+        }
+    }
+}
+
 lv_draw_buf_t *convert(lv_draw_buf_t *src, unsigned w, unsigned h) {
     if (w == width && h == height) {
         return src;
     }
     auto *out = lv_draw_buf_create(w, h, LV_COLOR_FORMAT_XRGB8888, LV_STRIDE_AUTO);
     if (out) {
-        for (unsigned y = 0; y < h; ++y) {
-            Axis v(y, h, height);
-            const auto *a = src->data + v.a * width * 4;
-            const auto *b = src->data + v.b * width * 4;
-            auto *dst = out->data + y * out->header.stride;
-            for (unsigned x = 0; x < w; ++x, dst += 4) {
-                Axis u(x, w, width);
-                for (unsigned c = 0; c < 3; ++c) {
-                    unsigned l = u.a * 4 + c, r = u.b * 4 + c;
-                    dst[c] = static_cast<unsigned char>(
-                        (v.mix(u.mix(a[l], a[r]), u.mix(b[l], b[r])) + 32768) >> 16);
-                }
-                dst[3] = 255;
-            }
-        }
+        sample(*src, *out, w, h, 0, 0, 0);
     }
     lv_draw_buf_destroy(src);
     return out;
 }
+// Cache only the clean regions under the controls. Both crops are sampled
+// in full scene coordinates, including the half-pixel origin used by convert().
+struct Patch {
+    OrbitLayer layer;
+    bool show(lv_obj_t *screen, const lv_image_dsc_t &scene, bool bottom, lv_opa_t opacity) {
+        const int w = static_cast<int>(scene.header.w), h = static_cast<int>(scene.header.h);
+        const int x = (bottom ? 200 : 550) * w / 720;
+        const int y = bottom ? 204 * h / 270 : 0;
+        const lv_area_t region = {x, y, w - 1, bottom ? h - 1 : 34 * h / 270};
+        if (!layer.resize(scene, region)) {
+            return false;
+        }
+        if (!layer.valid && !fill(region, bottom, w, h)) {
+            return false;
+        }
+        layer.valid = true;
+        auto *img = lv_image_create(screen);
+        if (!img) {
+            return false;
+        }
+        lv_image_set_src(img, &layer.image);
+        lv_obj_set_pos(img, x, y);
+        lv_obj_set_style_image_opa(img, opacity, 0);
+        return true;
+    }
+    bool fill(const lv_area_t &region, bool bottom, int w, int h) {
+        const unsigned rows = bottom ? 132 : 68;
+        auto *tmp = lv_draw_buf_create(width, rows, LV_COLOR_FORMAT_XRGB8888, width * 4);
+        if (!tmp) {
+            return false;
+        }
+        const bool ok = unpack(bottom ? 4 : 5, tmp->data, width * rows * 4);
+        if (ok) {
+            sample(*tmp, *layer.buffer, static_cast<unsigned>(w), static_cast<unsigned>(h),
+                   static_cast<unsigned>(region.x1), static_cast<unsigned>(region.y1),
+                   bottom ? 408 : 0);
+        }
+        lv_draw_buf_destroy(tmp);
+        return ok;
+    }
+};
 } // namespace
+
+bool fadeOrbitControls(lv_obj_t *screen, const lv_image_dsc_t &scene, unsigned char opacity) {
+    static Patch header, dock;
+    return header.show(screen, scene, false, opacity) && dock.show(screen, scene, true, opacity);
+}
 
 const lv_image_dsc_t *orbitTexture(unsigned w, unsigned h, OrbitArt art, unsigned recent) {
     static unsigned cachedRecent;

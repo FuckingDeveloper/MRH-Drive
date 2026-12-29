@@ -93,12 +93,13 @@ int drawMenu(void *context, const ui::DrawContext &where) {
     if (!drawRoad(where.screen, *texture, d.custom.area, v)) {
         return -1;
     }
+    const auto firstControl = lv_obj_get_child_count(where.screen);
     const int offset = notes(m);
     if (offset < 0 || !m.header()) {
         return -1;
     }
     // A changed layout may also move the separators and the scroll track.
-    d.layout = hash_value(hash_value(d.layout, v.screen), offset);
+    d.layout = hash_value(hash_value(hash_value(d.layout, v.screen), offset), v.orbitFade);
     const bool tiles = v.screen == SettingsSections;
     const size_t count = s.p->item_count();
     if (!count) {
@@ -170,6 +171,12 @@ int drawMenu(void *context, const ui::DrawContext &where) {
             return -1;
         }
     }
+    if (v.orbitFade) {
+        for (auto i = firstControl; i < lv_obj_get_child_count(where.screen); ++i) {
+            auto *child = lv_obj_get_child(where.screen, static_cast<int32_t>(i));
+            lv_obj_set_style_opa(child, static_cast<lv_opa_t>(255 - v.orbitFade), 0);
+        }
+    }
     return 0;
 }
 } // namespace
@@ -181,7 +188,7 @@ void orbitMenu(const UiView &v, ui::Page &page, ui::Custom &custom) {
     for (size_t i = 0; i < v.lineCount; ++i) {
         key = hash_text(key, v.lines[i]);
     }
-    key = hash_value(key, v.orbitPhase);
+    key = hash_value(hash_value(key, v.orbitPhase), v.orbitFade);
     if (v.appViewSelector) {
         for (size_t i = 0; i < v.appTiles; ++i) {
             key = hash_value(key, v.appIcons[i]);
