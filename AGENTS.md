@@ -7,6 +7,21 @@ Favor reusable interfaces, explicit ownership, bounded input and careful error
 handling; memory safety is a priority. Keep changes understandable and trace
 existing contracts and callers before changing behavior.
 
+## Night vision fork
+
+- Check `git rev-parse --show-toplevel` and `git status -sb` here before
+  editing. The fork, its parent workspace and the SDK can be separate Git
+  repositories. Run the commands below from the manager checkout.
+- For screen, input or translation work, follow [the GUI guide](src/gui/AGENTS.md).
+  For the Cocoa window, demo data or preview checks, see
+  [the macOS guide](tools/macos/AGENTS.md). Changes to the common renderer
+  affect both. Keep `orbit` as the stored identifier for Night vision.
+- For a change that crosses process boundaries, trace the request and its
+  reply in [PROTOCOL.md](PROTOCOL.md) and [the source map](src/AGENTS.md).
+  Check both ends of a limit, including built-in applications and empty lists.
+- Use isolated fixtures for local development. Preview results describe the
+  host build. Record Linux, QNX VM and bench results separately.
+
 ## Architecture and boundaries
 
 - Keep `plugin/` a small iDrive bridge. The manager GUI owns its screens, QR

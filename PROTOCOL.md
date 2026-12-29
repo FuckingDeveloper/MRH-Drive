@@ -20,7 +20,7 @@ Commands in protocol 1:
 | `UNBLOCK <app>` | Clear `state/<app>/fault-guard` after three consecutive application faults; replies `OK` or `ERR unblock`. |
 | `REMOVE <app>` | Uninstall a stopped application, as confirmed in the GUI: its profile (it leaves `LIST` at once), keys, executable, state and data, all within the managed root (`src/lifecycle/app_remover.cpp`, `src/storage/app_removal.cpp`). Replies `OK`; `ERR running` while its host, lease or lock shows it running; `ERR busy` during a session, an installation, a stop or a manager update; `ERR missing` when nothing of it is left; `ERR remove` when a removal fails part-way (run it again: it completes). Never `manager`. Links in its data are removed, never followed. |
 | `RUNNING [status]` | List the provisioned applications whose host runs: `RUNNING`, a count, then the names. With `status`, each name may be followed by `\|<text>` for a valid ready/granted status label. Split only at the first pipe; text can contain pipes. Missing status leaves a plain name. Maximum response is 2048 bytes including newline and terminator. |
-| `SERVICES` | List the provisioned applications whose service runs (capability `service`, `docs/service-bridge.md`): `SERVICES`, a count, then the names. `RUNNING` lists applications only; the GUI shows a service running alone as "service running" on its row, where holding the push stops it. |
+| `SERVICES` | List the provisioned applications whose service runs (capability `service`, `docs/service-bridge.md`): `SERVICES`, a count, then the names. `RUNNING` lists applications only; the GUI shows a service running alone as "service running" on its row. See [Manager GUI controller](#manager-gui-controller) for the stop gesture. |
 | `SETTINGS <app>` | The settings the application's installed package declares, with their current values: `SETTINGS`, a count (0-12), then one `key\|label\|value\|choice,choice` field each. `ERR settings` when the stored declaration is unreadable. The reserved name `manager` has the manager's own settings (below). |
 | `SET <app> <key> <value>` | Choose one of a declared setting's values; startup-only applications read it when they next start; live-settings apps can re-read the snapshot. `ERR settings` for an undeclared key or a value that is not one of its choices. |
 | `APPROVE <package-sha256> normal` | Approve the exact verified package: an application installs at any sequence, older or the same as the installed one too (the record's highwater keeps the highest); NBT Manager itself only goes forward. `recovery` in place of `normal` (managers before 0.20.2: an older release) is accepted and the same. Replies `OK installing` once accepted. |
@@ -576,7 +576,12 @@ Snapshot targets must be private owned regular files with one link on the
 managed filesystem. Package metadata selects neither snapshot nor data paths.
 The signed manifest's total limit remains 2048 bytes, including all settings.
 
-In the GUI, the controller's OPTION key (a gamepad's north button) on an application opens its settings (`SETTINGS <app> live`), which end with "Stop <app>" while it runs; holding the push on an application stops it while it runs (`STOP <app>`, after a 1.5 s bar titled "Stop <app>") and does nothing otherwise; the main menu's Settings, or OPTION on it, opens the manager's own (`SETTINGS manager live`). A live app's page says "Changes apply at once". Choosing a setting lists its values (the current one marked), of which one is saved with `SET`.
+In the GUI, a short press of OPTION (a gamepad's north button) on an
+application opens its settings (`SETTINGS <app> live`). The main menu's
+Settings opens the manager's own (`SETTINGS manager live`). A live app's page
+says "Changes apply at once". Choosing a setting lists its values with the
+current one marked. Selecting a value sends `SET`. See
+[Manager GUI controller](#manager-gui-controller) for holds and local actions.
 
 Applications therefore need no iDrive plugin of their own: the manager's main menu starts them, and their settings, and stopping them, live in the manager.
 
@@ -701,7 +706,7 @@ malformed), `START <app>` replies `ERR quarantined` and the Settings page offers
 | --- | --- | --- | --- |
 | `debug_log` | Debug log | `off`, `on` | `manager/debug.log` exists. `on` creates it empty (mode 0600) and the worker logs from then on; `off` moves it to `manager/debug.log.1`, replacing the previous copy, so the last log can still be fetched, and every writer stops at its next line. A log file the writers would refuse (wrong owner, mode or type) makes both commands answer `ERR settings`. |
 | `invert` | Invert knob | `off`, `on` | `invert=` in `manager/controller.conf` |
-| `language` | Language | `auto`, `en`, `fr`, `de`, `it`, `es`, `zh`, `ja` | The language of the manager's screen, one line in `manager/language` (mode 0600, replaced through `manager/language.next`); absent or invalid is `auto`. |
+| `language` | Language | `auto`, `en`, `fr`, `de`, `it`, `es`, `zh`, `ja`, `ru` | The language of the manager's screen, one line in `manager/language` (mode 0600, replaced through `manager/language.next`); absent or invalid is `auto`. |
 | `motion` | Animations | `off`, `on` | Whether the manager's screen moves by itself (cursor, bars, pictures): one line in `manager/motion` (mode 0600, replaced through `manager/motion.next`), absent or invalid is `on`. The GUI checks the file once a second; a screen application started while it is `off` gets `NBT_MOTION=off` (docs/app-bridge.md). Since 0.43.0. |
 | `native_audio` | Native audio | `interrupt`, `media` | The head unit's audio connection applications' sound uses, one line in `manager/native-audio` (replaced through its `.next`); absent or invalid is `interrupt`. `interrupt` leaves applications on their own default, the browser's interrupting source 0xb8 (`eSRC_BROWSER`), which the car never turns below volume 25. `media` gives user launches `NBT_AUDIO_CONN=0x1d0` (`eSRC_BON_BROWSER_ENT`, the media player's online stream source, an entertainment source the car turns down to 0) and `NBT_AUDIO_A2I=input_stereo_0` (the io-amp input that source plays); the SDK's audio route builds that connection instead, and its audio output writes that input through A2I instead of the browser's libasound input (an application already running keeps its own until it starts again). The connection is kept out of the table iDrive reads while it is built (`docs/input-capture.md`, "The media connection"); the change applies to applications started after it, once nobody else plays (`docs/audio-mixer.md`). |
 | `phone_open` | Open from phone | `off`, `on` | Whether a paired phone's wake request opens the manager (stopped car, no camera view; "Door and wake"); one line in `state/manager/phone-open`, absent is `on` (before 0.15.0 the plugin never opened it). |
@@ -721,37 +726,47 @@ Managed executables are invoked with `--ready-fd 3 --lease-fd 4`. Before signall
 
 `src/gui/ui_controller.cpp` and the phone helpers are I/O-free controllers.
 The GUI host passes controller events and private worker replies, then renders
-the view. Push on an application starts it; OPTION opens its settings; holding
-the push for 1.5 seconds stops it while it runs (the hold dialog appears after
-0.5 seconds) and does nothing otherwise. Applications
-keep running after the manager closes. Settings expose declared choices,
-Stop while running, and Uninstall. Local and phone-requested uninstall both
-default to No. Phone requests name the requesting phone.
+the view. A short push on an application starts it. A short OPTION press
+opens its settings. In the Icons/List menu, holding the push picks up the
+application for reordering. Holding OPTION for 1.5 seconds requests `STOP` if
+the application or its service is running. With the view selector disabled,
+holding the push performs that stop instead. The stop dialog appears after
+0.5 seconds. See [key handling](src/gui/ui_input.cpp) and
+[hold handling](src/gui/menu_keys.cpp).
 
-The manager's Settings open on six sections (`src/gui/settings_sections.cpp`):
-Display (Theme, Language), Controller (Invert knob, Hand back controller),
-Sound (Native audio), Phone (Open from phone, Pair a phone, Paired phones),
-App shortcuts, and Maintenance (Debug log, Status, Self test, Tools); a
-setting the GUI does not know shows under Maintenance.
+Applications keep running after the manager closes. Application settings
+include the declared choices, autostart and applicable actions such as Stop.
+With Night vision and the view selector enabled, the local
+[Dock action](src/gui/view_builder.cpp) appears immediately before Uninstall.
+Local and phone-requested uninstall both default to No. Phone requests name
+the requesting phone.
 
-The main menu lists the applications, then Settings; a paired phone's upload is
-reviewed from it (there is no separate Install or update entry). The manager's
-Settings end with Language, Pair a phone, Paired phones (remove one with No
-focused), Status (local only, no worker request: the capture shim, the MOST
-controller input, the gamepad and the last error; Test the gamepad shows its
-buttons, sticks and triggers and leaves on the iDrive controller's BACK only)
-and Tools (local only until a request: Restart head unit, which asks and sends
-`IDRIVE RESTART`, and Enable SSH, which asks and sends `SSH ENABLE`; both return
-to the menu, [docs/system-tools.md](docs/system-tools.md)).
+The manager's Settings open on [six sections](src/gui/settings_sections.cpp).
+The Icons/List menu adds a separate action to reset application order.
+The sections are Display (Theme, Animations, Language), Controller (Invert
+knob, Hand back controller), Sound (Native audio), Phone (Open from phone,
+Pair a phone, Paired phones), App shortcuts and Maintenance (Debug log,
+Status, Self test, Tools). Unknown settings appear under Maintenance.
+
+The main menu lists applications and provides access to Settings. Review a
+paired phone's upload from that menu. Paired phones opens the removal prompt
+with No focused. Status reports the capture shim, MOST controller input,
+gamepad and last error locally. Test the gamepad shows buttons, sticks and
+triggers. Only the iDrive controller's BACK leaves this test. Tools waits for
+confirmation before sending `IDRIVE RESTART` or `SSH ENABLE`. Both actions
+return to the menu. See [system tools](docs/system-tools.md).
+
 Pair a phone opens a session for the car's Wi-Fi details, then a 60-second
 window, and shows only the Wi-Fi QR. A signed pairing request replaces that code
 with the phone name and the six digits, drawn large on a highlighted panel, with
 No focused. A paired phone's wake request opens the manager ("Door and wake").
 
-The screen shows English, French, German, Italian, Spanish, Simplified Chinese
-or Japanese (`src/gui/text/<code>.txt`, `nbt/model/language.hpp`). Language
-lists Automatic, then each language by its own name; choosing one sends `SET
-manager language <code>` and, on `OK`, shows it at once. Automatic follows
+The screen shows English, French, German, Italian, Spanish, Simplified Chinese,
+Japanese or Russian (`src/gui/text/<code>.txt`, `nbt/model/language.hpp`).
+Select Russian manually with `ru`. The [iDrive mapping](src/model/language.cpp)
+has no automatic selection for Russian. The Language menu lists Automatic
+followed by each language in its own spelling. Choosing a language sends
+`SET manager language <code>` and applies it upon `OK`. Automatic follows
 iDrive: the iDrive plugin reads car data `vehicle.language` and writes its
 number to `/dev/shmem/nbt-manager.language` (`NBTLANG1\nvalue=<n>\n`, a private
 record as the wake records); the GUI reads the setting when it starts and the
@@ -1162,7 +1177,7 @@ is a software test phone for the real host worker, not a car approval channel.
 ## Application language
 
 From 0.21.0, every application launch receives `NBT_LANGUAGE` with the effective
-manager screen language (`en`, `fr`, `de`, `it`, `es`, `zh`, `ja`). The Language
+manager screen language (`en`, `fr`, `de`, `it`, `es`, `zh`, `ja`, `ru`). The Language
 setting overrides iDrive; Automatic follows its plugin record with English
 fallback. This applies to user launches, services and health checks. It is a
 snapshot; restart an application to apply a later language change. No capability

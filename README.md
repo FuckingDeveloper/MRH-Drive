@@ -5,6 +5,8 @@
 
 Запусти `./preview.command --watch` в корне форка. Окно демо запоминает тему, язык, анимацию, вид меню, порядок приложений и содержимое Dock. Цифры **1–7** выбирают новые темы, **0** возвращает **apple design**. **H** скрывает и возвращает окно подсказок, **T** переключает выбранную тему и штатный интерфейс, **S** сохраняет PNG. В **Settings → Display → Theme** видны миниатюры главных экранов. Приложения, приборы, карты, музыка, климат и погода в превью демонстрационные. Для главного экрана и [внутреннего меню Night vision](docs/orbit.md) менеджер и превью используют [общий рендерер C++/LVGL](src/gui/orbit.cpp). Команда `./preview.command --check-orbit` сравнивает кадры двух настольных сборок. [Границы проверки и перенос на ГУ](docs/orbit.md).
 
+Для разработки открой [AGENTS.md](AGENTS.md), [карту кода](src/AGENTS.md), [инструкции для интерфейса](src/gui/AGENTS.md) и [проверки на Mac](tools/macos/AGENTS.md).
+
 ![Семь тем Night vision и выбор оформления](docs/assets/preview-themes.jpg)
 
 ---
@@ -78,14 +80,15 @@ NBT are trademarks of BMW AG; QNX is a trademark of BlackBerry Limited.
 - **Tools.** Settings → Tools restarts the head unit, and enables SSH, telnet
   and qconn as root until the next restart — the same access an SSH unlock
   gives, without writing anything ([docs/system-tools.md](docs/system-tools.md)).
-- **Themes.** BMW (iDrive 6's black page and red selection), MINI (a blue
-  bar) and Supra (an orange-red glow line), each after photographs of that
-  make's screen. Automatic follows the car's make; Settings →
-  Theme chooses one. The palettes are in `src/gui/theme.cpp`; a paired phone
-  reads the theme shown (`GET /v1/theme`) and follows it.
+- **Themes.** Settings → Display → Theme offers Automatic, BMW, MINI, Supra
+  and [Night vision](docs/orbit.md) in this fork. Automatic follows the car's
+  make. Night vision uses `orbit` internally and reports the BMW palette to
+  the paired phone via `GET /v1/theme`. See [the preview guide](docs/preview-macos.md)
+  for the additional macOS designs.
 - **Languages.** English, French, German, Italian, Spanish, Chinese
-  (Simplified) and Japanese. Automatic follows iDrive's language, English
-  for any other; Settings → Language chooses one. Texts are in
+  (Simplified), Japanese and Russian. Automatic follows the supported iDrive
+  codes and falls back to English. Select Russian manually under
+  Settings → Display → Language. Texts are in
   `src/gui/text/` and the fonts in `src/gui/fonts/` (PROTOCOL.md, "Manager
   GUI controller").
 
@@ -201,14 +204,17 @@ application to move it), O for OPTION (its settings), Backspace or Escape to go
 back, M for MENU, U to simulate a phone's pairing request or upload
 (`NBT_SIM_UPLOAD` names its application), Q to quit. It installs nothing
 and opens no network session. `NBT_LANGUAGE=fr` (or `auto`, `en`, `de`, `it`,
-`es`, `zh`, `ja`) sets the language and `NBT_SIM_CAR_LANGUAGE=13` iDrive's;
-`python3 tools/capture_ui.py --languages --out <dir>` renders the main screens
-in every language. `NBT_THEME=mini` (or `auto`, `bmw`, `supra`) sets the theme
+`es`, `zh`, `ja`, `ru`) sets the language and `NBT_SIM_CAR_LANGUAGE=13` iDrive's.
+`python3 tools/capture_ui.py --languages --out <dir>` renders the seven
+languages listed in [the capture script](tools/capture_ui.py). Check Russian
+separately with `NBT_LANGUAGE=ru`. `NBT_THEME=mini` (or `auto`, `bmw`, `supra`,
+`orbit`) sets the theme
 and `NBT_SIM_CAR_MAKE=supra` the car's make.
 
 **Texts and fonts.** The GUI's texts are `src/gui/text/<code>.txt`, English
 defining the keys; `python3 tools/gui_text.py` turns them into
-`src/gui/text_tables.cpp` with the SDK's `tools/ui_text.py` (its text core,
+`src/gui/text_ru.inc` for Russian and generates `src/gui/text_tables.cpp`
+with the SDK's `tools/ui_text.py` (its text core,
 `nbt/ui/text.hpp`), and the fonts hold only the Chinese and Japanese
 characters they use (`src/gui/fonts/README.md`, `tools/make_fonts.py`).
 `tests/test_gui_text.py` fails when either is out of date.
