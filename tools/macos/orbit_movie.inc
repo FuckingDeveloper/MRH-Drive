@@ -2,7 +2,7 @@
 bool prepareDemo();
 
 // Pipe the actual preview frames to an encoder. Never read a user's app folder.
-static int movie(bool menus, bool idle) {
+static int movie(bool menus, bool idle, bool trip) {
     using namespace nbt::gui;
     unsetenv("NBT_SIM_APPS");
     setenv("NBT_LANGUAGE", "ru", 1);
@@ -33,8 +33,21 @@ static int movie(bool menus, bool idle) {
     } navigation[] = {{80, KeySelect},  {106, KeyDown},   {122, KeyDown},
                       {140, KeySelect}, {180, KeyBack},   {196, KeyBack},
                       {215, KeyDown},   {232, KeySelect}, {275, KeyBack}};
-    for (unsigned i = 0; i < (idle ? 450u : 300u); ++i) {
-        if (idle) {
+    const unsigned count = trip ? 780 : idle ? 450 : 300;
+    for (unsigned i = 0; i < count; ++i) {
+        if (trip) {
+            if (i == 0) {
+                s.drive.key('v', true, false);
+            }
+            if (i == 0 || i == 150 || i == 240) {
+                s.drive.key('w', true, false);
+            }
+            if (i == 390 || i == 410 || i == 540) {
+                const Key key = i == 540 ? KeyUp : KeyDown;
+                s.ui.press(key);
+                s.ui.release(key);
+            }
+        } else if (idle) {
             if (i == 405 || i == 430) {
                 s.ui.press(KeyDown);
                 s.ui.release(KeyDown);
@@ -59,7 +72,13 @@ static int movie(bool menus, bool idle) {
             s.ui.press(KeyUp);
         }
         step(now + i * 1000 / 30);
-        if (idle) {
+        if (trip) {
+            CHECK(s.view.telemetry.simulated && s.view.appGrid);
+            CHECK(s.view.orbitIdle == (i >= 300 && i < 390));
+            CHECK(i != 390 || !s.view.focus);
+            CHECK(i != 420 || s.view.brakeLight);
+            CHECK(i != 675 || s.view.telemetry.gear == 2);
+        } else if (idle) {
             CHECK(s.view.orbitIdle == (i >= 300 && i < 405));
             CHECK(s.view.focus == (i < 430 ? 0u : 1u));
         } else if (menus) {
@@ -74,9 +93,9 @@ static int movie(bool menus, bool idle) {
             return 1;
         }
     }
-    CHECK(idle    ? s.view.appGrid
-          : menus ? s.view.screen == SettingsSections
-                  : s.view.screen == Apps && s.view.appGrid && s.view.dock[3] == 4 &&
+    CHECK((idle || trip) ? s.view.appGrid
+          : menus        ? s.view.screen == SettingsSections
+                         : s.view.screen == Apps && s.view.appGrid && s.view.dock[3] == 4 &&
                         s.view.dock[4] == 5);
     return std::fflush(stdout) == 0 ? 0 : 1;
 }

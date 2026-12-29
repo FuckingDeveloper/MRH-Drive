@@ -171,6 +171,62 @@ static int checkDisplay(const char *mode, const char *root) {
     return 0;
 }
 
+static void checkDrive() {
+    preview::DemoDrive drive;
+    nbt::gui::UiView v = {};
+    auto at = [&](uint64_t t) { drive.apply(v, 10000 + t); };
+    auto key = [&](unsigned k) { assert(drive.key(k, true, false) && drive.key(k, false, false)); };
+    at(0);
+    assert(v.telemetry.simulated && v.telemetry.speed == 86 && v.telemetry.gear == 8);
+    key('j');
+    at(2500);
+    assert(v.telemetry.hasSpeed);
+    at(2501);
+    assert(!v.telemetry.hasSpeed && v.telemetry.gear == 8);
+    key('j');
+    at(2502);
+    assert(v.telemetry.hasSpeed && v.telemetry.gear == 8);
+    at(5002);
+    assert(v.telemetry.hasSpeed && !v.telemetry.gear);
+    key('j');
+    at(5003);
+    assert(v.telemetry.hasSpeed && v.telemetry.gear == 8);
+    key('x');
+    at(5004);
+    assert(!v.telemetry.hasSpeed && !v.telemetry.gear);
+    key('x');
+    key('v');
+    auto trip = [&](unsigned ms, unsigned speed, unsigned gear, bool braking) {
+        at(6000 + ms);
+        assert(v.telemetry.hasSpeed && v.telemetry.speed == speed && v.telemetry.gear == gear);
+        assert(v.brakeLight == braking && drive.rpm >= 750 && drive.rpm <= 7000);
+    };
+    trip(0, 0, 3, false);
+    trip(6500, 42, 6, false);
+    trip(11500, 84, 8, false);
+    trip(17000, 42, 6, true);
+    trip(20000, 0, 4, true);
+    trip(22500, 6, 2, false);
+    trip(25000, 0, 3, false);
+    trip(26000, 0, 3, false);
+    key('r');
+    at(32100);
+    key('k');
+    at(32150);
+    assert(v.brakeLight && v.telemetry.speed == 5 && v.telemetry.gear == 2);
+    at(32475);
+    assert(v.brakeLight && !v.telemetry.speed && v.telemetry.gear == 2);
+    key('p');
+    at(32500);
+    assert(!v.brakeLight && v.telemetry.gear == 3 && drive.rpm == 750);
+    key('v');
+    drive.apply(v, 0);
+    drive.apply(v, 6500);
+    assert(v.telemetry.speed == 42 && v.telemetry.gear == 6);
+    drive.apply(v, 1);
+    assert(v.telemetry.gear == 3 && !v.telemetry.speed);
+}
+
 int main(int argc, char **argv) {
     if (argc == 3) {
         return checkDisplay(argv[1], argv[2]);
@@ -178,6 +234,7 @@ int main(int argc, char **argv) {
     using namespace nbt::gui;
     assert(!preview::useHome());
     checkDock();
+    checkDrive();
     const bool multiple = argc > 1;
     unsetenv("NBT_SIM_ROOT");
     unsetenv("MRH_STOCK");
@@ -235,6 +292,14 @@ int main(int argc, char **argv) {
             assert(initial == s.pixels);
             assert(UiRenderer::itemAt(423 * w / 720, 233 * h / 270) == 2);
             assert(UiRenderer::itemAt(484 * w / 720, 233 * h / 270) < 0);
+            key('w');
+            assert(s.view.weather.celsius == 21 && initial != s.pixels);
+            key('w');
+            assert(s.view.weather.celsius == 7);
+            key('w');
+            assert(s.view.weather.celsius == -6);
+            key('w');
+            assert(s.view.weather.kind == Weather::NoWeather && initial == s.pixels);
             // A tap on empty space restarts the timer. Neither animation nor
             // fresh speed samples count as input, even over the 2 min timeout.
             s.click(0, 0);
@@ -246,6 +311,10 @@ int main(int argc, char **argv) {
             assert(initial != quiet && !s.view.orbitPhase);
             assert(UiRenderer::itemAt(311 * w / 720, 233 * h / 270) < 0);
             assert(UiRenderer::itemAt(693 * w / 720, 21 * h / 270) < 0);
+            for (unsigned i = 0; i < 4; ++i) {
+                key('w');
+                assert(s.view.orbitIdle && quiet == s.pixels);
+            }
             now += 121000;
             key('+');
             assert(s.view.orbitIdle && quiet != s.pixels && s.view.telemetry.speed == 91);

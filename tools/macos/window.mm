@@ -123,7 +123,7 @@ static int snapshot(Session &s, const char *path, const char *keys) {
                             : *keys == '>' ? NSRightArrowFunctionKey
                                            : *keys;
         if (!input(s, key, true, false)) {
-            fprintf(stderr, "Unknown key '%c' (use <,>,a,d,e,o,b,m,u,t,0-7,+,-,g,x)\n", *keys);
+            fprintf(stderr, "Unknown key '%c' (use <,>,a,d,e,o,b,m,u,t,0-7,+,-,g,x,v,k,p,r,j,w)\n", *keys);
             return 2;
         }
         input(s, key, false, false);
@@ -160,6 +160,7 @@ static void quitPreview(int) {
 }
 - (void)refresh:(NSTimer *)timer {
     const int result = stopping ? 2 : self.session->tick();
+    if (result == 0 || result == 1) [self.help updateSession:*self.session];
     if (result == 1) {
         const Session &s = *self.session;
         NSString *mode = !s.view.telemetry.simulated ? @"Preview"
@@ -173,7 +174,6 @@ static void quitPreview(int) {
             }
         }
         self.image = bitmap(s);
-        [self.help updateSession:*self.session];
         [self setNeedsDisplay:YES];
         if (getenv("MRH_TRACE")) {
             fprintf(stderr, "Frame ready: %s\n", self.session->view.title);
@@ -271,7 +271,7 @@ static int window(Session &s) {
     win.contentView = panel;
     win.delegate = panel;
     [win makeFirstResponder:panel];
-    panel.help = [[PreviewHelp alloc] initBeside:win];
+    panel.help = [[PreviewHelp alloc] initBeside:win session:s];
     [win makeKeyAndOrderFront:nil];
     [panel.help orderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];

@@ -152,9 +152,31 @@ struct Road {
     }
 };
 
+// Follow the two existing lamp clusters and their streaks in the wet road.
+// Restrict highlights to red pixels so the body and tyres keep their shadows.
+void brakeGlow(unsigned char *dst, int x, int y, int mask) {
+    const int red = high(0, dst[2] - high(dst[0], dst[1]));
+    if (y >= 74 && y <= 107) {
+        const int left = magnitude(x - 243), right = magnitude(x - 296);
+        const int distance = magnitude(y - 89) * 18 + low(left * 13, right * 7);
+        const int halo = clampByte(255 - distance);
+        const int core = low(190, red * 2) * halo / 255;
+        dst[2] = static_cast<unsigned char>(clampByte(dst[2] + halo * halo / 675 + core));
+        dst[1] = static_cast<unsigned char>(clampByte(dst[1] + core / 2));
+        dst[0] = static_cast<unsigned char>(clampByte(dst[0] + core / 3));
+    } else if (y >= 118 && y <= 200 && mask < 255) {
+        int taper = low(y - 118, 200 - y);
+        int falloff = low(magnitude(x - 244 + (y - 118) / 3), magnitude(x - 295 + (y - 118) / 4));
+        int reflection = red * clampByte(255 - falloff * 9) / 255 * taper / 44;
+        dst[2] = static_cast<unsigned char>(clampByte(dst[2] + reflection));
+        dst[1] = static_cast<unsigned char>(clampByte(dst[1] + reflection / 10));
+    }
+}
+
 const lv_image_dsc_t *roadImage(const lv_image_dsc_t &scene, const lv_area_t &area, uint32_t travel,
-                                bool list) {
+                                bool list, bool brake) {
     static OrbitLayer layer;
+    static bool lit;
     static uint32_t previous;
     // Sampling needs a one-pixel border plus the camera's maximum travel.
     if (scene.header.w < 640 || scene.header.h < 240 || area.x1 < 12 || area.y1 < 5 ||
@@ -162,13 +184,15 @@ const lv_image_dsc_t *roadImage(const lv_image_dsc_t &scene, const lv_area_t &ar
         area.y2 > static_cast<int>(scene.header.h) - 6 || !layer.resize(scene, area)) {
         return NULL;
     }
-    if (layer.valid && previous == travel) {
+    if (layer.valid && previous == travel && lit == brake) {
         return &layer.image;
     }
     previous = travel;
+    lit = brake;
     layer.valid = true;
     const Camera cam(scene.header.w, scene.header.h, travel, list);
     const int first = area.x1 + cam.pan;
+    const int dx = cam.dx * 720 / (cam.w * 256), dy = cam.dy * 270 / (cam.h * 256);
     for (int y = area.y1; y <= area.y2; ++y) {
         auto *dst = layer.buffer->data + (y - area.y1) * layer.image.header.stride;
         auto *src = scene.data + y * scene.header.stride + area.x1 * 4;
@@ -194,6 +218,9 @@ const lv_image_dsc_t *roadImage(const lv_image_dsc_t &scene, const lv_area_t &ar
             if (mask < 255) {
                 road.wet(dst, u, lateral / 128, mask, list);
             }
+            if (brake && u >= 190 && u <= 335) {
+                brakeGlow(dst, u - dx, v / 256 - dy, mask);
+            }
         }
     }
     return &layer.image;
@@ -202,7 +229,7 @@ const lv_image_dsc_t *roadImage(const lv_image_dsc_t &scene, const lv_area_t &ar
 
 bool drawRoad(lv_obj_t *screen, const lv_image_dsc_t &scene, const lv_area_t &region,
               const UiView &view) {
-    const auto *image = roadImage(scene, region, view.orbitPhase, !view.appGrid);
+    const auto *image = roadImage(scene, region, view.orbitPhase, !view.appGrid, view.brakeLight);
     if (!image) {
         return true; // Keep the baked backdrop if the moving layer cannot be allocated.
     }

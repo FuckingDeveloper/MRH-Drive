@@ -102,6 +102,12 @@ struct NightOptions {
     }
 };
 
+// No conditions or brake indication without an explicit source.
+struct Weather {
+    enum Kind { NoWeather, Clear, Rain, Snow } kind;
+    int celsius;
+};
+
 struct UiView {
     Screen screen;
     char title[kTextMax + 1];
@@ -133,6 +139,8 @@ struct UiView {
     // 0 means settled. During a transition fade is the backdrop opacity.
     unsigned char orbitFade, orbitPress;
     bool orbitPressed;
+    bool brakeLight;
+    Weather weather;
     NightOptions night;
     Telemetry telemetry;
     bool appPicked;

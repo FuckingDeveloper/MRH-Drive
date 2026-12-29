@@ -122,11 +122,13 @@ bool UiView::operator==(const UiView &other) const {
            !memcmp(itemStyle, other.itemStyle, sizeof(itemStyle)) &&
            appViewSelector == other.appViewSelector && appGrid == other.appGrid &&
            !memcmp(dock, other.dock, sizeof(dock)) && orbitPhase == other.orbitPhase &&
-           orbitPressed == other.orbitPressed && orbitFade == other.orbitFade &&
-           orbitPress == other.orbitPress && night == other.night && telemetry == other.telemetry &&
-           orbit == other.orbit && orbitIdle == other.orbitIdle && appPicked == other.appPicked &&
-           appTiles == other.appTiles && appNameTick == other.appNameTick &&
-           motion == other.motion && !strcmp(appControls, other.appControls) &&
+           weather.kind == other.weather.kind && weather.celsius == other.weather.celsius &&
+           brakeLight == other.brakeLight && orbitPressed == other.orbitPressed &&
+           orbitFade == other.orbitFade && orbitPress == other.orbitPress && night == other.night &&
+           telemetry == other.telemetry && orbit == other.orbit && orbitIdle == other.orbitIdle &&
+           appPicked == other.appPicked && appTiles == other.appTiles &&
+           appNameTick == other.appNameTick && motion == other.motion &&
+           !strcmp(appControls, other.appControls) &&
            !memcmp(appActive, other.appActive, sizeof(appActive)) &&
            !memcmp(appIcons, other.appIcons, sizeof(appIcons)) && modal == other.modal;
 }

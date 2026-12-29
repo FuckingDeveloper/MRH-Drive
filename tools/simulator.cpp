@@ -763,7 +763,7 @@ int preview::Session::tick(uint64_t now) {
         return -1;
     }
     if (view.showsOrbitRoad()) {
-        view.telemetry = drive.at(now);
+        drive.apply(view, now);
     }
     applyStyle(now);
     ui.appMenu.updateIdle(view, now, !ui.holding);

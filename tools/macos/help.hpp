@@ -7,7 +7,7 @@
 @end
 
 @interface PreviewHelp : NSPanel
-- (instancetype)initBeside:(NSWindow *)main;
+- (instancetype)initBeside:(NSWindow *)main session:(preview::Session &)session;
 - (void)updateSession:(const preview::Session &)session;
 - (void)toggle;
 @end

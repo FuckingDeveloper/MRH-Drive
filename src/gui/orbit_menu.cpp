@@ -89,7 +89,7 @@ int drawMenu(void *context, const ui::DrawContext &where) {
     // Every menu shares the same camera. Travel invalidates just this crop,
     // independently of the heading, notes, glass and touch targets.
     d.custom.area = m.rect(ListRoadLeft, 50 + ListDrop, ListRoadEnd - ListRoadLeft, 154);
-    d.custom.key = hash_value(kSeed, v.orbitPhase);
+    d.custom.key = hash_value(hash_value(kSeed, v.orbitPhase), v.brakeLight);
     if (!drawRoad(where.screen, *texture, d.custom.area, v)) {
         return -1;
     }
@@ -194,7 +194,7 @@ void orbitMenu(const UiView &v, ui::Page &page, ui::Custom &custom) {
             key = hash_value(key, v.appIcons[i]);
         }
     }
-    custom.key = hash_value(key, v.appPicked);
+    custom.key = hash_value(hash_value(key, v.appPicked), v.brakeLight);
     custom.draw = drawMenu;
     custom.context = const_cast<UiView *>(&v);
     page.line_count = 0;

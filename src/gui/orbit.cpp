@@ -234,7 +234,7 @@ int draw(void *context, const ui::DrawContext &where) {
     d.first = 0;
     d.list = area(0, 0, width, height);
     d.row[1].area = road;
-    d.row[1].key = hash_value(kSeed, v.orbitPhase);
+    d.row[1].key = hash_value(hash_value(kSeed, v.orbitPhase), v.brakeLight);
     d.row[3].area = panel.bounds(0, 210, 205, 46);
     d.row[3].key = hash_value(telemetryKey(v.telemetry), v.night);
     s.row_height = height;
@@ -244,7 +244,7 @@ int draw(void *context, const ui::DrawContext &where) {
         d.header.area = d.row[0].area = d.row[2].area = d.row[4].area = none();
         return 0;
     }
-    if (!dock(panel, layout) || !panel.title(d.row[0].area, d.row[4].area) ||
+    if (!conditions(panel) || !dock(panel, layout) || !panel.title(d.row[0].area, d.row[4].area) ||
         !panel.button(657, false) || !panel.button(693, true)) {
         return -1;
     }
@@ -266,6 +266,8 @@ int draw(void *context, const ui::DrawContext &where) {
     }
     d.layout = hash_value(d.layout, v.orbitFade);
     d.header.area = panel.bounds(550, 0, 170, 39);
+    d.custom.area = panel.bounds(15, 4, 108, 36);
+    d.custom.key = hash_value(hash_value(kSeed, v.weather.kind), v.weather.celsius);
     // Scrolling the name leaves the status line below it untouched.
     d.row[0].key = hash_value(hash_text(kSeed, v.items[v.focus]), s.p->name_tick);
     d.row[4].key = titleKey(v);
@@ -284,6 +286,8 @@ void orbitPage(const UiView &v, ui::Page &page, ui::Custom &custom) {
     custom.key = hash_value(hash_value(hash_value(hash_value(controls, v.night), v.orbitIdle),
                                        telemetryKey(v.telemetry)),
                             v.orbitPhase);
+    custom.key = hash_value(hash_value(hash_value(custom.key, v.weather.kind), v.weather.celsius),
+                            v.brakeLight);
     page.line_count = 0;
     page.aside = NULL;
     page.custom = &custom;

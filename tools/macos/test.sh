@@ -77,13 +77,13 @@ for key in "${!themes[@]}"; do
         exit 1
     fi
 done
-for key in + g x; do
+for key in + g x v k p r w ww www; do
     "$bin" --snapshot "$out/drive.png" "2$key"
     if cmp -s "$out/2.png" "$out/drive.png"; then
         echo "No Orbit telemetry change for $key" >&2
         exit 1
     fi
 done
-"$bin" --snapshot "$out/restored.png" '2+-xx'
+"$bin" --snapshot "$out/restored.png" '2+-xxwwww'
 cmp "$out/2.png" "$out/restored.png"
 echo "Preview checks passed"

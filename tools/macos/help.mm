@@ -5,7 +5,7 @@
 
 namespace {
 using namespace nbt::gui;
-constexpr CGFloat width = 324, height = 445;
+constexpr CGFloat width = 324, height = 482;
 
 NSString *string(const char *text) {
     return [NSString stringWithUTF8String:text] ?: @"";
@@ -107,7 +107,10 @@ NSTextField *label(NSView *view, CGFloat x, CGFloat y, CGFloat w, CGFloat h, CGF
 @end
 
 @implementation PreviewHelp {
-    NSTextField *_theme, *_title, *_selection, *_tip;
+    NSTextField *_theme, *_title, *_selection, *_tip, *_readings, *_signal;
+    NSView *_keys, *_car;
+    NSSegmentedControl *_tabs;
+    preview::Session *_session; // owned by the preview loop, like PreviewView.session
 }
 // AppKit can report an empty display during remote or headless preview.
 // Do not let its zero-sized bounds pin the panel on top of the launcher.
@@ -125,7 +128,7 @@ NSTextField *label(NSView *view, CGFloat x, CGFloat y, CGFloat w, CGFloat h, CGF
     return NO;
 }
 
-- (instancetype)initBeside:(NSWindow *)main {
+- (instancetype)initBeside:(NSWindow *)main session:(preview::Session &)session {
     self = [super initWithContentRect:NSMakeRect(0, 0, width, height)
                             styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                       NSWindowStyleMaskNonactivatingPanel
@@ -150,23 +153,49 @@ NSTextField *label(NSView *view, CGFloat x, CGFloat y, CGFloat w, CGFloat h, CGF
     _tip = label(body, 18, 98, 288, 54, 13, NSFontWeightRegular, muted, @"");
     _tip.lineBreakMode = NSLineBreakByWordWrapping;
     _tip.maximumNumberOfLines = 3;
+    _session = &session;
+    _keys = [[NSView alloc] initWithFrame:body.bounds];
+    [body addSubview:_keys];
+    _car = [[NSView alloc] initWithFrame:body.bounds];
+    _car.hidden = YES;
+    [body addSubview:_car];
+    _tabs = [NSSegmentedControl segmentedControlWithLabels:@[@"Клавиши", @"Автомобиль"]
+                      trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(chooseTab:)];
+    _tabs.frame = NSMakeRect(16, height - 177, 292, 27);
+    _tabs.selectedSegment = 0;
+    [body addSubview:_tabs];
+    _readings = label(_car, 18, 188, 290, 24, 16, NSFontWeightSemibold, NSColor.whiteColor, @"");
+    _signal = label(_car, 18, 215, 290, 20, 13, NSFontWeightMedium, blue, @"");
+    NSArray *actions = @[@"Поездка   V", @"Тормоз   K", @"Парковка   P", @"Задний ход   R",
+                         @"Медленнее   −", @"Быстрее   +", @"Передача   G", @"Погода   W",
+                         @"Потеря данных   J", @"Связь   X"];
+    const char commands[] = "vkpr-+gwjx";
+    for (NSUInteger i = 0; i < actions.count; ++i) {
+        NSButton *btn = [NSButton buttonWithTitle:actions[i] target:self action:@selector(drive:)];
+        btn.tag = commands[i];
+        btn.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+        btn.frame = NSMakeRect(13 + 153 * (i % 2), height - 271 - (i / 2) * 34, 145, 31);
+        [_car addSubview:btn];
+    }
+    label(_car, 18, 420, 294, 19, 12, NSFontWeightMedium, muted, @"J   Без скорости → без передачи → сброс");
+    label(_car, 18, 441, 294, 19, 12, NSFontWeightMedium, muted, @"W   Ясно, дождь, снег, без виджета");
     NSArray *rows = @[
         @[ @"← ↑ ↓ →", @"Перемещение" ], @[ @"Enter", @"Выбрать" ], @[ @"Esc", @"Назад" ],
         @[ @"O", @"Настройки приложения · закрепление в панели" ], @[ @"0 – 7", @"Выбрать тему" ],
         @[ @"T", @"Штатный вид / своя тема" ], @[ @"S", @"Сохранить кадр" ],
         @[ @"H", @"Скрыть или вернуть окно" ], @[ @"Q", @"Выйти из превью" ]
     ];
-    CGFloat top = 156;
+    CGFloat top = 190;
     for (NSArray *row in rows) {
         NSView *key = [[NSView alloc] initWithFrame:NSMakeRect(18, height - top - 23, 72, 23)];
         key.wantsLayer = YES;
         key.layer.cornerRadius = 6;
         key.layer.backgroundColor =
             [NSColor colorWithRed:0.17 green:0.19 blue:0.25 alpha:1].CGColor;
-        [body addSubview:key];
-        label(body, 18, top + 3, 72, 17, 13, NSFontWeightMedium, NSColor.whiteColor, row[0])
+        [_keys addSubview:key];
+        label(_keys, 18, top + 3, 72, 17, 13, NSFontWeightMedium, NSColor.whiteColor, row[0])
             .alignment = NSTextAlignmentCenter;
-        label(body, 102, top + 3, 208, 19, 13, NSFontWeightRegular, muted, row[1]);
+        label(_keys, 102, top + 3, 208, 19, 13, NSFontWeightRegular, muted, row[1]);
         top += 31;
     }
     [self arrangeBeside:main];
@@ -206,14 +235,53 @@ NSTextField *label(NSView *view, CGFloat x, CGFloat y, CGFloat w, CGFloat h, CGF
         [self orderFront:nil];
     }
 }
+- (void)chooseTab:(id)sender {
+    _keys.hidden = _tabs.selectedSegment == 1;
+    _car.hidden = !_keys.hidden;
+    [self updateSession:*_session];
+}
+
+- (void)drive:(NSButton *)button {
+    if (_session->view.showsOrbitRoad()) {
+        _session->drive.key(static_cast<unsigned>(button.tag), true, false);
+    }
+}
+
 - (void)updateSession:(const preview::Session &)session {
     const auto &v = session.view;
+    if (!_car.hidden) {
+        const auto &d = session.drive;
+        const auto &t = v.telemetry;
+        const bool available = v.showsOrbitRoad();
+        NSString *speed = t.hasSpeed ? [NSString stringWithFormat:@"%u", t.speed] : @"—";
+        NSString *rpm = d.connected ? [NSString stringWithFormat:@"%u", d.rpm] : @"—";
+        NSString *stats = available ?
+            [NSString stringWithFormat:@"%@ км/ч   ·   %s   ·   %@ об/мин", speed, gearLabel(t.gear), rpm]
+            : @"Открой Night vision";
+        NSString *link = !d.connected ? @"Нет связи" : d.missing == 1 ? @"Нет скорости" :
+                         d.missing == 2 ? @"Нет передачи" : @"Демо";
+        NSString *state = d.braking ? @"Торможение" :
+                          d.mode == preview::DemoDrive::Trip ? @"Поездка" : @"Вручную";
+        NSString *info = available ? [NSString stringWithFormat:@"%@   ·   %@", link, state]
+                                   : @"Выбери тему клавишей 2";
+        if (![_readings.stringValue isEqual:stats]) _readings.stringValue = stats;
+        if (![_signal.stringValue isEqual:info]) _signal.stringValue = info;
+        for (NSView *control in _car.subviews) {
+            if ([control isKindOfClass:NSButton.class] && ((NSButton *)control).enabled != available)
+                ((NSButton *)control).enabled = available;
+        }
+    }
     NSString *name = preview::useHome() ? string(preview::name(preview::design()))
                                         : string(nbt::model::themeName(v.theme));
     NSString *theme =
         [NSString stringWithFormat:@"%@   ·   %d × %d", name, session.width, session.height];
     NSString *title = string(v.modal.shown ? v.modal.title : v.title);
     NSString *item = selection(v), *hint = tip(v);
+    if (!_car.hidden) {
+        title = @"Симулятор поездки";
+        item = @"Разгон, торможение и задний ход";
+        hint = @"V запускает и останавливает цикл. Кнопки меняют демоданные, даже когда меню скрыто.";
+    }
     if ([_theme.stringValue isEqual:theme] && [_title.stringValue isEqual:title] &&
         [_selection.stringValue isEqual:item] && [_tip.stringValue isEqual:hint]) {
         return;

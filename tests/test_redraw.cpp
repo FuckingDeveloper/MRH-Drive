@@ -105,6 +105,18 @@ void appMenuSteps(int theme, std::vector<Step> &steps) {
     v.dock[2] = 8;
     v.dock[3] = 16;
     steps.push_back(Step{"Orbit last page", v, false});
+    v.weather = Weather{Weather::Clear, 21};
+    steps.push_back(Step{"Sun", v, false});
+    v.weather = Weather{Weather::Rain, 7};
+    steps.push_back(Step{"Rain", v, false});
+    v.weather = Weather{Weather::Snow, -6};
+    steps.push_back(Step{"Snow", v, false});
+    v.weather = {};
+    steps.push_back(Step{"No weather", v, false});
+    v.brakeLight = true;
+    steps.push_back(Step{"Brake lamps on", v, false});
+    v.brakeLight = false;
+    steps.push_back(Step{"Brake lamps off", v, false});
     v.orbitPhase = 5731;
     steps.push_back(Step{"Road and wheels", v, false});
     v.dock[4] = 4;

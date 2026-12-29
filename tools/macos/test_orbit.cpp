@@ -34,8 +34,9 @@ int main(int argc, char **argv) {
     unsetenv("NBT_SIM_ROOT");
     setenv("NBT_THEME", "orbit", 1);
     if (argc == 2 && (!strcmp(argv[1], "--demo") || !strcmp(argv[1], "--demo-menus") ||
-                      !strcmp(argv[1], "--demo-idle"))) {
-        return movie(!strcmp(argv[1], "--demo-menus"), !strcmp(argv[1], "--demo-idle"));
+                      !strcmp(argv[1], "--demo-idle") || !strcmp(argv[1], "--demo-drive"))) {
+        return movie(!strcmp(argv[1], "--demo-menus"), !strcmp(argv[1], "--demo-idle"),
+                     !strcmp(argv[1], "--demo-drive"));
     }
     setenv("NBT_SIM_APPS", "maps,music", 1);
     auto session = std::make_shared<preview::Session>();
@@ -108,6 +109,18 @@ int main(int argc, char **argv) {
                 CHECK(hit(250, 233) == 0 && hit(428, 233) == 3 && hit(484, 233) == 4);
             }
         }
+        UiView sky = v;
+        sky.orbitPhase = 0;
+        sky.weather = Weather{Weather::Clear, 21};
+        capture(sky);
+        const auto sunny = data;
+        sky.weather = Weather{Weather::Rain, 7};
+        capture(sky);
+        CHECK(data != sunny);
+        const auto rain = data;
+        sky.brakeLight = true;
+        capture(sky);
+        CHECK(data != rain);
         UiView idle = v;
         idle.orbitIdle = true;
         idle.phoneLink = PhoneLinkWifi;
@@ -283,7 +296,7 @@ int main(int argc, char **argv) {
         capture(menu);
         nbt::ui::set_motion(false);
         CHECK(!UiRenderer::backAt(int(31 * w / 720), int(25 * h / 270)));
-        CHECK(frames == 29);
+        CHECK(frames == 32);
     }
     return std::fflush(stdout) == 0 ? 0 : 1;
 }
