@@ -743,6 +743,22 @@ samples. Neither component uses these records for wake or parking decisions.
   at most once per 200 ms and rejects malformed or unrelated records. A cached
   value expires 2500 ms after its own CDS callback, regardless of rereads.
 
+### Night vision weather records
+
+The speed and gear record stays unchanged. Two optional, single-line records
+use the same checked files and monotonic clock. The GUI reads them at most
+once per second on the icon screen.
+
+- `/dev/shmem/nbt-manager-orbit-outside` holds `startMs sensorMs temperaturePlus100`.
+  With a fresh launcher request, the plugin asks CDS for `sensors.temperatureExterior`
+  at most once every 10 seconds. A callback with a valid value in −80…80 °C
+  is rounded to whole degrees (ties away from zero), then offset by 100.
+  The GUI requires the current request start and a reading less than 30 s old.
+- `/dev/shmem/nbt-manager-orbit-weather` holds `receivedMs code day temperaturePlus100 probability`
+  from [a paired phone](../PROTOCOL.md#night-vision-weather). Zero time clears the
+  forecast. A report expires after 30 minutes. A fresh car reading overrides
+  only the temperature. With neither source available, the widget stays hidden.
+
 ### Application language
 
 `NBT_LANGUAGE` is a launch-time snapshot of the manager's effective screen

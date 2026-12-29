@@ -172,6 +172,8 @@ as described in `README.md`; `test-runner` is the same application run by `nbt-r
 | Disconnect and reconnect the MOST link (if possible) | `MOST detached`, then `MOST attached` and registration again |
 | Leave the application list idle for two minutes | The manager closes with `gui ... exit (idle)` |
 | In Night vision, open Settings → Display → Personalize Night vision. Change the timeout, transitions, road motion, units and gear. Reopen the manager | All five choices persist. Verify mph and a hidden gear, then restore defaults and check the app order and dock |
+| On the bench with Night vision open, check CDS 227 against the outside temperature. Send a city forecast from a paired phone, then remove the city | Check fresh outside degrees with or without a phone, the weather icon and nonzero hourly probability after a send, and only the outside reading after removal. Record whether CDS is available on this firmware. |
+| With a simulated feed, stop outside updates for 30 s, disable automatic phone refresh and wait 30 minutes from receipt | Temperature falls back to the city. The expired forecast disappears. Idle mode hides the widget and returning shows only fresh data. |
 | Leave the Night vision icon screen idle with controller input available | With default settings, after 10 seconds only the road, speed and gear remain. Check that the view stays open past two minutes and responds to new readings |
 | Wake this view with a knob push, turn, BACK or touch. Repeat with MENU | The first gesture only restores the controls with the same selection, even for a held touch. MENU exits directly |
 

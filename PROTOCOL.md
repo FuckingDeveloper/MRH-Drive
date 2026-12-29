@@ -944,6 +944,8 @@ total request deadline of 10 minutes plus 1 ms per KiB of body. Each request own
 | `GET /v1/theme` | empty | `THEME\t<bmw\|mini\|supra>\n`: the compatible palette (`bmw` for `orbit`), the `theme` setting or with `auto` the car's make ("Manager settings"). A manager without the route answers 400 or 404: the phone app then shows its BMW theme | Yes |
 | `GET /v1/selftest` | empty | The last self test's report as the car keeps it, under 4 KiB: `SELFTEST1\t<unix time>\t<manager version>\n`, then `<group>.<check>\t<p\|f\|s>\t<detail>\n` for every check; `SELFTEST1\tnone\n` before the first ([docs/self-test.md](docs/self-test.md)) | Yes |
 
+**[Night vision weather](#night-vision-weather)** uses the signed companion event above.
+
 The files routes refuse with `ERR <reason>\n` and an HTTP status that says
 which ([docs/files-bridge.md](docs/files-bridge.md)).
 
@@ -1192,6 +1194,22 @@ in the optional debug log (`phone wake <state>: <why> (speed <n>, screen
 Shared signing examples are `tests/phone-signing-vectors.tsv`, checked by the
 C++ `phone-test` and intended for the mobile Jest suite. `tests/phone_client.py`
 is a software test phone for the real host worker, not a car approval channel.
+
+### Night vision weather
+
+A paired phone can send `POST /v1/companion/event` to the worker or door.
+The signed body is `manager\tweather-v1\t61:1:107:80\n` with literal tabs
+and one LF. This example means rain by day, 7 °C and an 80% chance of
+precipitation for the hourly interval ending at the next full UTC hour.
+
+The four canonical unsigned decimal fields are the [Open-Meteo](https://open-meteo.com/en/docs)
+current WMO code, daylight (0 or 1), rounded degrees Celsius plus 100
+(10–180), and hourly probability (0–100 or 101 for unknown). There is no
+city, position or phone clock in the event. `manager\tweather-v1\toff\n`
+clears the forecast. A successful write returns HTTP 200 with `OK\n`.
+Malformed events return 400 and a storage failure returns 503.
+The [display](docs/app-bridge.md#night-vision-weather-records) expires
+the value 30 minutes after receipt. The event never opens the launcher.
 
 ## Application language
 
