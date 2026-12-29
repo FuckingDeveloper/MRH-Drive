@@ -17,7 +17,7 @@
 |---|---|---|---|
 | 0 | apple design | apple | Сетка с крупными значками |
 | 1 | Aurum | aurum | Карусель обложек и три наклонных циферблата с золотой окантовкой |
-| 2 | Night vision | orbit | Ночная дорога, скорость и передача, планета со счётчиком, нижняя панель |
+| 2 | Night vision | orbit | Ночная дорога, скорость и передача, панель на 3–5 значков |
 | 3 | Slate | slate | Слева значки приложений, дальше карта, плеер, автомобиль и погода |
 | 4 | Mint | mint | Цветная боковая панель, посадочный талон и маршрут в аэропорт |
 | 5 | Nimbus | nimbus | Дождь, крупные часы с датой и карточка грозы |
@@ -26,7 +26,7 @@
 
 Варианты `auto`, `bmw`, `mini` и `supra` сохраняют исходное оформление SDK. BMW Horizon — авторская тема симулятора.
 
-**Что работает в превью.** Стрелками или мышью выбирай приложения, список или настройки. В Aurum нажимай на обложки, в Slate, Mint и Nimbus — на значки слева. В Night vision, Vector 84 и BMW Horizon приложения находятся внизу. В BMW Horizon также можно нажать на плитку слева. В Night vision слева до трёх закреплённых, справа до двух недавних. Для закрепления нажми O в списке. В остальных темах стрелки переключают группы до пяти приложений. В интерактивном режиме часы и дата берутся с Mac. В снимках время зафиксировано на 09:35.
+**Что работает в превью.** Стрелками или мышью выбирай приложения, список или настройки. В Aurum нажимай на обложки, в Slate, Mint и Nimbus — на значки слева. В Night vision, Vector 84 и BMW Horizon приложения находятся внизу. В BMW Horizon также можно нажать на плитку слева. В Night vision панель расширяется с трёх мест до пяти по мере появления недавних приложений. Для закрепления нажми O в списке. В остальных темах стрелки переключают группы до пяти приложений. В интерактивном режиме часы и дата берутся с Mac. В снимках время зафиксировано на 09:35.
 
 **Демонстрационные элементы.** Показания приборов, связь, погода, медиаплеер, маршрут, билет, профиль Sport и климат иллюстрируют компоновку. Эти виджеты не управляют автомобилем и не получают данные от него или внешних сервисов.
 
@@ -97,6 +97,8 @@ cd MRH-Drive
 ./preview.command --snapshot build/preview/sections.png ae
 ./preview.command --snapshot build/preview/theme.png aeee
 ./preview.command --snapshot build/preview/orbit.png 2
+./preview.command --snapshot build/preview/orbit-one.png 2aaeaeaaedd
+./preview.command --snapshot build/preview/orbit-two.png 2aaeaeaaaaeaaedd
 ./preview.command --snapshot build/preview/orbit-settings.png 2ae
 ./preview.command --snapshot build/preview/orbit-list.png 2aaedd
 ./preview.command --snapshot build/preview/vector-settings.png 6ae
