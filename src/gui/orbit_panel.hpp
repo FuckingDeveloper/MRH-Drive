@@ -138,7 +138,7 @@ struct Menu {
         } else if (!caption(title, 24, 67, 246, font, snow)) {
             return false;
         }
-        if (v.lineCount && (!v.appViewSelector || v.appPicked)) {
+        if (v.lineCount) {
             char note[2 * kTextMax + 2];
             snprintf(note, sizeof(note), "%s%s%s", v.lines[0], v.lineCount > 1 ? " " : "",
                      v.lineCount > 1 ? v.lines[1] : "");

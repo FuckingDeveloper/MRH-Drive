@@ -311,6 +311,20 @@ int main(int argc, char **argv) {
                 s.ui.release(KeyDown);
                 draw();
                 assert(s.view.screen == Apps && !s.view.appGrid);
+                if (!multiple && s.view.focus == 0) {
+                    // Same running dot, different worker status. The list must redraw.
+                    assert(s.view.lineCount && strstr(s.view.lines[0], "Active"));
+                    const auto active = s.pixels;
+                    strcpy(s.ui.appStatus[0], "No signal");
+                    draw();
+                    assert(strstr(s.view.lines[0], "No signal") && s.pixels != active);
+                    strcpy(s.ui.appStatus[0], "Active");
+                    draw();
+                    assert(s.pixels == active);
+                }
+                if (s.view.focus == 1) {
+                    assert(s.view.lineCount == 0); // No shortcut instructions over the car.
+                }
             }
             assert(s.view.focus == static_cast<size_t>(count + 1));
         }

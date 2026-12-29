@@ -155,11 +155,14 @@ int main(int argc, char **argv) {
         capture();
         assert(hit(657, 21) == 8 && hit(693, 21) == 7 && hit(355, 68) == 0);
         assert(hit(657, 43) < 0 && hit(693, 43) < 0);
-        // Changing the controller's help line must leave the entire list untouched.
-        auto list = data;
-        std::strcpy(menu.lines[0], "OPTION to configure");
+        // The controller help is hidden, but a status change must reach the panel.
+        const auto list = data;
+        std::strcpy(menu.appControls, "OPTION to configure");
         assert(renderer.render(menu, NULL, frame).ok() && data == list);
+        std::strcpy(menu.lines[0], "No signal");
+        assert(renderer.render(menu, NULL, frame).ok() && data != list);
         std::strcpy(menu.lines[0], "Connected");
+        assert(renderer.render(menu, NULL, frame).ok() && data == list);
         menu.focus = 6;
         capture();
         assert(hit(355, 225) == 6);

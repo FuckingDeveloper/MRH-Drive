@@ -75,10 +75,10 @@ void appMenuView(const UiController &ui, UiView &view) {
                           focusedStatus);
                 }
                 view.lineCount = 1;
-            } else if (ui.appCount) {
-                appLine(view, text(T_APP_HOLD_HINT));
-            } else {
+            } else if (!ui.appCount) {
                 appLine(view, text(T_NO_APPS));
+            } else if (!view.orbit || view.appGrid) {
+                appLine(view, text(T_APP_HOLD_HINT));
             }
             if (focusedStatus) {
                 textf(view.appControls, sizeof(view.appControls), T_APP_HOLD_HINT);
