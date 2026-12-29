@@ -7,7 +7,7 @@ Commands in protocol 1:
 
 | Command | Purpose |
 | --- | --- |
-| `LIST` | List provisioned application IDs: `APPS`, a count, then the names. A name followed by `\|update` is an application this manager does not run until it is updated ("Disabled until updated"). |
+| `LIST` | List up to 16 ordinary application IDs as `APPS`, a count, then the names. Bundled self-tests do not occupy these slots. A name followed by `\|update` is an application this manager does not run until it is updated ("Disabled until updated"). |
 | `SESSION <app> <interface> <port>` | Open a local install waiting session. Production uses `wfd0:8080`, coordinating MOST `0xA0.03` (`WLANState3` / `SelectWLANState3` / `WLANConfiguration`) and verifying `wfd0` link/IP readiness before replying (`ERR network-unavailable` on failure, leaving CarPlay `0xA0.01` / `uap0` untouched; the group stays on after `CANCEL`, expiry or exit, [docs/android-auto-wifi.md](docs/android-auto-wifi.md)); tests also permit `lo` and an ephemeral port. Reply: `SESSION\t<IPv4:port>`, then `\t<ssid>\t<passphrase>` when available. No HTTP credential is issued. Clear the response after use; show the passphrase only inside the Wi-Fi QR. |
 | `SESSION <interface> <port>` | Generic waiting session: the verified package names the application. A paired phone can also upload while the manager is on its main menu. |
 | `STATUS` | Return manager state, selected app, installed and proposed versions, proposed sequence, package digest and status text. A reviewed or installing package may add a ninth field (its developer key's name, `-` for the apps key), a tenth (`perm:<hex>:<hex>`, its permissions) and an eleventh (`run:<index>:<total>`, its place in a phone's update run, "Update runs", or in an update batch's installs; `batch:<count>` at a batch's review and `batch:<count>:<installed>` at its end, `recv:<received>:<count>` while its packages arrive, "Update batches"; the ninth and tenth are then always there). |
@@ -19,7 +19,7 @@ Commands in protocol 1:
 | `STOP [<app>] [fault]` | Ask the application's host, and its service's (`docs/service-bridge.md`), to stop them (without an argument: the last selected application); replies `OK` before it has exited. Passing `fault` increments `state/<app>/fault-guard` under the application's transaction lock (used when the GUI aborts a hung or non-appearing surface). |
 | `UNBLOCK <app>` | Clear `state/<app>/fault-guard` after three consecutive application faults; replies `OK` or `ERR unblock`. |
 | `REMOVE <app>` | Uninstall a stopped application, as confirmed in the GUI: its profile (it leaves `LIST` at once), keys, executable, state and data, all within the managed root (`src/lifecycle/app_remover.cpp`, `src/storage/app_removal.cpp`). Replies `OK`; `ERR running` while its host, lease or lock shows it running; `ERR busy` during a session, an installation, a stop or a manager update; `ERR missing` when nothing of it is left; `ERR remove` when a removal fails part-way (run it again: it completes). Never `manager`. Links in its data are removed, never followed. |
-| `RUNNING [status]` | List the provisioned applications whose host runs: `RUNNING`, a count, then the names. With `status`, each name may be followed by `\|<text>` for a valid ready/granted status label. Split only at the first pipe; text can contain pipes. Missing status leaves a plain name. Maximum response is 2048 bytes including newline and terminator. |
+| `RUNNING [status]` | `RUNNING` returns a count and the distinct names of running hosts. Up to 16 listed applications and the three [bundled self-tests](src/model/bundled.cpp) can appear together. With `status`, each name may be followed by `\|<text>` for a valid ready/granted status label. Split only at the first pipe; text can contain pipes. Missing status leaves a plain name. Maximum response is 2048 bytes including newline and terminator. |
 | `SERVICES` | List the provisioned applications whose service runs (capability `service`, `docs/service-bridge.md`): `SERVICES`, a count, then the names. `RUNNING` lists applications only; the GUI shows a service running alone as "service running" on its row. See [Manager GUI controller](#manager-gui-controller) for the stop gesture. |
 | `SETTINGS <app>` | The settings the application's installed package declares, with their current values: `SETTINGS`, a count (0-12), then one `key\|label\|value\|choice,choice` field each. `ERR settings` when the stored declaration is unreadable. The reserved name `manager` has the manager's own settings (below). |
 | `SET <app> <key> <value>` | Choose one of a declared setting's values; startup-only applications read it when they next start; live-settings apps can re-read the snapshot. `ERR settings` for an undeclared key or a value that is not one of its choices. |
@@ -32,6 +32,15 @@ Commands in protocol 1:
 | `SELFTEST PREPARE` | Settings › Self test ([docs/self-test.md](docs/self-test.md)): on the worker's job, verify the running slot's release against the manager key and install, or keep, each bundled application it carries (ids `manager-...`, hidden from `LIST`); clear their fault guards and last reports. `SELFTEST\tready\t<app>,<app>,...` when it ends (no names: none to run), `ERR busy` during a session, an installation or a manager update. |
 | `SELFTEST REPORT <saw> <heard>` | After the GUI ran them (`y`, `n` or `-` for the colour bars and the beeps): the worker's checks, each application's `data/<app>/selftest.txt` and the answers, kept in `state/manager/selftest.txt`. `SELFTEST\t<passed>\t<failed>\t<skipped>`, then `\t<group>.<check>\|<f\|s>\|<detail>` for at most 16 that did not pass, failures first; `ERR selftest` without a `PREPARE` before. |
 | `SELFTEST LAST` | The kept report's reply, `SELFTEST\tnone` without one. |
+
+Before [provisioning a new ordinary application](src/lifecycle/app_provisioner.cpp),
+the manager counts profiles under its operation lock. At capacity, it refuses the
+new ID before creating application directories. This check does not apply to
+updating an existing application. If a previous release left more than 16 ordinary
+profiles, `LIST` returns `ERR list`. The manager never picks profiles to hide or
+delete. Preserve the entire affected root before recovery. On isolated storage,
+restore a consistent backup with at most 16 ordinary profiles and verify `LIST`
+and the application data before using that copy.
 
 Private phone commands (after `HELLO 1`):
 

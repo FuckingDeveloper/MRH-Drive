@@ -12,6 +12,17 @@ int main(int argc, char **argv) {
     if (argc != 5 || nbt_fs_init(&fs, argv[1], error, sizeof(error))) {
         return 2;
     }
+    if (!strcmp(argv[2], "list-apps")) {
+        char names[NBT_APP_LIST_MAX][NBT_APP_NAME_MAX + 1];
+        const int count = nbt_fs_list_apps(&fs, names);
+        if (count < 0) {
+            return 1;
+        }
+        for (int i = 0; i < count; ++i) {
+            puts(names[i]);
+        }
+        return 0;
+    }
     if (!strcmp(argv[2], "provision-dirs")) {
         return nbt_fs_provision_dirs(&fs, argv[3]) ? 1 : 0;
     }

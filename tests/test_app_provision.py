@@ -109,16 +109,38 @@ class AppProvisionTests(AppFixture):
             profile.chmod(0o600)
         result = self.provision()
         self.assertEqual(result.returncode, 0, result.stderr)
-        before = self.tree()
-        other = self.packages["other-app"]
-        result = self.provision(package=other, app="other")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn(b"application limit", result.stderr)
-        self.assertEqual(self.tree(), before)
-        self.assertEqual((self.root / "apps/test/bin/app").read_bytes(), self.payload)
+
+        def inventory():
+            return run(BUILD / "fs-probe", self.root, "list-apps", "-", "-")
+
+        def refused():
+            before = self.tree()
+            contents = {p: p.read_bytes() for p in profiles.glob("*.conf")}
+            result = self.provision(package=self.packages["other-app"], app="other")
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b"application limit", result.stderr)
+            self.assertEqual(self.tree(), before)
+            self.assertEqual({p: p.read_bytes() for p in profiles.glob("*.conf")}, contents)
+            self.assertEqual((self.root / "apps/test/bin/app").read_bytes(), self.payload)
+
+        expected = [f"demo{i}" for i in range(15)] + ["test"]
+        refused()
+        self.assertEqual(inventory().stdout.decode().splitlines(), sorted(expected))
+
+        # A previous release could already have admitted an extra profile.
+        extra = profiles / "legacy.conf"
+        extra.write_bytes(b"NBTAPP1\ncompat=demo-1\n")
+        extra.chmod(0o600)
+        refused()
+        overfull = inventory()
+        self.assertEqual((overfull.returncode, overfull.stdout), (1, b""))
+        extra.unlink()
+        self.assertEqual(inventory().stdout.decode().splitlines(), sorted(expected))
+
         (profiles / "demo0.conf").unlink()
-        result = self.provision(package=other, app="other")
+        result = self.provision(package=self.packages["other-app"], app="other")
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(inventory().stdout.decode().splitlines(), sorted(expected[1:] + ["other"]))
 
     def test_provisions_a_complete_baseline(self):
         result = self.provision()
