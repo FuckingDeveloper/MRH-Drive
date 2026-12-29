@@ -160,6 +160,8 @@ int phoneManager(Worker &worker, core::Span<char> out) {
         const size_t used = strlen(formats);
         snprintf(formats + used, sizeof(formats) - used, ",NBTMGR%u", format);
     }
+    const size_t used = strlen(formats); // and patches of either (PROTOCOL.md "Patch updates")
+    snprintf(formats + used, sizeof(formats) - used, ",NBTDLT1");
     return phoneManagerLine(version, state.active.sequence, formats, out);
 }
 int phoneManagerLine(const char *version, uint64_t sequence, const char *formats,

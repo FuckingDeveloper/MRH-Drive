@@ -53,6 +53,14 @@ inline void updateRunUpload(UpdateRun &run, const char *key, uint64_t nowMs) {
     --run.left;
 }
 
+/* That package comes again (a patch the car could not use): not counted. */
+inline void updateRunAgain(UpdateRun &run) {
+    if (run.current) {
+        run.current = false;
+        ++run.left;
+    }
+}
+
 /* Its position in the run, from 1; 0 for a package outside a run. */
 inline unsigned updateRunIndex(const UpdateRun &run) {
     return run.current ? run.total - run.left : 0;

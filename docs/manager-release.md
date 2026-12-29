@@ -73,6 +73,10 @@ be `NBTRLS4`. The phone and the installer pick the newest release the car can
 read (`/v1/manager` formats) before the latest, and the catalog lists each
 release file's `format`.
 
+Published releases are `NBTRLS3` still, and stay so while patches are made of them: a
+patch (PROTOCOL.md "Patch updates") gives the release file byte for byte from the
+installed one, which compressed components would leave nothing in common with.
+
 Each optional `bridge=<major>.<minor>|<capabilities>` line declares one served
 major, in increasing major order, at most two. Canonical version components
 are bounded to 16 bits (major is nonzero); comma-separated capability names

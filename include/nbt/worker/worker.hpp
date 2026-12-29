@@ -49,6 +49,8 @@ struct WorkerState {
     bool generic;
     bool newApp;                // the session's package installs an application not installed here
     bool managerUpdate = false; // the session's upload is a manager release (manager_upload.cpp)
+    bool patch = false;         // the upload is a patch, not yet checked (worker_patch.cpp)
+    bool patchRefused = false;  // the last one was: the phone sends the full package
     char managerInstalled[49] = {}; // the running manager's version, for STATUS
     // The pending package's signer (nbt/signers.h) and, for a developer key,
     // its name, which the car's review shows.
@@ -162,6 +164,11 @@ private:
     core::Status installNew(const unsigned char digest[32], uint64_t nowMs);
     bool uploadIsManagerRelease();
     core::Status bindManager();
+    core::Status checkUpload(uint64_t nowMs);
+    bool uploadIsPatch(bool &manager);
+    void clearPackage(const char *message);
+    void refusePatch(const char *reason);
+    void managerRebuilt(uint64_t nowMs);
     core::Status approveManager(const unsigned char digest[32], uint64_t nowMs);
     core::Status approveUpdate(const unsigned char digest[32], uint64_t nowMs);
     core::Status beginStop(Operation op, uint64_t nowMs);

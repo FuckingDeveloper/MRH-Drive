@@ -8,6 +8,9 @@
 #include "nbt/transaction.h"
 
 namespace nbt {
+namespace package {
+struct Patch;
+}
 namespace model {
 
 class InstalledRecord {
@@ -45,7 +48,7 @@ public:
                            char signer[65]);
     static int profileFormat(const char *compat, const char *signer, char *out, size_t size);
     static int copyCandidate(nbt_fs *fs, const char *app, const char *tx, int upload,
-                             const nbt_package *package);
+                             const nbt_package *package, const package::Patch *patch);
 
 private:
     nbt_installed value_;

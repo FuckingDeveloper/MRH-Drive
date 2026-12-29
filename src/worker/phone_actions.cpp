@@ -220,7 +220,11 @@ int PhoneActions::status(const char *key, uint64_t now, const char *bssid, const
     const char *message = result_[0] ? resultMessage_ : state.message;
     const UpdateBatch &batch = state.batch;
     char batchMessage[sizeof(state.message) + 16];
-    if (!result_[0] && batch.phase == BatchPhase::Receiving && !batch.uploading && batch.received) {
+    if (!result_[0] && state.patchRefused) {
+        code = "full"; // the patch it sent is of no use here
+        message = kSendFullPackage;
+    } else if (!result_[0] && batch.phase == BatchPhase::Receiving && !batch.uploading &&
+               batch.received) {
         code = state.state == State::Failed ? "failed" : "staged"; // kept, or left out
     } else if (!result_[0] && batch.phase == BatchPhase::Installing) {
         // One install after the other: "installing" until the batch's end.

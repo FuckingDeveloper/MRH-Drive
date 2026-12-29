@@ -51,6 +51,14 @@ int main(int argc, char **argv) {
         rc = 0;
     } else if (!strcmp(argv[3], "confirm")) {
         rc = nbt_tx_confirm(&fs, argv[2], error, sizeof(error));
+    } else if (!strcmp(argv[3], "verify") || !strcmp(argv[3], "update")) {
+        // As the worker does: checked for the review, then installed as approved.
+        rc = nbt_tx_verify(&fs, argv[2], &p, error, sizeof(error));
+        if (!rc && !strcmp(argv[3], "update")) {
+            unsigned char approved[32];
+            memcpy(approved, p.package_hash, sizeof(approved));
+            rc = nbt_tx_begin(&fs, argv[2], approved, &p, error, sizeof(error));
+        }
     } else if (!strcmp(argv[3], "begin")) {
         fd = nbt_fs_open(&fs, NBT_FS_UPLOAD, argv[2], NULL, NBT_FS_READ);
         key = nbt_apps_key_fd(); // NBT_TEST_APPS_KEY

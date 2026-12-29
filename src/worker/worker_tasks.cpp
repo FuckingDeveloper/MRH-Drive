@@ -95,6 +95,8 @@ const char *taskName(Task task) {
     case Task::VerifyNew:
     case Task::VerifyInstalled:
         return "verification";
+    case Task::RebuildManager:
+        return "patched release";
     case Task::InstallNew:
     case Task::InstallUpdate:
         return "install copy";
@@ -133,6 +135,9 @@ void runTask(void *raw) {
         if (!c.result && nbt_app_signer(c.fs, c.app, c.signer)) {
             c.signer[0] = 0;
         }
+        break;
+    case Task::RebuildManager:
+        c.result = rebuildManager(c.fs, c.error, sizeof(c.error));
         break;
     case Task::InstallNew:
         c.result = installNew(c);

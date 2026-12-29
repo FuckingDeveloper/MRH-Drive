@@ -230,6 +230,9 @@ typedef enum {
      * kept here, out of the session's upload, until its turn (the batch's
      * last), then renamed back (update_batch.hpp). */
     NBT_FS_BATCH_RELEASE,
+    /* The NBT Manager release a patch gives (nbt/package/patch.hpp), while it
+     * is made; then renamed over the session's upload, the patch. */
+    NBT_FS_SESSION_REBUILT,
     /* manager/motion: "off" while the Animations setting is off
      * (nbt/manager_settings.h), replaced through its .next. */
     NBT_FS_MANAGER_MOTION,

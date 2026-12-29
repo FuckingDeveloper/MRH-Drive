@@ -167,6 +167,10 @@ int PhoneApi::finishUpload(const http::Request &request, uint64_t now, core::Spa
     if (!worker_.uploadEnd(now).ok() || worker_.state().state == State::Failed) {
         return 400;
     }
+    if (worker_.state().patchRefused) { // at once: /v1/status says it for one checked later
+        snprintf(out.data(), out.size(), "STATUS\tfull\t%s\n", kSendFullPackage);
+        return 202;
+    }
     if (batched) { // checked on the worker's job, then kept (/v1/status: "staged")
         snprintf(out.data(), out.size(), "STATUS\t%s\t%s\n",
                  worker_.state().batch.uploading ? "waiting" : "staged", worker_.state().message);

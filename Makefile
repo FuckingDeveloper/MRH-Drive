@@ -232,6 +232,7 @@ HOST_BINS = phone-test most-monitor core-test bridge-test most-test target-test 
 HOST_BINS += apple-mux-test touch-test app-log-test crash-report-test controller-feed-test gamepad-test usb-gamepad-test focus-test app-pause-test input-trace-test capture-test capture-shim-test capture-install-probe hmi-restart-test language-test theme-test redraw-test plugin-texts
 HOST_BINS += phone-usb-probe usb-ownership-probe phone-usb-lifecycle-probe apple-port-probe
 HOST_BINS += app-menu-test focus-order-test vmost-test
+HOST_BINS += nbt-apply-patch
 HOST_BINS += app-artwork-test presentation-probe spawn-started-probe
 HOST_BINS += gateway-get-test return-chain-test plugin-life-test start-guard-test display-deadline-test
 
@@ -292,6 +293,8 @@ $(VERIFY_LIB): $(filter-out $(OBJ_DIR)/host/src/gui/% $(OBJ_DIR)/host/src/displa
 	rm -f $@
 	$(AR) rcs $@ $(filter %.o,$^)
 $(BUILD_DIR)/nbt-verify: $(OBJ_DIR)/host/tools/verify.o $(VERIFY_LIB)
+	$(CXX) $(LDFLAGS) -o $@ $^ $(filter-out $(SDK_KIT_LIBS),$(LDLIBS))
+$(BUILD_DIR)/nbt-apply-patch: $(OBJ_DIR)/host/tools/apply_patch.o $(VERIFY_LIB)
 	$(CXX) $(LDFLAGS) -o $@ $^ $(filter-out $(SDK_KIT_LIBS),$(LDLIBS))
 verify-sdkless:
 	$(MAKE) --no-print-directory NBT_SDK_DIR=$(BUILD_DIR)/no-sdk BUILD_DIR=$(BUILD_DIR)/verify-sdkless \
@@ -502,18 +505,18 @@ tsan:
 		CFLAGS='-O1 -g -fsanitize=thread -fno-omit-frame-pointer' \
 		CXXFLAGS='-O1 -g -fsanitize=thread -fno-omit-frame-pointer' \
 		LDFLAGS='-fsanitize=thread' $(TSAN_BUILD_DIR)/client-probe $(TSAN_BUILD_DIR)/managerd-test \
-		$(TSAN_BUILD_DIR)/transaction-probe $(TSAN_BUILD_DIR)/manager-probe \
+		$(TSAN_BUILD_DIR)/transaction-probe $(TSAN_BUILD_DIR)/nbt-apply-patch $(TSAN_BUILD_DIR)/manager-probe \
 		$(TSAN_BUILD_DIR)/libfake_dsi.so
 	@set -e; rm -f $(TSAN_BUILD_DIR)/tsan-report.*; \
 	export TSAN_OPTIONS="halt_on_error=1 second_deadlock_stack=1 log_path=$(TSAN_BUILD_DIR)/tsan-report"; \
 	for run in 1 2 3 4 5; do $(TSAN_BUILD_DIR)/client-probe keepalive && $(TSAN_BUILD_DIR)/client-probe stop; done; \
-	cd tests && NBT_BUILD_DIR=$(TSAN_BUILD_DIR) python3 -m unittest -q test_wifi_direct test_transaction; \
+	cd tests && NBT_BUILD_DIR=$(TSAN_BUILD_DIR) python3 -m unittest -q test_wifi_direct test_transaction test_patch; \
 	if ls $(TSAN_BUILD_DIR)/tsan-report.* >/dev/null 2>&1; then cat $(TSAN_BUILD_DIR)/tsan-report.*; exit 1; fi; \
 	echo "tsan: OK"
 
 FUZZ_BUILD_DIR ?= $(BUILD_DIR)/fuzz
 FUZZ_SECONDS ?= 1
-FUZZ_TARGETS = apple-mux diag gamepad-wire gamepad-gip gamepad-sony http phone-wire phone-signature phone-pair phone-context control package-header package-manifest release-manifest settings-schema settings-values controller-config installed-record journal most-codec most-joiner ccs most-policy files-policy bridge-requirement bridge-status wfd-most capture-control capture-stream starter-config language cds-policy net-policy bridge-hold zip-archive payload-note touch-frame most-tunnel zstd-stream accessory-wire wifi-wire spp-wire tap-wire tap-policy tap-frame capture-wire capture-band hud-wire
+FUZZ_TARGETS = apple-mux diag gamepad-wire gamepad-gip gamepad-sony http phone-wire phone-signature phone-pair phone-context control package-header package-manifest release-manifest settings-schema settings-values controller-config installed-record journal most-codec most-joiner ccs most-policy files-policy bridge-requirement bridge-status wfd-most capture-control capture-stream starter-config language cds-policy net-policy bridge-hold zip-archive payload-note touch-frame most-tunnel zstd-stream patch-header patch-segments accessory-wire wifi-wire spp-wire tap-wire tap-policy tap-frame capture-wire capture-band hud-wire
 fuzz:
 	$(MAKE) BUILD_DIR=$(FUZZ_BUILD_DIR) \
 		CFLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie' \

@@ -138,8 +138,8 @@ iDrive, and the new GUI shows when the driver opens App Manager.
 `GET /v1/manager` (worker and door) answers
 `MANAGER\t<version>\t<sequence>\t<formats>[\t<platform>]\n`: the active release's version and
 sequence, and the formats an upload can use now: `NBTRLS1` and those the stable
-launcher lists, then the package formats the worker installs
-(`NBTRLS1,NBTRLS2,NBTRLS3,NBTRLS4,NBTMGR1,NBTMGR2`); 503 when the installed
+launcher lists, then the package formats the worker installs and the patches it applies
+(`NBTRLS1,NBTRLS2,NBTRLS3,NBTRLS4,NBTMGR1,NBTMGR2,NBTDLT1`); 503 when the installed
 release cannot be verified. `<platform>`, the `platform=` of the unit's releases and
 packages, comes only from a unit other than NBT EVO (`qnx6.5-x86`, the NBT):
 NBT EVO keeps the four fields, which released phones require; none means
@@ -461,6 +461,63 @@ extracts it:
   give the same archive. Workers before 0.20.1 refuse such packages ("invalid
   manifest"). Command line only: a package description (`@file`) cannot name
   a folder or another file of arguments.
+
+## Patch updates
+
+An update can be sent as a patch of the version installed in the car
+(`.nbtd`, `NBTDLT1`), a few percent of the full file. The full files stay what they
+are, and always work: a patch only saves the transfer. The phone sends one when
+`/v1/manager` lists `NBTDLT1` and the car has the very version it was made from.
+
+The file: a 16-byte header (the magic `NBTDLT1\n`, the manifest's and the
+signature's lengths, big-endian 32-bit), the manifest, a signature by the key of what
+it updates (the apps key, a developer key or the manager key), the payload. The
+manifest, every line in this order:
+
+```
+app=<application, or manager>
+version=<the version it gives>
+base_size=<bytes of the installed file>
+base_sha256=<its SHA-256>
+size=<bytes of the file it gives>
+sha256=<its SHA-256>
+head_size=<bytes of the new package's own header, manifest and signature; 0 for manager>
+segments_size=<bytes of the segments>
+assets=<none, kept or full>
+assets_tree=<with kept only: the digest of the installed asset files>
+stored_size=<bytes of the payload>
+stored_sha256=<its SHA-256>
+```
+
+- The file is an application's executable, or NBT Manager's whole `.nbtr`
+  release (docs/manager-release.md), which comes out byte for byte.
+- The payload: the new package's header, manifest and signature as they are in its
+  full file; the segments; with `assets=full` the new package's asset frame.
+- A segment gives the next 4 MiB of the file (the last one the rest): base offset,
+  base length (at most 8 MiB) and frame length, big-endian 32-bit, then one zstd frame
+  compressed against that range of the installed file (`zstd --patch-from`). A patch
+  takes about 13 MB of memory.
+- `assets=kept`: the asset files did not change and are not touched.
+  `assets_tree` is the SHA-256 of every file's digest, sorted; a file's is the SHA-256 of
+  `x` (executable) or `f`, its path, a zero byte and its bytes.
+- `base_size=0`, for `manager` only: no installed file, the whole release
+  compressed.
+
+The car checks the signature, `stored_sha256`, the new package's own signature, then
+the installed file (and asset files) against the patch, before it decompresses
+anything. It then makes the whole file once without keeping it, so what the driver
+reviews is known to install; the review, `APPROVE` and the transaction are those of the
+full package. NBT Manager's release is written out and goes on as an uploaded one.
+
+**When it cannot be used**, whatever the reason (another version installed, files
+that changed, damage, too little memory or space), nothing shows on the car's screen
+and nothing of it stays. The upload's reply or `/v1/status` says
+`STATUS\tfull\tSend the full package`, and the phone sends the full file. In an
+update run or batch the full file takes the patch's place; the patch does not count.
+A patch for an application that is not installed is answered the same way.
+
+`tools/patch_package.py` makes a patch of two full files; `nbt-apply-patch`
+(`tools/apply_patch.cpp`) checks one with the car's code against both.
 
 ## Install progress
 
@@ -906,7 +963,7 @@ total request deadline of 10 minutes plus 1 ms per KiB of body. Each request own
 | `GET /v1/manager` | empty | `MANAGER\t<version>\t<sequence>\t<formats>[\t<platform>]\n` (see "Manager updates from a phone") | Yes |
 | `POST /v1/wake` | empty | `WAKE\t<opening\|open\|busy\|moving\|off>\n` | Only |
 | `POST /v1/pair` | below | HTTP 202 `PAIR\tpending\t<6 digits>\n`; local confirmation required | No |
-| `POST /v1/upload` | complete `.nbt` package | HTTP 202 `STATUS\twaiting\tChecking the package\n` while the worker verifies it on its job, then `verified` or `failed` through `/v1/status` (`STATUS\tverified\tReview and confirm on the car\n` when it was verified at once); HTTP 400 for an upload that is no application package | No |
+| `POST /v1/upload` | complete `.nbt` package or `.nbtr` release, or an `.nbtd` patch | HTTP 202 `STATUS\twaiting\tChecking the package\n` while the worker verifies it on its job, then `verified` or `failed` (`full` after a patch it cannot use: "Patch updates") through `/v1/status` (`STATUS\tverified\tReview and confirm on the car\n` when it was verified at once); HTTP 400 for an upload that is no application package | No |
 | `POST /v1/remove` | `app\n` | HTTP 202 `STATUS\twaiting\tConfirm uninstall on the car\n`; local No/Yes prompt | No |
 | `GET /v1/status` | empty | `STATUS\t<state>\t<message>\n`, scoped to this key's last action | No |
 | `POST /v1/logs/app` | `app\n` | The application's log as raw bytes (below); empty when it has none | Yes |

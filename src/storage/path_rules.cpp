@@ -39,7 +39,8 @@ bool PathPolicy::canCreate(PathKind kind) {
            kind == NBT_FS_MANAGER_DISPLAY_NEXT ||
 #endif
            kind == NBT_FS_MANAGER_HUD_NEXT || kind == NBT_FS_MANAGER_LAYOUT_NEXT ||
-           kind == NBT_FS_MANAGER_MOTION_NEXT || kind == NBT_FS_MANAGER_APP_HINTS_NEXT;
+           kind == NBT_FS_MANAGER_MOTION_NEXT || kind == NBT_FS_MANAGER_APP_HINTS_NEXT ||
+           kind == NBT_FS_SESSION_REBUILT;
 }
 
 bool PathPolicy::canLock(PathKind kind) {
@@ -70,6 +71,7 @@ bool PathPolicy::canReplace(PathKind from, PathKind to) {
            (from == NBT_FS_PHONE_USB_NEXT && to == NBT_FS_PHONE_USB) ||
            (from == NBT_FS_PHONE_USB_APPLE_NEXT && to == NBT_FS_PHONE_USB_APPLE) ||
            (from == NBT_FS_REVIEW_PRESENTATION_NEXT && to == NBT_FS_REVIEW_PRESENTATION) ||
+           (from == NBT_FS_SESSION_REBUILT && to == NBT_FS_SESSION_UPLOAD) ||
            (from == NBT_FS_PHONE_NEXT && to == NBT_FS_PHONE) ||
            (from == NBT_FS_DEVELOPER_NEXT && to == NBT_FS_DEVELOPER) ||
            (from == NBT_FS_PHONE_OPEN_NEXT && to == NBT_FS_PHONE_OPEN) ||

@@ -101,6 +101,7 @@ void clearLeftovers(nbt_fs *fs) {
         }
     }
     (void)nbt_fs_unlink(fs, NBT_FS_SESSION_UPLOAD, "manager", NULL);
+    (void)nbt_fs_unlink(fs, NBT_FS_SESSION_REBUILT, "manager", NULL);
     (void)nbt_fs_unlink(fs, NBT_FS_PHONE_UPLOAD, "manager", NULL);
 }
 
