@@ -27,7 +27,7 @@ RECORD = ROOT / "release" / "simulator-check.txt"
 RETRIES = ROOT / "release" / "simulator-retries.txt"
 # Every step of `nbt-sim release-check`, per unit: the one list `record` and `verify` both read. A
 # step the simulator gains is added here first.
-STEPS = {"NBT EVO": ("evo-gate", "evo-sweep", "evo-apps", "evo-update"),
+STEPS = {"NBT EVO": ("evo-gate", "evo-sweep", "evo-apps", "evo-update", "evo-guard"),
          "NBT": ("nbt-gate", "nbt-idrive", "nbt-sweep", "nbt-update"),
          "EntryNav2": ("entrynav2-gate", "entrynav2-sweep", "entrynav2-apps", "entrynav2-update")}
 UNITS = tuple(STEPS)

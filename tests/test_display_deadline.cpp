@@ -13,7 +13,8 @@
 
 namespace {
 
-void expired(void *, const char *, unsigned) {}
+void expired(void *, const char *, unsigned) {
+}
 
 /* The exit status of a process stopped for 1.2 s in a call that has 400 ms: 0 when it
  * went on, 7 when the limit ended it. `stuck`: its call does not return after that. */
@@ -21,8 +22,9 @@ int pausedInAFrame(bool stuck) {
     const pid_t child = fork();
     if (child == 0) {
         nbt::app::KdDeadline deadline;
-        if (!deadline.start(expired, NULL, 7))
+        if (!deadline.start(expired, NULL, 7)) {
             _exit(90);
+        }
         deadline.arm("presenting a frame", 400);
         usleep(50000);
         raise(SIGSTOP);
@@ -31,16 +33,18 @@ int pausedInAFrame(bool stuck) {
         _exit(0);
     }
     int status = 0;
-    if (waitpid(child, &status, WUNTRACED) != child || !WIFSTOPPED(status))
+    if (waitpid(child, &status, WUNTRACED) != child || !WIFSTOPPED(status)) {
         return -1;
+    }
     usleep(1200000);
     kill(child, SIGCONT);
     return waitpid(child, &status, 0) == child && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
 void check(bool held, const char *what) {
-    if (held)
+    if (held) {
         return;
+    }
     fprintf(stderr, "failed: %s\n", what);
     exit(1);
 }
