@@ -26,11 +26,15 @@ $(BUILD_DIR)/orbit: $(OBJ_DIR)/host/tools/macos/test_orbit.o $(native_deps)
 $(BUILD_DIR)/telemetry: $(OBJ_DIR)/host/tests/test_telemetry.o $(OBJ_DIR)/host/src/gui/telemetry.o $(OBJ_DIR)/host/src/gui/hmi_hold.o
 	$(CXX) $(LDFLAGS) -Wl,-dead_strip -o $@ $^
 
+$(BUILD_DIR)/touch: $(addprefix $(OBJ_DIR)/host/,tests/test_touch.o src/gui/touch_input.o src/sdk/touch_input.o src/log/log.o)
+	$(CXX) $(LDFLAGS) -Wl,-dead_strip -o $@ $^
+
 $(BUILD_DIR)/navigation: $(addprefix $(OBJ_DIR)/host/,tests/test_navigation.o src/navigation/channel.o src/navigation/guidance.o src/navigation/glyph.o src/process/terminal.o src/process/display.o src/gui/hmi_hold.o)
 	$(CXX) $(LDFLAGS) -Wl,-dead_strip -o $@ $^
 
 .PHONY: check-core
-check-core: $(BUILD_DIR)/navigation $(BUILD_DIR)/telemetry $(BUILD_DIR)/redraw $(BUILD_DIR)/theme $(BUILD_DIR)/orbit
+check-core: $(BUILD_DIR)/touch $(BUILD_DIR)/navigation $(BUILD_DIR)/telemetry $(BUILD_DIR)/redraw $(BUILD_DIR)/theme $(BUILD_DIR)/orbit
+	$(BUILD_DIR)/touch
 	$(BUILD_DIR)/navigation
 	$(BUILD_DIR)/telemetry
 	$(BUILD_DIR)/theme

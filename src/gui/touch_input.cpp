@@ -249,11 +249,14 @@ bool TouchSocket::own(bool owned) {
     }
     core::UniqueFd fd(socket(AF_INET, SOCK_DGRAM, 0));
     const int on = 1;
-    struct sockaddr_in where;
-    memset(&where, 0, sizeof(where));
+    struct sockaddr_in where = {};
     where.sin_family = AF_INET;
     where.sin_port = htons(port_);
+#ifdef __APPLE__
+    where.sin_addr.s_addr = htonl(INADDR_LOOPBACK); // Mac fixtures share iDrive's wildcard port.
+#else
     where.sin_addr.s_addr = htonl(INADDR_ANY);
+#endif
     bool ready = fd.valid() && !setsockopt(fd.get(), SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
 #ifdef SO_REUSEPORT
     ready = ready && !setsockopt(fd.get(), SOL_SOCKET, SO_REUSEPORT, &on, sizeof(on));
@@ -282,8 +285,7 @@ void TouchSocket::leaveCamera() {
     if (left_ || (!controller_ && !keeping_)) {
         return; // as before the first touch
     }
-    struct sockaddr_in to;
-    memset(&to, 0, sizeof(to));
+    struct sockaddr_in to = {};
     to.sin_family = AF_INET;
     if (controller_) {
         to.sin_port = controllerPort_;
@@ -304,8 +306,7 @@ size_t TouchSocket::receive(uint8_t *out, size_t size) {
     if (!fd_.valid()) {
         return 0;
     }
-    struct sockaddr_in from;
-    memset(&from, 0, sizeof(from));
+    struct sockaddr_in from = {};
     socklen_t length = sizeof(from);
     ssize_t n;
     do {
