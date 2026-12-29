@@ -365,7 +365,7 @@ class ManagerUiTests(unittest.TestCase):
                                                                  "Language: Automatic (English)"]))
         view = self.send("select")
         self.assertEqual((view.screen, view.title), (CHOICE, "Theme"), view.text())
-        self.assertEqual(view.items, ["Automatic  (current)", "BMW", "MINI", "Supra", "MRH Drive"])
+        self.assertEqual(view.items, ["Automatic  (current)", "BMW", "MINI", "Supra", "Night vision"])
         view = self.send("down", "down", "select")
         self.assertEqual(view.screen, SETTINGS, view.text())
         self.assertEqual(view.items[0], "Theme: MINI")

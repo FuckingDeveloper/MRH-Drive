@@ -79,6 +79,57 @@ void ring(double x, double y, double r, double h, double thickness, double alpha
     ellipse(0, 0, r, h, 0xffccb9, alpha, thickness);
     CGContextRestoreGState(ctx);
 }
+// Shared at 2x in every background. Use the same optical centre as the
+// status glyphs, and leave the right hand side open for the link indicator.
+void nightMark() {
+    [NSGraphicsContext saveGraphicsState];
+    auto moon = [NSBezierPath bezierPath];
+    [moon moveToPoint:NSMakePoint(36.8, 14.7)];
+    [moon curveToPoint:NSMakePoint(25.1, 25.9)
+         controlPoint1:NSMakePoint(30.1, 13.7)
+         controlPoint2:NSMakePoint(24.6, 19.1)];
+    [moon curveToPoint:NSMakePoint(45.2, 27.0)
+         controlPoint1:NSMakePoint(26.0, 37.5)
+         controlPoint2:NSMakePoint(42.4, 39.2)];
+    [moon curveToPoint:NSMakePoint(36.8, 14.7)
+         controlPoint1:NSMakePoint(36.4, 32.0)
+         controlPoint2:NSMakePoint(29.3, 20.2)];
+    [moon closePath];
+    auto gold =
+        [[NSGradient alloc] initWithColors:@[ color(0xffefd0), color(0xff9871), color(0xfd5b64) ]];
+    [gold drawInBezierPath:moon angle:63];
+    auto star = [NSBezierPath bezierPath];
+    [star moveToPoint:NSMakePoint(0, -5.7)];
+    for (int i = 0; i < 4; ++i) {
+        [star curveToPoint:NSMakePoint(5.7, 0)
+             controlPoint1:NSMakePoint(.72, -1.47)
+             controlPoint2:NSMakePoint(1.47, -.72)];
+        auto rotate = [NSAffineTransform transform];
+        [rotate rotateByDegrees:-90];
+        [star transformUsingAffineTransform:rotate];
+    }
+    [star closePath];
+    auto position = [NSAffineTransform transform];
+    [position translateXBy:41 yBy:20.8];
+    [position scaleXBy:.86 yBy:1];
+    [star transformUsingAffineTransform:position];
+    [color(0xffe6c6) set];
+    [star fill];
+    [NSGraphicsContext restoreGraphicsState];
+    NSDictionary *strong = @{
+        NSFontAttributeName : [NSFont systemFontOfSize:15.5 weight:NSFontWeightSemibold],
+        NSForegroundColorAttributeName : color(0xfafaff)
+    };
+    NSPoint pos = NSMakePoint(53, 15);
+    [@"Night" drawAtPoint:pos withAttributes:strong];
+    pos.x += [@"Night" sizeWithAttributes:strong].width + 4.4;
+    [@"vision" drawAtPoint:pos
+            withAttributes:@{
+                NSFontAttributeName : [NSFont systemFontOfSize:15.5 weight:NSFontWeightRegular],
+                NSForegroundColorAttributeName : color(0xe5e5f5),
+                NSKernAttributeName : @(.15)
+            }];
+}
 void landscape(bool menu, bool list, NSBitmapImageRep *rep) {
     if (menu) {
         [color(0x080916) set];
@@ -144,20 +195,7 @@ void landscape(bool menu, bool list, NSBitmapImageRep *rep) {
 
         gradient(NSMakeRect(393, 216, .55, 34), 0xffc7ba, .26, .08, 90);
     }
-    ellipse(35, 25, 7, 7, 0xf57b68, 1);
-    ring(35, 25, 12, 3, .9, 1);
-    [@"MRH" drawAtPoint:NSMakePoint(55, 15.5)
-         withAttributes:@{
-             NSFontAttributeName : [NSFont systemFontOfSize:15 weight:NSFontWeightSemibold],
-             NSForegroundColorAttributeName : color(0xfafaff),
-             NSKernAttributeName : @(.7)
-         }];
-    [@"Drive" drawAtPoint:NSMakePoint(96, 15.5)
-           withAttributes:@{
-               NSFontAttributeName : [NSFont systemFontOfSize:15 weight:NSFontWeightRegular],
-               NSForegroundColorAttributeName : color(0xfafaff),
-               NSKernAttributeName : @(.25)
-           }];
+    nightMark();
     if (menu) {
         [NSGraphicsContext restoreGraphicsState];
         return;

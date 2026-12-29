@@ -81,7 +81,7 @@ const char *themeCode(int theme) {
 
 const char *themeName(int theme) {
     if (theme == kThemeOrbit) {
-        return "MRH Drive";
+        return "Night vision";
     }
     return theme >= 0 && static_cast<unsigned>(theme) < kThemeCount ? kNames[theme] : NULL;
 }

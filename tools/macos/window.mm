@@ -251,8 +251,9 @@ static int window(Session &s) {
                       defer:NO];
     win.releasedWhenClosed = NO;
     win.tabbingMode = NSWindowTabbingModeDisallowed;
-    win.title = [NSString
-        stringWithFormat:@"MRH Drive   ·   NBT EVO   /   %d × %d   ·   Preview", s.width, s.height];
+    win.title =
+        [NSString stringWithFormat:@"Night vision   ·   NBT EVO   /   %d × %d   ·   Preview",
+                                   s.width, s.height];
     win.contentAspectRatio = NSMakeSize(s.width, s.height);
     win.contentMinSize = NSMakeSize(s.width / 3.0, s.height / 3.0);
     PreviewView *panel = [[PreviewView alloc] initWithFrame:rect];
@@ -290,8 +291,8 @@ int main(int argc, char **argv) {
             return 1;
         }
         if (remember) {
-            // Demo applications live in a disposable root. Only the interactive
-            // dock survives a rebuild. Snapshots always start with a clean history.
+            // The disposable app fixtures and deterministic snapshots do not own
+            // the interactive user's dock, theme or language.
             NSString *root = [NSFileManager.defaultManager.currentDirectoryPath
                 stringByAppendingPathComponent:@"build/preview/user-state"];
             bool ready = true;
@@ -306,7 +307,9 @@ int main(int argc, char **argv) {
                                                   error:nil];
             }
             if (ready) {
-                session->ui.appMenu.dock.start(root.fileSystemRepresentation);
+                session->restore(root.fileSystemRepresentation);
+            } else {
+                fprintf(stderr, "Could not create preview settings directory\n");
             }
         }
         if (argc == 1) {

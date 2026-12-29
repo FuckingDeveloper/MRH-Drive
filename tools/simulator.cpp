@@ -25,6 +25,7 @@
  * Usage: nbt-simulator [scale] */
 #ifdef NBT_MACOS_PREVIEW
 #include "macos/home.hpp"
+#include "macos/session.hpp"
 #endif
 #include "nbt/core/system.hpp"
 #include "nbt/gui/frame.hpp"
@@ -313,7 +314,12 @@ static void sim_files_command(const char *command, char *reply, size_t size, uin
     }
 }
 
+#ifdef NBT_MACOS_PREVIEW
+static void worker(const char *command, char *reply, size_t size, uint64_t now,
+                   const preview::DisplaySettings &display) {
+#else
 static void worker(const char *command, char *reply, size_t size, uint64_t now) {
+#endif
 #ifdef NBT_MACOS_PREVIEW
     // Keep edits to the three shortcut slots inside this preview process.
     static char slots[3][49];
@@ -481,8 +487,11 @@ static void worker(const char *command, char *reply, size_t size, uint64_t now) 
         if (sscanf(command + 4, "%48s %16s %12s", app, key, value) == 3) {
             list = settings_of(app);
             if (!strcmp(app, "manager") && !strcmp(key, "language")) {
-                snprintf(reply, size, "%s",
-                         nbt::model::languageSettingParse(value, choice) ? "OK" : "ERR settings");
+                bool ok = nbt::model::languageSettingParse(value, choice);
+#ifdef NBT_MACOS_PREVIEW
+                ok = ok && display.save(preview::DisplaySettings::Language, value);
+#endif
+                snprintf(reply, size, "%s", ok ? "OK" : "ERR settings");
                 return;
             }
         }
@@ -490,6 +499,13 @@ static void worker(const char *command, char *reply, size_t size, uint64_t now) 
             setting = nbt_settings_find(list, key);
         }
         if (setting >= 0 && nbt_setting_allows(&list->items[setting], value)) {
+#ifdef NBT_MACOS_PREVIEW
+            if (list == &manager_settings && !strcmp(key, "theme") &&
+                !display.save(preview::DisplaySettings::Theme, value)) {
+                snprintf(reply, size, "ERR settings");
+                return;
+            }
+#endif
             strcpy(list->items[setting].value, value);
             if (list == &manager_settings && !strcmp(key, "theme")) {
                 sim_theme(value);
@@ -562,7 +578,25 @@ static int render(const nbt::gui::UiController &ui, nbt::gui::Frame &frame,
 }
 
 #ifdef NBT_MACOS_PREVIEW
-#include "macos/session.hpp"
+void preview::Session::restore(const char *root) {
+    display.directory = std::string(root) + "/manager";
+    ui.appMenu.dock.start(root);
+    const int index = nbt_settings_find(&manager_settings, "theme");
+    if (index >= 0 && !getenv("NBT_THEME") && !getenv("MRH_STOCK")) {
+        const auto id = display.read(DisplaySettings::Theme);
+        if (!id.empty() && nbt_setting_allows(&manager_settings.items[index], id.c_str())) {
+            sim_theme(id.c_str());
+        }
+    }
+    if (!getenv("NBT_LANGUAGE")) {
+        const auto id = display.read(DisplaySettings::Language);
+        int choice = nbt::model::kLanguageAuto;
+        if (!id.empty() && nbt::model::languageSettingParse(id.c_str(), choice)) {
+            ui.languageChoice = choice;
+            ui.applyLanguage();
+        }
+    }
+}
 
 bool preview::Session::start() {
     const char *size = getenv("NBT_SIM_FRAME");
@@ -600,7 +634,11 @@ void preview::Session::switchTheme(int number) {
     if (design() == Stock) {
         strcpy(comparison, manager_settings.items[index].value);
     }
-    sim_theme(number == Stock ? comparison : code(static_cast<Design>(number)));
+    const char *id = number == Stock ? comparison : code(static_cast<Design>(number));
+    if (!display.save(DisplaySettings::Theme, id)) {
+        return;
+    }
+    sim_theme(id);
     ui.appMenu.dock.normalize(ui);
     const int row = nbt_settings_find(&ui.settings, "theme");
     if (ui.managerSettings() && row >= 0) {
@@ -680,7 +718,7 @@ int preview::Session::tick(uint64_t now) {
     nbt::gui::Request request;
     char reply[nbt::gui::kReplyMax];
     while (ui.nextRequest(now, request) == 1) {
-        worker(request.command, reply, sizeof(reply), now);
+        worker(request.command, reply, sizeof(reply), now, display);
         ui.reply(reply, now);
         dirty = true;
     }

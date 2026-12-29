@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Original mock artwork for the simulator, never shipped with the manager.
+#include "session.hpp"
 #import <Cocoa/Cocoa.h>
 #include <sys/stat.h>
 
@@ -196,3 +197,40 @@ bool prepareDemo() {
     }
     return true;
 }
+
+namespace preview {
+namespace {
+NSString *recordPath(const DisplaySettings &settings, DisplaySettings::Key key) {
+    NSString *base = [NSString stringWithUTF8String:settings.directory.c_str()];
+    return [base
+        stringByAppendingPathComponent:key == DisplaySettings::Theme ? @"theme" : @"language"];
+}
+} // namespace
+std::string DisplaySettings::read(Key key) const {
+    if (directory.empty()) {
+        return {};
+    }
+    // Preview themes have longer codes than the vehicle's theme setting.
+    FILE *f = fopen(recordPath(*this, key).fileSystemRepresentation, "rb");
+    if (!f) {
+        return {};
+    }
+    char buf[16];
+    const size_t n = fread(buf, 1, sizeof buf, f);
+    bool valid = feof(f) && !ferror(f) && n >= 2 && n < sizeof buf && buf[n - 1] == '\n' &&
+                 !memchr(buf, 0, n);
+    fclose(f);
+    return valid ? std::string(buf, n - 1) : std::string();
+}
+bool DisplaySettings::save(Key key, const char *code) const {
+    if (directory.empty()) {
+        return true;
+    }
+    NSString *path = recordPath(*this, key);
+    if (writeText(path, [NSString stringWithFormat:@"%s\n", code])) {
+        return true;
+    }
+    fprintf(stderr, "Cannot save preview preference %s\n", path.fileSystemRepresentation);
+    return false;
+}
+} // namespace preview

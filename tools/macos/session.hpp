@@ -3,9 +3,18 @@
 #include "nbt/gui/frame.hpp"
 #include "nbt/gui/ui_controller.hpp"
 #include "telemetry_demo.hpp"
+#include <string>
 #include <vector>
 
 namespace preview {
+// Only enabled by the interactive demo. Each choice has an independent file.
+struct DisplaySettings {
+    std::string directory;
+    enum Key { Theme, Language };
+    std::string read(Key key) const;
+    bool save(Key key, const char *code) const;
+};
+
 // The controller and both views are large. Allocate the session off the stack.
 struct Session {
     nbt::gui::UiController ui;
@@ -21,7 +30,9 @@ struct Session {
     void switchTheme(int index);
     char comparison[13] = "bmw";
 
+    DisplaySettings display;
     bool start();
+    void restore(const char *root);
     int tick(uint64_t now = 0); // -1 error, 0 unchanged, 1 redraw, 2 exit
     void click(int x, int y);
     void upload();

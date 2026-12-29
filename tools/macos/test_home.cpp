@@ -11,7 +11,82 @@
 #include <cstring>
 #include <memory>
 
-int main(int argc, char **) {
+// These modes run in separate processes, like a --watch rebuild.
+static int checkDisplay(const char *mode, const char *root) {
+    using namespace nbt::gui;
+    unsetenv("NBT_LANGUAGE");
+    unsetenv("NBT_THEME");
+    unsetenv("MRH_STOCK");
+    unsetenv("NBT_SIM_ROOT");
+    setenv("NBT_SIM_APPS", "a,b,c,d,e", 1);
+    if (!strcmp(mode, "override")) {
+        setenv("NBT_THEME", "slate", 1);
+        setenv("NBT_LANGUAGE", "fr", 1);
+    }
+    auto session = std::make_shared<preview::Session>();
+    auto &s = *session;
+    assert(s.start());
+    s.restore(root);
+    nbt::ui::set_motion(false);
+    uint64_t now = 10000;
+    auto settle = [&] {
+        for (int i = 0; i < 10; ++i, now += 10) {
+            int result = s.tick(now);
+            assert(result == 0 || result == 1);
+        }
+    };
+    auto press = [&](Key key) {
+        s.ui.press(key);
+        s.ui.release(key);
+        settle();
+    };
+    settle();
+    if (!strcmp(mode, "save")) {
+        s.switchTheme(preview::Orbit);
+        settle();
+        press(KeyUp);
+        press(KeySelect);
+        press(KeySelect);
+        assert(s.view.screen == Settings);
+        assert(s.view.itemCount == 3); // Theme, Animations, Language
+        const auto row = s.view.itemCount - 1;
+        for (size_t i = 0; i < row; ++i) {
+            press(KeyDown);
+        }
+        press(KeySelect);
+        assert(s.view.screen == LanguagePick);
+        for (unsigned i = 0; i < nbt::model::kLanguageCount; ++i) {
+            press(KeyDown);
+        }
+        press(KeySelect);
+        assert(s.view.screen == Settings && s.ui.languageChoice == nbt::model::LangRu);
+        for (size_t i = 0; i < row; ++i) {
+            press(KeyUp);
+        }
+        press(KeySelect);
+        assert(s.view.screen == Choice);
+        press(KeyDown);
+        press(KeySelect);
+        assert(preview::design() == preview::Slate);
+    } else if (!strcmp(mode, "menu")) {
+        assert(preview::design() == preview::Slate && s.ui.languageChoice == nbt::model::LangRu);
+        s.switchTheme(preview::Orbit);
+    } else if (!strcmp(mode, "override")) {
+        assert(preview::design() == preview::Slate && s.ui.languageChoice == nbt::model::LangFr);
+    } else if (!strcmp(mode, "restore")) {
+        assert(s.view.orbit && s.ui.languageChoice == nbt::model::LangRu);
+        assert(!strcmp(s.view.items[s.view.appTiles + 1], "Список"));
+    } else {
+        assert(!strcmp(mode, "invalid") && preview::design() == preview::Apple &&
+               s.ui.languageChoice == nbt::model::kLanguageAuto);
+    }
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc == 3) {
+        return checkDisplay(argv[1], argv[2]);
+    }
     using namespace nbt::gui;
     checkDock();
     const bool multiple = argc > 1;

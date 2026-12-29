@@ -132,7 +132,7 @@ NSTextField *label(NSView *view, CGFloat x, CGFloat y, CGFloat w, CGFloat h, CGF
     if (!self) {
         return nil;
     }
-    self.title = @"Подсказки · MRH Drive";
+    self.title = @"Подсказки · Night vision";
     self.releasedWhenClosed = NO;
     self.tabbingMode = NSWindowTabbingModeDisallowed;
     self.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];

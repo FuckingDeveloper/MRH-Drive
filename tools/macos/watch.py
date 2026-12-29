@@ -35,8 +35,20 @@ def stop(window):
             window.wait()
 
 
+def preference_stamp(key):
+    try:
+        entry = (Path("build/preview/user-state/manager") / key).stat()
+        return entry.st_ino, entry.st_mtime_ns
+    except FileNotFoundError:
+        return None
+
+
 def main():
     binary = "build/preview/mrh-preview"
+    # Explicit launch options apply until the user picks a different value.
+    env = os.environ.copy()
+    theme = preference_stamp("theme")
+    language = preference_stamp("language")
     previous = revision()
     window = subprocess.Popen([binary])
     try:
@@ -55,7 +67,12 @@ def main():
                 print("Build failed. Save an edit to retry.", file=sys.stderr)
                 continue
             stop(window)
-            window = subprocess.Popen([binary])
+            if preference_stamp("theme") != theme:
+                env.pop("NBT_THEME", None)
+                env.pop("MRH_STOCK", None)
+            if preference_stamp("language") != language:
+                env.pop("NBT_LANGUAGE", None)
+            window = subprocess.Popen([binary], env=env)
         return window.wait()
     except KeyboardInterrupt:
         return 0

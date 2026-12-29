@@ -13,7 +13,7 @@ struct Theme {
 const Theme themes[] = {
     {"apple", "apple design", 0x0b1020, 0x192338, 0x276acd, 0x4bd6ff, 0x070821, 0xa1b3c9, 10},
     {"aurum", "Aurum", 0x120e0a, 0x211c17, 0x64401e, 0xffcb82, 0x070605, 0xc0ad94, 16},
-    {"orbit", "MRH Drive", 0x100f1c, 0x242239, 0x753741, 0xff9078, 0x080916, 0xc8bdd5, 9},
+    {"orbit", "Night vision", 0x100f1c, 0x242239, 0x753741, 0xff9078, 0x080916, 0xc8bdd5, 9},
     {"slate", "Slate", 0x212329, 0x33353c, 0x484c5d, 0xf2d9c7, 0x101115, 0xc1c4cf, 6},
     {"mint", "Mint", 0x030605, 0x191c1b, 0x205851, 0xb7f3e8, 0x000000, 0xafc5c1, 13},
     {"nimbus", "Nimbus", 0x222836, 0x191d29, 0x42546d, 0xc1dfff, 0x0a0c14, 0xc0cddb, 17},
@@ -28,6 +28,9 @@ const char *code(Design d) {
     return d >= Apple && d < Designs ? themes[d].code : nullptr;
 }
 Design lookup(const char *value) {
+    if (value && !strcmp(value, "MRH Drive")) { // Legacy NBT_THEME display name
+        return Orbit;
+    }
     for (int i = 0; value && i < Designs; ++i) {
         if (!strcmp(value, themes[i].code) || !strcmp(value, themes[i].name)) {
             return static_cast<Design>(i);

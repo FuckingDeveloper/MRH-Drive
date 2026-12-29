@@ -184,7 +184,7 @@ int main(int argc, char **argv) {
         menu.itemCount = 2;
         menu.focus = 1;
         std::strcpy(menu.title, "Display");
-        std::strcpy(menu.items[0], "Theme: MRH Drive");
+        std::strcpy(menu.items[0], "Theme: Night vision");
         std::strcpy(menu.items[1], "Language: English");
         capture();
         assert(hit(430, 105) == 0 && hit(430, 165) == 1);
