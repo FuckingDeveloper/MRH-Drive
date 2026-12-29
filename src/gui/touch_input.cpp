@@ -73,11 +73,13 @@ bool TouchFrames::finish(TouchSample &out) const {
 }
 
 int TouchFrames::feed(const uint8_t *datagram, size_t size, TouchSample *out, size_t max) {
-    if (!datagram || size < 8 || memcmp(datagram, kIdent, sizeof(kIdent))) {
+    if (!datagram || size < sizeof(kIdent) || memcmp(datagram, kIdent, sizeof(kIdent))) {
         return -1;
     }
-    uint32_t wire;
-    memcpy(&wire, datagram + 4, sizeof(wire));
+    uint32_t wire = 0; // A truncated length also breaks a pending touch.
+    if (size >= 8) {
+        memcpy(&wire, datagram + 4, sizeof(wire));
+    }
     const size_t length = ntohl(wire);
     if (length < kHeader + kRecord - 8 || length > size - 8 || length % kRecord != 0) {
         open_ = false;
@@ -249,13 +251,11 @@ bool TouchSocket::own(bool owned) {
     }
     core::UniqueFd fd(socket(AF_INET, SOCK_DGRAM, 0));
     const int on = 1;
-    struct sockaddr_in where = {};
+    struct sockaddr_in where = {}; // INADDR_ANY
     where.sin_family = AF_INET;
     where.sin_port = htons(port_);
 #ifdef __APPLE__
     where.sin_addr.s_addr = htonl(INADDR_LOOPBACK); // Mac fixtures share iDrive's wildcard port.
-#else
-    where.sin_addr.s_addr = htonl(INADDR_ANY);
 #endif
     bool ready = fd.valid() && !setsockopt(fd.get(), SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
 #ifdef SO_REUSEPORT

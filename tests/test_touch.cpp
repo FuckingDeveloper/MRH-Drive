@@ -84,12 +84,16 @@ static int test_datagram_length() {
     // A bad fragment cancels the partial touch. Its tail cannot complete a tap.
     const size_t split[] = {1, 11, 0};
     CHECK(build(finger, 1, 12, split, dg, sizes) == 2);
+    for (size_t bytes = 4; bytes < sizes[1]; ++bytes) {
+        CHECK(frames.feed(dg[0], sizes[0], &sample, 1) == 0);
+        CHECK(frames.feed(dg[1], bytes, &sample, 1) == -1);
+        CHECK(frames.feed(dg[1], sizes[1], &sample, 1) == 0);
+    }
+    // A gesture camera packet on the shared port does not interrupt a valid touch.
     CHECK(frames.feed(dg[0], sizes[0], &sample, 1) == 0);
-    CHECK(frames.feed(dg[1], sizes[1] - 1, &sample, 1) == -1);
-    CHECK(frames.feed(dg[1], sizes[1], &sample, 1) == 0);
-    CHECK(frames.feed(dg[0], sizes[0], &sample, 1) == 0);
-    CHECK(frames.feed(dg[1], 16, &sample, 1) == -1);
-    CHECK(frames.feed(dg[1], sizes[1], &sample, 1) == 0);
+    const uint8_t camera[] = {0xB5, 0x30, 0x80, 0x05};
+    CHECK(frames.feed(camera, sizeof(camera), &sample, 1) == -1);
+    CHECK(frames.feed(dg[1], sizes[1], &sample, 1) == 1);
 
     // Read an unaligned packet, ignoring records beyond its declared end.
     CHECK(build(finger, 1, 24, whole, dg, sizes) == 1);
