@@ -4,6 +4,7 @@
 #include "car_data.hpp"
 #include "launcher_spawn.hpp"
 #include "nbt/gui/app_return.hpp"
+#include "nbt/gui/telemetry.hpp"
 #include "nbt/log.h"
 #include "phone_runtime.hpp"
 namespace nbt {
@@ -43,6 +44,13 @@ bool PhoneRuntime::onContext(void *self, const bmw::BasicString<unsigned short> 
     (void)gui::screenInfoRead(read ? text : NULL, runtime.screen); // nbt/gui/focus_loss.hpp
     runtime.context = runtime.screen.context;
     runtime.contextMs = nowMs();
+    return true;
+}
+bool PhoneRuntime::onOutside(void *, const bmw::BasicString<unsigned short> &value) {
+    char text[65];
+    if (gui::phoneCarText(value.data(), text, sizeof(text))) {
+        (void)gui::publishExterior(nowMs(), text);
+    }
     return true;
 }
 bool PhoneRuntime::onGear(void *self, const bmw::BasicString<unsigned short> &value) {

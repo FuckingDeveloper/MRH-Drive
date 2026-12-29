@@ -266,8 +266,8 @@ int draw(void *context, const ui::DrawContext &where) {
     }
     d.layout = hash_value(d.layout, v.orbitFade);
     d.header.area = panel.bounds(550, 0, 170, 39);
-    d.custom.area = panel.bounds(15, 4, 108, 36);
-    d.custom.key = hash_value(hash_value(kSeed, v.weather.kind), v.weather.celsius);
+    d.custom.area = panel.bounds(12, 0, 174, 42);
+    d.custom.key = hash_value(kSeed, v.weather);
     // Scrolling the name leaves the status line below it untouched.
     d.row[0].key = hash_value(hash_text(kSeed, v.items[v.focus]), s.p->name_tick);
     d.row[4].key = titleKey(v);
@@ -286,8 +286,7 @@ void orbitPage(const UiView &v, ui::Page &page, ui::Custom &custom) {
     custom.key = hash_value(hash_value(hash_value(hash_value(controls, v.night), v.orbitIdle),
                                        telemetryKey(v.telemetry)),
                             v.orbitPhase);
-    custom.key = hash_value(hash_value(hash_value(custom.key, v.weather.kind), v.weather.celsius),
-                            v.brakeLight);
+    custom.key = hash_value(hash_value(custom.key, v.weather), v.brakeLight);
     page.line_count = 0;
     page.aside = NULL;
     page.custom = &custom;

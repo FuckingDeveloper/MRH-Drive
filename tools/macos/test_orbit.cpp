@@ -111,10 +111,10 @@ int main(int argc, char **argv) {
         }
         UiView sky = v;
         sky.orbitPhase = 0;
-        sky.weather = Weather{Weather::Clear, 21};
+        sky.weather = Weather{Weather::Clear, 21, 0};
         capture(sky);
         const auto sunny = data;
-        sky.weather = Weather{Weather::Rain, 7};
+        sky.weather = Weather{Weather::Rain, 7, 80};
         capture(sky);
         CHECK(data != sunny);
         const auto rain = data;

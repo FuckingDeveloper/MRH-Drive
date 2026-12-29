@@ -19,7 +19,7 @@ namespace plugin {
 enum PhoneStep { PhoneNothing, PhoneOpen, PhoneGiveUp, PhoneShowBare, PhoneAside, PhoneFront };
 struct PhoneRuntime {
     bmw::PluginApp *app;
-    uint64_t nextOrbit;
+    uint64_t nextOrbit, nextOutside;
     uint64_t boot, nextSample, nextDoor, speedMs, gearMs, contextMs, openingMs, doorHealthyMs;
     bool guardReset, shimChecked, autostartAsked;
     unsigned speed;
@@ -60,6 +60,7 @@ struct PhoneRuntime {
     static bool onSpeed(void *, const bmw::BasicString<unsigned short> &);
     static bool onContext(void *, const bmw::BasicString<unsigned short> &);
     static bool onGear(void *, const bmw::BasicString<unsigned short> &);
+    static bool onOutside(void *, const bmw::BasicString<unsigned short> &);
     static bool onPdc(void *, const bmw::BasicString<unsigned short> &);
     static bool onCall0(void *, const bmw::BasicString<unsigned short> &);
     static bool onCall1(void *, const bmw::BasicString<unsigned short> &);

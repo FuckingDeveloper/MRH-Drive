@@ -4,6 +4,7 @@
 #include "nbt/bridge.h"
 #include "nbt/companion_wire.h"
 #include "nbt/fs.h"
+#include "nbt/gui/telemetry.hpp"
 #include "nbt/process/companion_files.hpp"
 #include "nbt/transaction.h"
 #include "nbt/util.h"
@@ -109,6 +110,19 @@ int phoneCompanionEvent(Worker &worker, const char *key, const char *body, bool 
     if (!nbt_companion_id_valid(id, strlen(id)) ||
         !nbt_companion_value_valid(value, strlen(value))) {
         return 400;
+    }
+    if (!strcmp(text, kManager) && !strcmp(id, "weather-v1")) {
+        char path[NBT_PATH_MAX];
+        const int n = snprintf(path, sizeof(path), "%s/%s", bridgeDir(worker), gui::kForecastName);
+        if (n <= 0 || static_cast<size_t>(n) >= sizeof(path)) {
+            return 503;
+        }
+        const auto result = gui::publishForecast(nowMs, value, path);
+        if (result != gui::ForecastSaved) {
+            return result == gui::ForecastInvalid ? 400 : 503;
+        }
+        snprintf(out.data(), out.size(), "OK\n");
+        return 200;
     }
     if (!strcmp(text, kManager) && !strcmp(id, "update-batch")) {
         // "Update all" at once: so many packages follow, one review (update_batch.hpp).

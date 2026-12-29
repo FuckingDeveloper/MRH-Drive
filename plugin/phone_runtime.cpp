@@ -47,7 +47,7 @@ bool enabled() {
 void PhoneRuntime::start(bmw::PluginApp *instance, uint64_t now) {
     app = instance;
     boot = now;
-    nextOrbit = nextSample = now;
+    nextOutside = nextOrbit = nextSample = now;
     nextDoor = now + 15000;
     speedKnown = contextSafe = opening = false;
     bare.reset();
@@ -156,7 +156,13 @@ PhoneStep PhoneRuntime::poll(uint64_t now, const gui::HmiHold &hold, bool runnin
         nextOrbit = now + 200;
         const gui::CarSample sample = {speedKnown ? speedMs : 0, gearMs, speedKnown ? speed : 0,
                                        gear >= 0 ? static_cast<unsigned>(gear) : 0};
-        (void)gui::publishOrbit(now, sample);
+        if (gui::publishOrbit(now, sample) && now >= nextOutside) {
+            // Optional one-shot read, only while the launcher requests live samples.
+            nextOutside = now + 10000;
+            bmw::BasicString<char> name("sensors.temperatureExterior");
+            bmw::CdsDelegate handler = {this, &PhoneRuntime::onOutside};
+            app->cdsGetPropertyAsync(name, handler);
+        }
     }
     if (now >= nextSample) {
         (void)nbt_log_open_path(NBT_LOG_PATH, "plugin");

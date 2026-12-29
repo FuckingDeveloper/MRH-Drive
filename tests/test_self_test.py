@@ -155,6 +155,26 @@ class SelfTestTests(unittest.TestCase):
         path.chmod(0o600)
         return path
 
+    def test_weather_from_paired_phone(self):
+        self.start('release-bundled')
+        host = self.command('SESSION lo 0').split('\t')[1]
+        phone = SoftwarePhone(self.tmp.name)
+        phone.pair(self.command, host)
+
+        def weather(value):
+            return phone.request(host, 'POST', '/v1/companion/event',
+                                 b'manager\tweather-v1\t' + value + b'\n')
+
+        self.assertEqual(weather(b'61:1:107:80'), (200, b'OK\n'))
+        record = self.root / 'nbt-manager-orbit-weather'
+        previous = record.read_bytes()
+        self.assertRegex(previous, rb'^[1-9][0-9]* 61 1 107 80\n$')
+        for bad in (b'61:1:107:1010', b'61:1:107', b'61:0:-1:80', b'url', b'0' * 25):
+            self.assertEqual(weather(bad)[0], 400)
+            self.assertEqual(record.read_bytes(), previous)
+        self.assertEqual(weather(b'off'), (200, b'OK\n'))
+        self.assertEqual(record.read_bytes(), b'0 0 0 0 0\n')
+
     def test_bundled_applications_install_hidden_and_report(self):
         self.start('release-bundled')
         self.assertEqual(self.command('SELFTEST REPORT y y'), 'ERR selftest')

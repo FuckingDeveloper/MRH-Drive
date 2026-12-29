@@ -84,6 +84,8 @@ struct DemoDrive {
         const int temps[] = {0, 21, 7, -6};
         view.weather.kind = static_cast<nbt::gui::Weather::Kind>(weather);
         view.weather.celsius = temps[weather];
+        const unsigned chances[] = {0, 0, 80, 65};
+        view.weather.probability = chances[weather];
     }
     bool key(unsigned input, bool down, bool repeated) {
         if (input == 'x' || input == 'j' || input == 'w') {

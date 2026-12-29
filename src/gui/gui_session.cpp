@@ -191,6 +191,7 @@ int GuiSession::stepWorkerAndUi() {
     ui_.appMenu.updateIdle(view_, nowMs_,
                            visible && inputFd_ >= 0 && !ui_.holding && !touchTracker_.touching());
     view_.telemetry = telemetry_.poll(visible && view_.showsOrbitRoad(), nowMs_);
+    view_.weather = view_.appGrid ? telemetry_.weather(nowMs_) : Weather();
     volumeOsd_.setTheme(view_.theme);
     UiRenderer::prepare(view_, nowMs_);
     if (!hidden_ && view_ != shown_ && pacer_.due(nowMs_)) {
