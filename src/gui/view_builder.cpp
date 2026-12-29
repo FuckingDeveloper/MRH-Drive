@@ -107,6 +107,9 @@ void buildSettings(const UiController &ui, UiView *v) {
     if (ui.filesEntry()) { // its files, before Uninstall (filesItem)
         addAction(v, text(T_FILES));
     }
+    if (ui.dockEntry()) {
+        addAction(v, ui.appMenu.dock.label(ui.settingsApp));
+    }
     textf(label, sizeof(label), T_UNINSTALL_APP, ui.settingsApp);
     addAction(v, label);
     if (!v->itemCount) {

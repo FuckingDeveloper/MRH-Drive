@@ -60,7 +60,8 @@ static bool utf8Valid(const char *s) {
 
 static void test_model(void) {
     int choice = 0;
-    CHECK(!strcmp(languageCode(LangJa), "ja") && !languageCode(7) && !languageCode(-1));
+    CHECK(!strcmp(languageCode(LangJa), "ja") && !strcmp(languageCode(LangRu), "ru") &&
+          !languageCode(8) && !languageCode(-1));
     CHECK(!strcmp(languageName(LangDe), "Deutsch") && !strcmp(languageName(LangZh), "中文"));
     CHECK(languageSettingParse("auto", choice) && choice == kLanguageAuto);
     CHECK(languageSettingParse("es", choice) && choice == LangEs);
@@ -91,6 +92,7 @@ static void test_texts(void) {
     using namespace nbt::gui;
     char out[64];
     CHECK(!strcmp(textIn(LangFr, T_SETTINGS), "Réglages") &&
+          !strcmp(textIn(LangRu, T_SETTINGS), "Настройки") &&
           !strcmp(textIn(LangJa, T_SETTINGS), "設定"));
     CHECK(!strcmp(textIn(LangEn, static_cast<TextId>(kTextCount)), ""));
     setCurrentLanguage(LangDe);
@@ -283,10 +285,11 @@ static void test_language_screen(void) {
     CHECK(ui.focus == ui.managerEntry(EntryLanguage));
     PRESS(ui, KeySelect);
     v = view(ui);
-    CHECK(ui.screen == LanguagePick && ui.focus == 0 && v.itemCount == 8 &&
+    CHECK(ui.screen == LanguagePick && ui.focus == 0 && v.itemCount == 9 &&
           !strcmp(v.title, "Sprache") && !strcmp(v.items[0], "Automatisch (Deutsch)  (aktuell)") &&
           !strcmp(v.items[1], "English") && !strcmp(v.items[2], "Français") &&
-          !strcmp(v.items[6], "中文") && !strcmp(v.items[7], "日本語"));
+          !strcmp(v.items[6], "中文") && !strcmp(v.items[7], "日本語") &&
+          !strcmp(v.items[8], "Русский"));
     CHECK(!strcmp(screenName(ui.screen), "language"));
     PRESS(ui, KeyBack);
     CHECK(ui.screen == Settings && ui.focus == ui.managerEntry(EntryLanguage));

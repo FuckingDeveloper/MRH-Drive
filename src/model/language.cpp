@@ -11,9 +11,9 @@ namespace nbt {
 namespace model {
 namespace {
 
-const char *const kCodes[kLanguageCount] = {"en", "fr", "de", "it", "es", "zh", "ja"};
+const char *const kCodes[kLanguageCount] = {"en", "fr", "de", "it", "es", "zh", "ja", "ru"};
 const char *const kNames[kLanguageCount] = {"English", "Français", "Deutsch", "Italiano",
-                                            "Español", "中文",     "日本語"};
+                                            "Español", "中文",     "日本語",  "Русский"};
 
 } // namespace
 

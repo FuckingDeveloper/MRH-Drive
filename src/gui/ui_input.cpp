@@ -10,6 +10,7 @@
 #include "nbt/gui/setup_ui.hpp"
 #include "nbt/gui/shortcut_ui.hpp"
 #include "nbt/gui/status_update.hpp"
+#include "nbt/gui/theme.hpp"
 #include "nbt/gui/tools_ui.hpp"
 #include "nbt/gui/ui_controller.hpp"
 #include "nbt/install_progress.h"
@@ -19,6 +20,9 @@
 
 namespace nbt {
 namespace gui {
+bool UiController::dockEntry() const {
+    return !managerSettings() && appMenu.enabled() && orbitSelected();
+}
 namespace {
 
 bool polling(const UiController &ui) {
@@ -122,6 +126,12 @@ int UiController::press(Key key) {
         }
         if (key == KeySelect && unblockEntry() && focus == unblockItem()) {
             queued = R_UNBLOCK;
+            return 1;
+        }
+        if (key == KeySelect && dockEntry() && focus == dockItem()) {
+            if (!appMenu.dock.toggle(settingsApp)) {
+                setNotice(text(T_CANNOT_SAVE_SETTING));
+            }
             return 1;
         }
         if (key == KeySelect && !managerSettings() && focus == uninstallItem()) {

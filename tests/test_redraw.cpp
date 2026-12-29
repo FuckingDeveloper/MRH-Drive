@@ -100,7 +100,13 @@ void appMenuSteps(int theme, std::vector<Step> &steps) {
         return;
     }
     v.orbit = true;
+    v.dock[0] = 1;
+    v.dock[1] = 7;
+    v.dock[2] = 8;
+    v.dock[3] = 16;
     steps.push_back(Step{"Orbit last page", v, false});
+    v.orbitPhase = 52;
+    steps.push_back(Step{"Road light", v, false});
     v.telemetry = Telemetry{0, 3, true, false};
     steps.push_back(Step{"Orbit stop", v, false});
     v.telemetry = Telemetry{120, 11, true, false};

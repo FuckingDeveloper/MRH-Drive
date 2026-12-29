@@ -414,3 +414,7 @@ usb_phone_open = 在手机上打开 NBT Manager
 usb_phone_reconnect = 若无法连接，请拔下后重新连接
 usb_phone_busy = USB 正在使用或不可用
 usb_phone_release = 停止配件应用，然后重新连接 USB
+dock_pin = 固定到底栏
+dock_unpin = 取消固定
+dock_replace = 替换第三个应用
+connected_status = 已连接

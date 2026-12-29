@@ -98,5 +98,61 @@ const lv_image_dsc_t *orbitTexture(unsigned w, unsigned h, bool menu) {
     }
     return &image;
 }
+
+// One reusable crop, recoloured only on selection or resolution changes.
+// The luminance detail, foreground rings and original rim light survive.
+const lv_image_dsc_t *planetImage(const lv_image_dsc_t &scene, const lv_area_t &area,
+                                  unsigned tone) {
+    static lv_draw_buf_t *buf;
+    static lv_image_dsc_t image;
+    static unsigned previous, sourceWidth, sourceHeight;
+    if (!scene.data || area.x1 < 0 || area.y1 < 0 || area.x2 < area.x1 || area.y2 < area.y1 ||
+        area.x2 >= static_cast<int>(scene.header.w) ||
+        area.y2 >= static_cast<int>(scene.header.h)) {
+        return NULL;
+    }
+    const unsigned w = static_cast<unsigned>(area.x2 - area.x1 + 1),
+                   h = static_cast<unsigned>(area.y2 - area.y1 + 1);
+    if (buf && (image.header.w != w || image.header.h != h)) {
+        lv_draw_buf_destroy(buf);
+        buf = NULL;
+    }
+    if (buf && previous == tone && sourceWidth == scene.header.w &&
+        sourceHeight == scene.header.h) {
+        return &image;
+    }
+    if (!buf) {
+        buf = lv_draw_buf_create(w, h, LV_COLOR_FORMAT_XRGB8888, LV_STRIDE_AUTO);
+    }
+    if (!buf) {
+        return NULL;
+    }
+    previous = tone;
+    sourceWidth = scene.header.w;
+    sourceHeight = scene.header.h;
+    for (unsigned y = 0; y < h; ++y) {
+        auto *dst = buf->data + y * buf->header.stride;
+        const auto *src = scene.data + (static_cast<unsigned>(area.y1) + y) * scene.header.stride +
+                          static_cast<unsigned>(area.x1) * 4;
+        for (unsigned x = 0; x < w; ++x, src += 4, dst += 4) {
+            int a = int(216 * x / w) - 108, b = int(216 * y / h) - 108;
+            int t = (108 * 108 - a * a - b * b) / 6;
+            t = t < 0 ? 0 : t > 256 ? 256 : t;
+            const int blue = src[0], green = src[1], red = src[2];
+            const int colors[][3] = {{blue, green, red}, {green, red, blue}, {red, green, blue},
+                                     {green, blue, red}, {red, blue, green}, {blue, red, green}};
+            for (int c = 0; c < 3; ++c) {
+                dst[c] = static_cast<unsigned char>(((256 - t) * src[c] + t * colors[tone % 6][c]) /
+                                                    256);
+            }
+            dst[3] = 255;
+        }
+    }
+    image.header = buf->header;
+    image.header.flags = 0;
+    image.data_size = buf->data_size;
+    image.data = buf->data;
+    return &image;
+}
 } // namespace gui
 } // namespace nbt

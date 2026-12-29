@@ -40,7 +40,7 @@ def _generator():
 
 ui_text = _generator()
 # The order of nbt::model::Language (include/nbt/model/language.hpp).
-LANGUAGES = ui_text.LANGUAGES
+LANGUAGES = ui_text.LANGUAGES = ui_text.LANGUAGES + ("ru",)
 CatalogError = ui_text.CatalogError
 
 
@@ -51,6 +51,17 @@ def load():
 
 
 def main():
+    # Keep the SDK catalog stride unchanged. Validate all eight languages
+    # together, then emit the extra column in precisely the same key order.
+    catalogs, keys = load()
+    extra = ROOT / "src/gui/text_ru.inc"
+    body = "// SPDX-License-Identifier: MPL-2.0\n" + "".join(
+        ui_text.c_string(catalogs["ru"][key]) + ",\n" for key in keys)
+    if "--check" in sys.argv:
+        if not extra.exists() or extra.read_text() != body:
+            sys.exit("Regenerate text_ru.inc with tools/gui_text.py")
+    else:
+        extra.write_text(body)
     return subprocess.call([sys.executable, str(GENERATOR), *ARGS, *sys.argv[1:]], cwd=ROOT)
 
 

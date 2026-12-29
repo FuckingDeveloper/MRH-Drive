@@ -2,6 +2,7 @@
 #include "nbt/gui/app_menu.hpp"
 
 #include "nbt/gui/app_icons.hpp"
+#include "nbt/gui/theme.hpp"
 #include "nbt/gui/ui_controller.hpp"
 #include "nbt/log.h"
 #include "nbt/storage/durable_text.hpp"
@@ -38,6 +39,7 @@ const char *name(const char *id) {
 
 void AppMenu::start(const char *root) {
     appIconsStart(root);
+    dock.start(root);
     enabled_ = icons_ = true;
     custom_ = false;
     savedCount_ = 0;
@@ -151,6 +153,7 @@ void AppMenu::reconcile(UiController &ui) {
         }
         order_[at] = static_cast<unsigned char>(i);
     }
+    dock.reconcile(ui);
     if (custom_ && changed) {
         remember(ui);
         (void)save();
@@ -187,10 +190,6 @@ void AppMenu::leave(size_t focus) {
         move(focus, pickedFrom_);
     }
     pickedFrom_ = kAppsMax;
-}
-
-size_t AppMenu::items(size_t apps) const {
-    return apps + (enabled_ ? 2u : 1u);
 }
 
 size_t AppMenu::appAt(size_t position, size_t count) const {
@@ -234,12 +233,17 @@ bool AppMenu::press(UiController &ui, Key key) {
                 }
             }
             pickedFrom_ = kAppsMax;
+            dock.normalize(ui);
         }
         return true;
     }
     const size_t selector = items(count) - 1;
     if (key == KeyUp || key == KeyDown) {
         ui.holding = 0;
+        if (icons_ && orbitSelected()) {
+            focus = dock.step(ui, key == KeyDown);
+            return true;
+        }
         // Traverse apps, then the header left to right: selector, Settings.
         size_t position = focus < count ? focus : focus == selector ? count : selector;
         position = key == KeyUp ? (position ? position - 1 : selector)

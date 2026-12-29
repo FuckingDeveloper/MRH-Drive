@@ -31,6 +31,9 @@ int main() {
     v.orbit = v.appViewSelector = v.appGrid = true;
     v.progress = v.modal.progress = v.stepProgress = -1;
     v.appTiles = 7;
+    for (unsigned char i = 0; i < 5; ++i) {
+        v.dock[i] = i + 1;
+    }
     v.itemCount = 9;
     v.appActive[0] = true;
     v.lineCount = 1;
@@ -48,6 +51,7 @@ int main() {
         UiRenderer::invalidate();
         for (size_t i = 0; i < v.itemCount; ++i) {
             v.focus = i;
+            v.orbitPhase = static_cast<unsigned char>(i * 14);
             v.telemetry = i == 8 ? Telemetry()
                                  : Telemetry{static_cast<unsigned>(i * 32),
                                              static_cast<unsigned>(i + 3), true, false};
@@ -68,7 +72,7 @@ int main() {
         menu.appGrid = false;
         menu.focus = 0;
         capture();
-        assert(hit(31, 25) == 8 && hit(247, 25) == 7 && hit(355, 42) == 0);
+        assert(hit(657, 21) == 8 && hit(693, 21) == 7 && hit(355, 68) == 0);
         menu.focus = 6;
         capture();
         assert(hit(355, 225) == 6);
@@ -93,7 +97,7 @@ int main() {
         menu.itemCount = 2;
         menu.focus = 1;
         std::strcpy(menu.title, "Display");
-        std::strcpy(menu.items[0], "Theme: Orbit");
+        std::strcpy(menu.items[0], "Theme: MRH Drive");
         std::strcpy(menu.items[1], "Language: English");
         capture();
         assert(hit(430, 105) == 0 && hit(430, 165) == 1);

@@ -40,7 +40,7 @@ static void test_model(void) {
           !themeCode(3) && !themeCode(kThemeAuto) && !strcmp(themeName(ThemeMini), "MINI"));
     CHECK(themeSettingParse("auto", choice) && choice == kThemeAuto);
     CHECK(themeSettingParse("orbit", choice) && choice == kThemeOrbit);
-    CHECK(!strcmp(themeSettingCode(choice), "orbit") && !strcmp(themeName(choice), "Orbit"));
+    CHECK(!strcmp(themeSettingCode(choice), "orbit") && !strcmp(themeName(choice), "MRH Drive"));
     CHECK(themeEffective(choice, ThemeMini) == ThemeBmw);
     CHECK(themeSettingParse("mini", choice) && choice == ThemeMini);
     CHECK(!themeSettingParse("MINI", choice) && !themeSettingParse("", choice) &&

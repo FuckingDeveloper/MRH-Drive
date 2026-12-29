@@ -229,7 +229,9 @@ typedef enum {
     /* manager/motion: "off" while the Animations setting is off
      * (nbt/manager_settings.h), replaced through its .next. */
     NBT_FS_MANAGER_MOTION,
-    NBT_FS_MANAGER_MOTION_NEXT
+    NBT_FS_MANAGER_MOTION_NEXT,
+    NBT_FS_MANAGER_DOCK,
+    NBT_FS_MANAGER_DOCK_NEXT
 } nbt_fs_path_kind;
 
 /* NBT_FS_APPEND opens an existing debug log (NBT_FS_MANAGER_LOG) for

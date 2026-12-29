@@ -67,6 +67,7 @@ void UiController::go(Screen nextScreen) {
 void UiController::mainMenu(size_t index) {
     go(Apps);
     focus = appMenu.positionOf(index, appCount);
+    appMenu.dock.normalize(*this);
     app[0] = 0;
     memset(&review, 0, sizeof(review));
     if (!queued) {

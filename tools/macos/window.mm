@@ -281,12 +281,33 @@ int main(int argc, char **argv) {
             fprintf(stderr, "Usage: mrh-preview [--snapshot OUTPUT.png [KEYS]]\n");
             return 2;
         }
+        const bool remember = argc == 1 && !getenv("NBT_SIM_ROOT") && !getenv("NBT_SIM_APPS");
         if (!prepareDemo()) {
             return 1;
         }
         std::unique_ptr<Session> session(new Session());
         if (!session->start()) {
             return 1;
+        }
+        if (remember) {
+            // Demo applications live in a disposable root. Only the interactive
+            // dock survives a rebuild. Snapshots always start with a clean history.
+            NSString *root = [NSFileManager.defaultManager.currentDirectoryPath
+                stringByAppendingPathComponent:@"build/preview/user-state"];
+            bool ready = true;
+            for (NSString *name in @[ @"manager", @"state/manager" ]) {
+                ready = ready &&
+                        [NSFileManager.defaultManager
+                                  createDirectoryAtPath:[root stringByAppendingPathComponent:name]
+                            withIntermediateDirectories:YES
+                                             attributes:@{
+                                                 NSFilePosixPermissions : @0700
+                                             }
+                                                  error:nil];
+            }
+            if (ready) {
+                session->ui.appMenu.dock.start(root.fileSystemRepresentation);
+            }
         }
         if (argc == 1) {
             return window(*session);

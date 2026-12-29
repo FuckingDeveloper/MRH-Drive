@@ -108,6 +108,7 @@ struct UiView {
     int phoneLink;        // a PhoneLink
     bool appViewSelector; // last two logical items: Settings and the view selector
     bool appGrid;
+    unsigned char dock[5], orbitPhase;
     bool orbit; // shared Orbit theme, independent of SDK palettes
     Telemetry telemetry;
     bool appPicked;

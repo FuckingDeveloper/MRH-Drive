@@ -23,7 +23,6 @@ catalogs use.
 import argparse
 import os
 from pathlib import Path
-import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,7 +46,18 @@ def main():
             parser.error("--montserrat and --cjk are needed")
         command += ["--montserrat", str(args.montserrat.resolve()), "--cjk", str(args.cjk.resolve()),
                     "--latin-symbols", NAMES, "--prefix", "nbt_font", "--kit-set"]
-    return subprocess.call(command, cwd=ROOT)
+    # Use the pinned SDK rasterizer with the manager's Cyrillic range.
+    sys.path.insert(0, str(SDK / "tools"))
+    import make_ui_fonts as generator
+    generator.LATIN_RANGES.insert(2, (0x401, 0x451))
+    os.chdir(ROOT)
+    sys.argv = command[1:]
+    result = generator.main()
+    if not result and not args.check:
+        (ROOT / "src/gui/fonts/glyphs.json.license").write_text(
+            "SPDX-License-Identifier: OFL-1.1\n"
+            "See README.md and OFL-Montserrat.txt / OFL-NotoSansCJK.txt in this directory for attribution.\n")
+    return result
 
 
 if __name__ == "__main__":

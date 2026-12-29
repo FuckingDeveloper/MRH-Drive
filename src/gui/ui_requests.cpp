@@ -57,6 +57,7 @@ int UiController::reply(const char *replyText, uint64_t nowMs) {
         selfTestRunning(*this);
         if (screen == Loading) {
             go(Apps);
+            appMenu.dock.normalize(*this);
         }
         if (focus >= itemCount()) {
             focus = itemCount() - 1;
@@ -138,9 +139,7 @@ int UiController::reply(const char *replyText, uint64_t nowMs) {
             return 0;
         }
         if (!strcmp(replyText, "OK")) {
-            // Started without the screen (it runs in the background): the
-            // manager stays open, its list showing the application running.
-            // A start with the car never comes here (the worker's --autostart).
+            appMenu.dock.used(*this, target);
             message[0] = 0; // its row shows it running
             launching[0] = 0;
             strcpy(holdTarget, target);
@@ -148,6 +147,7 @@ int UiController::reply(const char *replyText, uint64_t nowMs) {
             return 0;
         }
         if (!strcmp(replyText, "OK screen")) {
+            appMenu.dock.used(*this, target);
             handover = 1; // the GUI hands the panel over, keeping iDrive held
             return 0;
         }

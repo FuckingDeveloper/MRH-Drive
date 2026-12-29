@@ -4,6 +4,7 @@
 #include "nbt/ui/draw.hpp"
 #include "nbt/ui/motion.hpp"
 #include "session.hpp"
+#include "test_dock.hpp"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -12,6 +13,7 @@
 
 int main(int argc, char **) {
     using namespace nbt::gui;
+    checkDock();
     const bool multiple = argc > 1;
     unsetenv("NBT_SIM_ROOT");
     unsetenv("MRH_STOCK");
@@ -67,6 +69,14 @@ int main(int argc, char **) {
                 }
             }
             assert(initial == s.pixels);
+            assert(UiRenderer::itemAt(429 * w / 720, 233 * h / 270) == count + 1);
+            nbt::ui::set_motion(true);
+            now = 144 * 90 * 2 + 60 * 90;
+            draw();
+            assert(s.view.orbitPhase && initial != s.pixels);
+            nbt::ui::set_motion(false);
+            draw();
+            assert(!s.view.orbitPhase && initial == s.pixels);
         }
         struct Targets {
             int x, y, listX, listY, gearX, gearY;
@@ -95,7 +105,7 @@ int main(int argc, char **) {
                 }
             }
             for (int k = 0; k < 5 && start + k < count; ++k) {
-                assert(found[k]);
+                assert(found[k] == (number != preview::Orbit || k < 3));
             }
         };
         checkPage(0);
@@ -104,7 +114,7 @@ int main(int argc, char **) {
         }
         assert(UiRenderer::itemAt(toggleX, toggleY) == count + 1);
         assert(UiRenderer::itemAt(pos.gearX * w / 720, pos.gearY * h / 270) == count);
-        for (int i = 1; i <= count + 2; ++i) {
+        for (int i = 1; i <= (number == preview::Orbit ? 5 : count + 2); ++i) {
             s.ui.press(KeyDown);
             now += 34;
             assert(s.tick(now) == 1);
@@ -112,7 +122,7 @@ int main(int argc, char **) {
             if (i == 1) {
                 assert(initial != s.pixels);
             }
-            if (multiple && (i == 5 || i == 10)) {
+            if (multiple && number != preview::Orbit && (i == 5 || i == 10)) {
                 checkPage(i);
             }
         }
@@ -130,8 +140,8 @@ int main(int argc, char **) {
         assert(!s.view.appGrid);
         if (number == preview::Orbit) {
             assert(s.view.orbit && !s.view.telemetry.simulated);
-            assert(UiRenderer::itemAt(w * 31 / 720, h * 25 / 270) == count + 1);
-            assert(UiRenderer::itemAt(w * 247 / 720, h * 25 / 270) == count);
+            assert(UiRenderer::itemAt(w * 657 / 720, h * 21 / 270) == count + 1);
+            assert(UiRenderer::itemAt(w * 693 / 720, h * 21 / 270) == count);
             for (int i = 0; i < count + 2; ++i) {
                 s.ui.press(KeyDown);
                 s.ui.release(KeyDown);
@@ -262,7 +272,7 @@ int main(int argc, char **) {
     }
     press(KeySelect);
     assert(s.view.screen == Settings && preview::design() == preview::Apple);
-    click(w / 2, 127 * scale);
+    click(w / 2, 171 * scale);
     assert(s.view.screen == LanguagePick);
     for (int step = 0; step < 10; ++step) {
         press(KeyDown);

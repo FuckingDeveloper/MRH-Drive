@@ -103,10 +103,6 @@ const nbt::gui::UiView &currentView() {
 
 void Session::applyStyle(uint64_t now) {
     active = &view;
-    if (view.screen == nbt::gui::Settings && ui.managerSettings() &&
-        ui.settingsSection == nbt::gui::SectionDisplay && view.lineCount) {
-        snprintf(view.lines[view.lineCount - 1], sizeof(view.lines[0]), "Preview   /   0 - 7");
-    }
     if (now >= nextCheck) {
         nextCheck = now + 250;
         NSString *path = @"tools/macos/drive.json";

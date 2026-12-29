@@ -44,8 +44,14 @@ int drawMenu(void *context, const ui::DrawContext &where) {
     if (first + rows > count) {
         first = count - rows;
     }
-    const int pitch = tiles ? (rows == 7 ? 67 : 78) : rows <= 3 ? 60 : rows == 4 ? 53 : 45;
-    const int top = tiles ? 18 : (270 - static_cast<int>(rows) * pitch) / 2;
+    const int pitch = tiles               ? (rows == 7 ? 67 : 78)
+                      : v.appViewSelector ? 40
+                      : rows <= 3         ? 60
+                      : rows == 4         ? 53
+                                          : 45;
+    const int top = tiles               ? 18
+                    : v.appViewSelector ? 49
+                                        : (270 - static_cast<int>(rows) * pitch) / 2;
     s.row_height = m.y(pitch);
     s.rows_in_sight = rows;
     d.rows = rows;
@@ -53,12 +59,10 @@ int drawMenu(void *context, const ui::DrawContext &where) {
     d.list = m.rect(278, 0, 442, 270);
     d.custom.area = m.rect(0, 0, 720, 270);
     d.lines.area = none();
-    d.header.area = m.rect(0, 0, 277, 49);
+    d.header.area = m.rect(0, 0, v.appViewSelector ? 720 : 277, 44);
     d.header.key =
         hash_value(d.header.key, v.focus >= v.appTiles && v.appViewSelector ? v.focus + 1 : 0);
-    if (!tiles && !m.surface(285, top - 6, 410, static_cast<int>(rows) * pitch + 12, false, 17)) {
-        return -1;
-    }
+
     for (size_t j = 0; j < rows; ++j) {
         const int n = static_cast<int>(j);
         const size_t i = first + j;
@@ -86,9 +90,11 @@ int drawMenu(void *context, const ui::DrawContext &where) {
         s.target(m.rect(left, t, width, height), Hit::kSlot, i);
     }
     if (count > rows) {
-        int length = static_cast<int>(rows * 220 / count);
-        int start = 25 + static_cast<int>(first) * (220 - length) / static_cast<int>(count - rows);
-        if (!box(where.screen, m.x(705), m.y(25), px(2), m.y(220), snow, LV_OPA_10, px(1)) ||
+        int length = static_cast<int>(rows * 198 / count);
+        int start = (v.appViewSelector ? 44 : 25) +
+                    static_cast<int>(first) * (198 - length) / static_cast<int>(count - rows);
+        if (!box(where.screen, m.x(705), m.y(v.appViewSelector ? 44 : 25), px(2), m.y(198), snow,
+                 LV_OPA_10, px(1)) ||
             !box(where.screen, m.x(705), m.y(start), px(2), m.y(length), coral, LV_OPA_COVER,
                  px(1))) {
             return -1;

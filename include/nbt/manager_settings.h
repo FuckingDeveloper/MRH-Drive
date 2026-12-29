@@ -19,7 +19,7 @@
  * effect). Instances and key slots are left to the desktop installer: with
  * wrong ones the controller cannot reach this menu anyway.
  *
- * SET also takes language, auto|en|fr|de|it|es|zh|ja, written to
+ * SET also takes language, auto|en|fr|de|it|es|zh|ja|ru, written to
  * manager/language (nbt/model/language.hpp). It is not listed: a declared
  * setting has at most six choices, and the GUI has its own Language screen.
  *

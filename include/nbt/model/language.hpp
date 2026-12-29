@@ -16,8 +16,8 @@
 namespace nbt {
 namespace model {
 
-enum Language { LangEn, LangFr, LangDe, LangIt, LangEs, LangZh, LangJa };
-static const unsigned kLanguageCount = 7;
+enum Language { LangEn, LangFr, LangDe, LangIt, LangEs, LangZh, LangJa, LangRu };
+static const unsigned kLanguageCount = 8;
 /* The setting's value for "follow iDrive"; the others are a Language. */
 static const int kLanguageAuto = -1;
 /* At most this many bytes in manager/language, newline included. */

@@ -2,7 +2,7 @@
 #ifndef NBT_GUI_APP_MENU_HPP
 #define NBT_GUI_APP_MENU_HPP
 
-#include "nbt/gui/ui_view.hpp"
+#include "nbt/gui/dock.hpp"
 #include "nbt/storage/managed_root.hpp"
 
 namespace nbt {
@@ -14,6 +14,7 @@ class UiController;
  * address the inventory, running statuses, and lifecycle requests. */
 class AppMenu {
 public:
+    Dock dock;
     void start(const char *root);
     void reconcile(UiController &ui);
     void leave(size_t focus);
@@ -25,7 +26,9 @@ public:
     bool picked() const {
         return pickedFrom_ < kAppsMax;
     }
-    size_t items(size_t apps) const;
+    size_t items(size_t apps) const {
+        return apps + (enabled_ ? 2u : 1u);
+    }
     size_t appAt(size_t position, size_t count) const;
     size_t positionOf(size_t index, size_t count) const;
     bool press(UiController &ui, Key key);

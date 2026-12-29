@@ -11,7 +11,7 @@
  * "test" then shows the test application's own screen (its background colour
  * from Settings) until Backspace/Escape (BACK) or M; the simulator then opens
  * the manager again, as it does at once for "media-player".
- * Languages: NBT_LANGUAGE is the Language setting (auto|en|fr|de|it|es|zh|ja,
+ * Languages: NBT_LANGUAGE is the Language setting (auto|en|fr|de|it|es|zh|ja|ru,
  * default auto); NBT_SIM_CAR_LANGUAGE is iDrive's vehicle.language number
  * (nbt/model/language.hpp; 1 German, 6 French, 11 Chinese, 13 Japanese...),
  * unset as when the plugin reported none. Settings > Language changes it.
@@ -33,6 +33,7 @@
 #include "nbt/gui/ui_renderer.hpp"
 #include "nbt/model/language.hpp"
 #include "nbt/settings.h"
+#include "nbt/ui/motion.hpp"
 #include "nbt/ui/qr.hpp"
 #include "nbt/util.h"
 
@@ -90,11 +91,13 @@ static const char kTestDeclared[] = "background|Background color|blue|blue,red,g
 static nbt_settings settings[APPS_MAX];
 /* The manager's own (src/lifecycle/manager_settings.cpp), kept in memory here. */
 static const char *const manager_declared[] = {
-    "debug_log|Debug log|off|off,on", "invert|Invert knob|off|off,on",
+    "debug_log|Debug log|off|off,on",
+    "invert|Invert knob|off|off,on",
     "release|Hand back controller|off|off,on",
     "native_audio|Native audio|interrupt|interrupt,media",
 #ifdef NBT_MACOS_PREVIEW
-    "theme|Theme|apple|apple,aurum,orbit,slate,mint,nimbus,vector84,horizon,auto,bmw,mini,supra"
+    "theme|Theme|apple|apple,aurum,orbit,slate,mint,nimbus,vector84,horizon,auto,bmw,mini,supra",
+    "motion|Animations|on|off,on"
 #else
     "theme|Theme|auto|auto,bmw,mini,supra,orbit"
 #endif
@@ -165,7 +168,7 @@ static void sim_language(nbt::gui::UiController &ui) {
     const char *setting = getenv("NBT_LANGUAGE"), *car = getenv("NBT_SIM_CAR_LANGUAGE");
     nbt::model::Language language = nbt::model::LangEn;
     if (setting && !nbt::model::languageSettingParse(setting, ui.languageChoice)) {
-        fprintf(stderr, "NBT_LANGUAGE is one of auto, en, fr, de, it, es, zh, ja\n");
+        fprintf(stderr, "NBT_LANGUAGE is one of auto, en, fr, de, it, es, zh, ja, ru\n");
     }
     ui.carLanguage = car && nbt::model::languageFromCar(static_cast<unsigned>(atoi(car)), language)
                          ? language
@@ -490,6 +493,8 @@ static void worker(const char *command, char *reply, size_t size, uint64_t now) 
             strcpy(list->items[setting].value, value);
             if (list == &manager_settings && !strcmp(key, "theme")) {
                 sim_theme(value);
+            } else if (list == &manager_settings && !strcmp(key, "motion")) {
+                nbt::ui::set_motion(!strcmp(value, "on"));
             }
             snprintf(reply, size, "OK");
         } else {
@@ -596,6 +601,7 @@ void preview::Session::switchTheme(int number) {
         strcpy(comparison, manager_settings.items[index].value);
     }
     sim_theme(number == Stock ? comparison : code(static_cast<Design>(number)));
+    ui.appMenu.dock.normalize(ui);
     const int row = nbt_settings_find(&ui.settings, "theme");
     if (ui.managerSettings() && row >= 0) {
         auto &setting = ui.settings.items[row];

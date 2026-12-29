@@ -3,6 +3,7 @@
 #include "nbt/gui/menu_keys.hpp"
 #include "nbt/gui/ui_controller.hpp"
 #include "nbt/gui/view_builder.hpp"
+#include <string.h>
 
 namespace nbt {
 namespace gui {
@@ -26,6 +27,12 @@ void appMenuView(const UiController &ui, UiView &view) {
     view.appViewSelector = ui.appMenu.enabled();
     view.appGrid = view.appViewSelector && ui.appMenu.icons();
     view.appPicked = ui.appMenu.picked();
+    if (view.orbit) {
+        ui.appMenu.dock.slots(ui, view.dock);
+        if (view.appPicked) {
+            view.appGrid = false;
+        }
+    }
     view.appTiles = view.appViewSelector ? ui.appCount : 0;
     const char *focusedName = NULL;
     const char *focusedStatus = NULL;
@@ -33,6 +40,9 @@ void appMenuView(const UiController &ui, UiView &view) {
         const size_t index = ui.appMenu.appAt(i, ui.appCount);
         const char *id = ui.apps[index];
         const char *note = rowNote(ui, index);
+        if (note && !strcmp(note, "Connected")) {
+            note = text(T_CONNECTED_STATUS);
+        }
         const unsigned char artwork = view.appViewSelector ? appIcon(id) : 0;
         const char *label = artwork ? appIconName(artwork) : id;
         view.appIcons[i] = artwork;

@@ -9,7 +9,7 @@ pixel. `nbt_font.c` names them as one set for the SDK's UI kit
 
 | Font | Characters | From |
 | --- | --- | --- |
-| `nbt_font_latin_<size>` | Latin-1, Latin Extended-A, common punctuation; the names 中文 and 日本語 | Montserrat Medium (the face of LVGL's built-in fonts), with its kerning; the two names from Noto Sans CJK JP |
+| `nbt_font_latin_<size>` | Latin-1, Latin Extended-A, Cyrillic (U+0401–U+0451), common punctuation; the names 中文 and 日本語 | Montserrat Medium (the face of LVGL's built-in fonts), with its kerning; the two names from Noto Sans CJK JP |
 | `nbt_font_sc_<size>` | The characters of `src/gui/text/zh.txt` and the SDK kit's `zh.txt` outside the Latin font | Noto Sans CJK SC Regular |
 | `nbt_font_jp_<size>` | The characters of `src/gui/text/ja.txt` and the SDK kit's `ja.txt` outside the Latin font | Noto Sans CJK JP Regular |
 | `nbt_font_code_96` | The pairing code's digits on a car's panel (LVGL's built-in 48 px Montserrat on a smaller frame) | Montserrat Medium |

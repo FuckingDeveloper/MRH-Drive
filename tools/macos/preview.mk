@@ -9,7 +9,7 @@ override NBT_CXXFLAGS := -std=c++11 -fno-exceptions -fno-rtti -Wall -Wextra
 include Makefile
 export CPLUS_INCLUDE_PATH := $(NBT_SDK_DIR)/third_party/OpenGL-Registry/api:$(NBT_SDK_DIR)/third_party/EGL-Registry/api
 
-preview_gui := telemetry hmi_hold orbit orbit_menu orbit_texture app_aside app_hold app_icons app_menu app_menu_view autostart_ui batch_reply batch_ui \
+preview_gui := telemetry hmi_hold orbit orbit_menu orbit_texture app_aside app_hold app_icons app_menu dock app_menu_view autostart_ui batch_reply batch_ui \
  files_ui files_view frame install_draw install_steps install_view language_ui menu_keys \
  phone_layer phone_pending phone_ui phone_view reply_parser restart_ui review_permissions \
  selftest_reply selftest_ui selftest_view settings_reply settings_sections setup_ui \

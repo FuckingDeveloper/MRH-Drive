@@ -417,3 +417,7 @@ usb_phone_open = Open NBT Manager on your phone
 usb_phone_reconnect = If it does not connect, unplug and reconnect
 usb_phone_busy = USB in use or unavailable
 usb_phone_release = Stop the accessory app, then reconnect USB
+dock_pin = Pin to Dock
+dock_unpin = Unpin from Dock
+dock_replace = Replace third pin
+connected_status = Connected

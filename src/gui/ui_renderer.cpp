@@ -14,6 +14,7 @@
 #include "nbt/ui/art.hpp"
 #include "nbt/ui/draw.hpp"
 #include "nbt/ui/fonts.hpp"
+#include "nbt/ui/motion.hpp"
 #include "nbt/ui/renderer.hpp"
 
 #include <errno.h>
@@ -222,6 +223,10 @@ int UiRenderer::rowHeight() {
 }
 
 void UiRenderer::prepare(UiView &view, uint64_t now) {
+    view.orbitPhase = view.orbit && view.appGrid && view.appTiles && !view.modal.shown &&
+                              !view.installCard && ui::motion()
+                          ? static_cast<unsigned char>((now / 90) % 144)
+                          : 0;
     const ViewItems items(view);
     ui::Dialog dialog;
     ui::Custom custom = ui::Custom();

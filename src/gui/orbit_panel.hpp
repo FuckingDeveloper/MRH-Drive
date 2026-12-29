@@ -50,16 +50,17 @@ struct Menu {
     }
     bool surface(int l, int t, int width, int height, bool selected, int radius = 13) const {
         const unsigned mark = v.appPicked ? 0xffbe55 : coral;
-        auto *obj = box(screen, x(l), y(t), x(width), y(height), selected ? 0x683c44 : 0x222334,
-                        selected ? LV_OPA_COVER : LV_OPA_80, y(radius));
+        auto *obj = box(screen, x(l), y(t), x(width), y(height), selected ? 0xf6d9e1 : 0xc3c7ef,
+                        selected ? LV_OPA_20 : LV_OPA_10, y(radius));
         if (!obj) {
             return false;
         }
-        lv_obj_set_style_bg_grad_color(obj, lv_color_hex(selected ? 0x352433 : 0x161726), 0);
+        lv_obj_set_style_bg_grad_color(obj, lv_color_hex(selected ? 0xabafdb : 0x383854), 0);
         lv_obj_set_style_bg_grad_dir(obj, LV_GRAD_DIR_HOR, 0);
-        lv_obj_set_style_border_color(obj, lv_color_hex(selected ? mark : 0xd9d8fa), 0);
+        lv_obj_set_style_border_color(
+            obj, lv_color_hex(selected ? (v.appPicked ? mark : snow) : 0xe7e6ff), 0);
         lv_obj_set_style_border_width(obj, selected ? px(1) : 1, 0);
-        lv_obj_set_style_border_opa(obj, selected ? LV_OPA_COVER : LV_OPA_10, 0);
+        lv_obj_set_style_border_opa(obj, selected ? LV_OPA_60 : LV_OPA_20, 0);
         return true;
     }
     bool arrow(int l, int cy, bool back, unsigned ink) const {
@@ -79,19 +80,37 @@ struct Menu {
         return true;
     }
     bool header() const {
-        if (!surface(16, 10, 30, 30, v.appViewSelector && v.focus == v.appTiles + 1, 15)) {
+        if (!v.appViewSelector && !surface(16, 10, 30, 30, false, 15)) {
             return false;
         }
         if (v.appViewSelector) {
+            if (!surface(642, 6, 30, 30, v.focus == v.appTiles + 1, 15)) {
+                return false;
+            }
             for (int i = 0; i < 4; i++) {
-                if (!box(screen, x(25 + 7 * (i % 2)), y(19 + 7 * (i / 2)), x(5), y(5), snow,
+                if (!box(screen, x(651 + 7 * (i % 2)), y(15 + 7 * (i / 2)), x(5), y(5), snow,
                          LV_OPA_COVER, px(1))) {
                     return false;
                 }
             }
-            s.target(rect(12, 6, 38, 38), Hit::kTab, 0);
-            s.target(rect(228, 6, 38, 38), Hit::kSlot, s.p->gear_slot());
-            if (!surface(232, 10, 30, 30, v.focus == v.appTiles, 15) || !symbol(247, 25, 5, snow)) {
+            s.target(rect(641, 5, 32, 32), Hit::kTab, 0);
+            s.target(rect(677, 5, 32, 32), Hit::kSlot, s.p->gear_slot());
+            auto *gear =
+                box(screen, x(687), y(15), y(12), y(12), 0, LV_OPA_TRANSP, LV_RADIUS_CIRCLE);
+            if (!gear) {
+                return false;
+            }
+            lv_obj_set_style_radius(gear, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_border_width(gear, px(2), 0);
+            lv_obj_set_style_border_color(gear, lv_color_hex(snow), 0);
+            static const int offset[] = {0, 4, 6, 4, 0, -4, -6, -4};
+            for (int i = 0; i < 8; ++i) {
+                if (!box(screen, x(693 + offset[i]) - px(1), y(21 + offset[(i + 2) % 8]) - px(1),
+                         px(2), px(2), snow, LV_OPA_COVER, LV_RADIUS_CIRCLE)) {
+                    return false;
+                }
+            }
+            if (v.focus == v.appTiles && !surface(678, 6, 30, 30, true, 15)) {
                 return false;
             }
         } else {
@@ -100,12 +119,14 @@ struct Menu {
                 return false;
             }
         }
-        if (v.busy && !box(screen, x(166), y(23), x(16), y(4), coral, LV_OPA_COVER, y(2))) {
+        if (v.busy && !box(screen, x(v.appViewSelector ? 567 : 187), y(23), x(16), y(4), coral,
+                           LV_OPA_COVER, y(2))) {
             return false;
         }
         const auto link = s.p->header.link;
         if ((link == ui::kLinkUsb || link == ui::kLinkWifi) &&
-            link_icon(s.colors, screen, link, x(193), y(11), y(28))) {
+            link_icon(s.colors, screen, link, x(v.appViewSelector ? 602 : 212),
+                      y(v.appViewSelector ? 7 : 11), y(28))) {
             return false;
         }
         const char *title = v.appViewSelector ? text(T_APP_LIST) : v.title;
@@ -162,7 +183,7 @@ struct Menu {
         if (index == 6) {
             return caption(v.items[index], l, cy, width, s.fonts.line, active ? snow : muted, true);
         }
-        if (!symbol(l + 26, cy, static_cast<int>(index), active ? coral : 0xccc6df)) {
+        if (!symbol(l + 26, cy, static_cast<int>(index), active ? snow : 0xd2d4f5)) {
             return false;
         }
         if (text_width(v.items[index], s.fonts.line) > x(width - 56)) {
@@ -214,7 +235,7 @@ struct Menu {
             int space = (text_width(value + 2, s.fonts.line) + 1) * 720 / w + 2;
             if (!caption(key, left, cy, room - space - 20, s.fonts.item, snow) ||
                 !caption(value + 2, left + room - space, cy, space, s.fonts.line,
-                         active ? coral : muted)) {
+                         active ? snow : 0xe1e0f6)) {
                 return false;
             }
         } else if (active && text_width(v.items[index], s.fonts.line) > x(room) &&
@@ -227,7 +248,7 @@ struct Menu {
                             active ? snow : 0xdeddec)) {
             return false;
         }
-        return arrow(l + width - 24, cy, false, active ? coral : 0x777589);
+        return arrow(l + width - 24, cy, false, active ? snow : 0xccc9e2);
     }
 };
 

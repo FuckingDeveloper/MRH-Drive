@@ -29,6 +29,10 @@ def main():
             proc = subprocess.Popen([binary], env=dict(env, MRH_TRACE="1"), cwd=work, stderr=stream)
             try:
                 wait_for(log, "Frame ready: MRH Drive")
+                state = Path(work) / "build/preview/user-state/manager/dock"
+                if not state.is_file() or state.read_text().splitlines() != [
+                        "v1", "+android-auto", "+diagnostics", "+gauges"]:
+                    raise RuntimeError("Missing or unexpected saved dock")
                 wait_for(log, "Help visible: apple design / MRH Drive / Android Auto")
                 config.write_text(source.replace("MRH Drive", "Live preview test"))
                 wait_for(log, "Frame ready: Live preview test")

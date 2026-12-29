@@ -114,6 +114,7 @@ int main() {
     CHECK(reset.appMenu.tap(reset, 0, false) && !reset.appMenu.picked());
     order(reset, "diagnostics", "android-auto", "doom");
 
+    CHECK(!unlink((manager + "/dock").c_str()));
     CHECK(!unlink(preference.c_str()) && !unlink((stateManager + "/sync").c_str()));
     CHECK(!rmdir(stateManager.c_str()) && !rmdir(state.c_str()) && !rmdir(manager.c_str()) &&
           !rmdir(root.c_str()));

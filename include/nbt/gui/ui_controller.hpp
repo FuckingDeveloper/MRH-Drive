@@ -260,7 +260,11 @@ public:
     size_t filesItem() const {
         return unblockItem() + (unblockEntry() ? 1u : 0u);
     }
+    bool dockEntry() const;
     size_t uninstallItem() const {
+        return dockItem() + (dockEntry() ? 1u : 0u);
+    }
+    size_t dockItem() const {
         return filesItem() + (filesEntry() ? 1u : 0u);
     }
     void leaveSettings();

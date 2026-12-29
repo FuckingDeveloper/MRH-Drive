@@ -413,3 +413,7 @@ usb_phone_open = NBT Manager auf dem Telefon öffnen
 usb_phone_reconnect = Falls nötig, Kabel trennen und neu verbinden
 usb_phone_busy = USB belegt oder nicht verfügbar
 usb_phone_release = Zubehör-App beenden, dann USB neu verbinden
+dock_pin = Anheften
+dock_unpin = Aus Dock lösen
+dock_replace = Dritte App ersetzen
+connected_status = Verbunden
