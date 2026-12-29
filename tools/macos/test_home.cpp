@@ -41,6 +41,34 @@ static int checkDisplay(const char *mode, const char *root) {
         settle();
     };
     settle();
+    if (!strcmp(mode, "shortcuts")) {
+        s.switchTheme(preview::Orbit);
+        settle();
+        press(KeyOption);
+        assert(s.view.screen == Settings && s.ui.dockEntry());
+        auto selectRow = [&](size_t row) {
+            assert(row < s.ui.itemCount());
+            for (size_t i = 0; i < s.ui.itemCount() && s.ui.focus != row; ++i) {
+                press(KeyDown);
+            }
+            assert(s.view.focus == row);
+        };
+        selectRow(s.ui.dockItem());
+        s.switchTheme(preview::Apple);
+        settle();
+        assert(s.ui.focus == s.ui.autostartItem() && s.view.focus == s.ui.focus);
+        selectRow(s.ui.uninstallItem());
+        for (auto theme : {preview::Orbit, preview::Apple}) {
+            s.switchTheme(theme);
+            settle();
+            assert(s.ui.focus == s.ui.uninstallItem() && s.view.focus == s.ui.focus);
+        }
+        press(KeySelect);
+        assert(s.view.screen == Uninstall && s.view.focus == 0);
+        press(KeyBack);
+        assert(s.ui.focus == s.ui.uninstallItem());
+        return 0;
+    }
     if (!strcmp(mode, "save")) {
         s.switchTheme(preview::Orbit);
         settle();

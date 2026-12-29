@@ -638,7 +638,17 @@ void preview::Session::switchTheme(int number) {
     if (!display.save(DisplaySettings::Theme, id)) {
         return;
     }
+    // The optional Dock action sits immediately before Uninstall. Keep the
+    // selected action across a theme shortcut, never its old numeric slot.
+    const bool appSettings = ui.screen == nbt::gui::Settings && !ui.managerSettings();
+    const bool onUninstall = appSettings && ui.focus == ui.uninstallItem();
+    const bool onDock = appSettings && ui.dockEntry() && ui.focus == ui.dockItem();
     sim_theme(id);
+    if (onUninstall) {
+        ui.focus = ui.uninstallItem();
+    } else if (onDock && !ui.dockEntry()) {
+        ui.focus = ui.autostartItem();
+    }
     ui.appMenu.dock.normalize(ui);
     const int row = nbt_settings_find(&ui.settings, "theme");
     if (ui.managerSettings() && row >= 0) {
