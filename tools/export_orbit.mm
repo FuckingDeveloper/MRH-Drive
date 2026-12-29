@@ -77,6 +77,9 @@ void landscape(bool menu, bool list, int recent, NSBitmapImageRep *rep) {
     gradient(NSMakeRect(0, 164, 720, 106), 0x040411, 0, .98, 90);
     gradient(NSMakeRect(425, 0, 295, 270), 0x050616, 0, .53, 0);
     CGContextFlush(NSGraphicsContext.currentContext.CGContext);
+    if (recent < 0) {
+        return; // No glass, divider or controls behind the idle instruments.
+    }
     const nbt::gui::OrbitDock dock(recent);
     optics::Plate(rep).lens(dock.left(), 204, dock.width(), 58, 29, true);
     if (recent) {
@@ -98,11 +101,12 @@ void landscape(bool menu, bool list, int recent, NSBitmapImageRep *rep) {
 int main(int argc, char **argv) {
     const bool list = argc > 1 && !strcmp(argv[1], "list");
     const bool menu = list || (argc > 1 && !strcmp(argv[1], "menu"));
-    if (argc > 2 || (argc == 2 && !menu &&
+    const bool idle = argc > 1 && !strcmp(argv[1], "idle");
+    if (argc > 2 || (argc == 2 && !menu && !idle &&
                      (argv[1][0] < '0' || argv[1][0] > '2' || argv[1][1]))) {
         return 1;
     }
-    const int recent = menu || argc < 2 ? 0 : argv[1][0] - '0';
+    const int recent = idle ? -1 : menu || argc < 2 ? 0 : argv[1][0] - '0';
     @autoreleasepool {
         auto rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
                                                            pixelsWide:1440
@@ -123,7 +127,8 @@ int main(int argc, char **argv) {
         landscape(menu, list, recent, rep);
         [NSGraphicsContext setCurrentContext:nil];
         auto png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-        return [png writeToFile:(list   ? @"build/orbit-list.png"
+        return [png writeToFile:(idle   ? @"build/orbit-idle.png"
+                                 : list   ? @"build/orbit-list.png"
                                  : menu ? @"build/orbit-menu.png"
                                         : [NSString stringWithFormat:@"build/orbit-%d.png", recent])
                      atomically:YES]

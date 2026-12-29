@@ -70,6 +70,13 @@ public:
     /* At most one gesture per sample. */
     TouchGesture feed(const TouchSample &sample, uint64_t nowMs = 0, unsigned holdMs = 0);
     void reset();
+    bool touching() const {
+        return down_;
+    }
+    // Consume this contact through release, including a possible swipe or hold.
+    void ignoreUntilUp() {
+        swiped_ = true;
+    }
 
 private:
     int stepPx_, slopPx_, backPx_;

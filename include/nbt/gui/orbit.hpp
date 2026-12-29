@@ -10,7 +10,7 @@ void animateDrive(UiView &view, uint64_t now);
 void orbitPage(const UiView &view, ui::Page &page, ui::Custom &custom);
 void orbitMenu(const UiView &view, ui::Page &page, ui::Custom &custom);
 void orbitDialog(ui::PageRenderer::State &state);
-enum OrbitArt { HomeArt, MenuArt, ListArt };
+enum OrbitArt { HomeArt, MenuArt, ListArt, IdleArt };
 const lv_image_dsc_t *orbitTexture(unsigned width, unsigned height, OrbitArt art = HomeArt,
                                    unsigned recent = 0);
 } // namespace gui

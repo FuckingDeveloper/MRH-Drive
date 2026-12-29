@@ -7,13 +7,16 @@ clang++ -O2 -std=c++11 -fobjc-arc -Iinclude -framework Cocoa tools/export_orbit.
 for count in 0 1 2; do
     build/export-orbit "$count"
 done
-# Independent Zstd frames keep the panorama once and let the decoder pick
-# one bottom strip directly, without allocating space for the other two.
+build/export-orbit idle
+# The idle scene reuses the same panorama, replacing only the two strips
+# containing the dock and the list/settings symbols.
 {
     magick build/orbit-0.png -crop 1440x408+0+0 -depth 8 BGRA:- | zstd -18 -c
     for count in 0 1 2; do
         magick "build/orbit-$count.png" -crop 1440x132+0+408 -depth 8 BGRA:- | zstd -18 -c
     done
+    magick build/orbit-idle.png -crop 1440x132+0+408 -depth 8 BGRA:- | zstd -18 -c
+    magick build/orbit-idle.png -crop 1440x68+0+0 -depth 8 BGRA:- | zstd -18 -c
 } > build/orbit.bgra.zst
 mv build/orbit.bgra.zst art/orbit.bgra.zst
 build/export-orbit menu

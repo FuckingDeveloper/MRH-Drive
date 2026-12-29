@@ -20,76 +20,7 @@
 #include "session.hpp"
 #include <memory>
 
-bool prepareDemo();
-
-// Pipe the actual preview frames to an encoder. Never read a user's app folder.
-static int movie(bool menus) {
-    using namespace nbt::gui;
-    unsetenv("NBT_SIM_APPS");
-    setenv("NBT_LANGUAGE", "ru", 1);
-    setenv("NBT_SIM_FRAME", "1280x480", 1);
-    auto session = std::make_shared<preview::Session>();
-    auto &s = *session;
-    if (!prepareDemo() || !s.start() || s.width != 1280 || s.height != 480) {
-        return 1;
-    }
-    nbt::ui::set_motion(false);
-    uint64_t now = 10000;
-    auto step = [&](uint64_t time) {
-        int result = s.tick(time);
-        CHECK(result == 0 || result == 1);
-    };
-    for (int i = 0; i < 10; ++i, now += 10) {
-        step(now);
-    }
-    CHECK(s.view.appGrid && !s.view.focus && s.view.appTiles == 5);
-    CHECK(!s.view.dock[3] && !s.view.dock[4]);
-    nbt::ui::set_motion(true);
-    // Exercise the same controls as the interactive preview. Each take lasts 10 s.
-    const struct Event {
-        unsigned frame;
-        Key key;
-    } navigation[] = {{80, KeySelect},  {106, KeyDown},   {122, KeyDown},
-                      {140, KeySelect}, {180, KeyBack},   {196, KeyBack},
-                      {215, KeyDown},   {232, KeySelect}, {275, KeyBack}};
-    for (unsigned i = 0; i < 300; ++i) {
-        if (menus ? (i == 0 || i == 36) : (i == 45 || i == 109 || i == 150 || i == 212)) {
-            s.click((menus && i ? 693 : 657) * s.width / 720, 21 * s.height / 270);
-            s.ui.release(KeySelect);
-        } else if (menus) {
-            for (const auto &event : navigation) {
-                if (event.frame == i) {
-                    s.ui.press(event.key);
-                    s.ui.release(event.key);
-                }
-            }
-        } else if (i == 96 || i == 195) {
-            s.ui.press(KeySelect);
-            s.ui.release(KeySelect);
-        } else if (i == 21) {
-            s.ui.press(KeyDown);
-        } else if (i == 80 || i == 115 || i == 171 || i == 180 || i == 219 || i == 231 ||
-                   i == 254 || i == 272) {
-            s.ui.press(KeyUp);
-        }
-        step(now + i * 1000 / 30);
-        if (menus) {
-            CHECK(!i || (s.view.showsOrbitRoad() && s.view.orbitPhase));
-            CHECK(i != 160 || s.view.screen == LanguagePick);
-        } else if (i == 72 || i == 168) {
-            CHECK(!s.view.appGrid && s.view.showsOrbitRoad() && s.view.orbitPhase);
-        } else if (i == 130) {
-            CHECK(s.view.appGrid && s.view.dock[3] == 5 && !s.view.dock[4]);
-        }
-        if (std::fwrite(s.pixels.data(), 1, s.pixels.size(), stdout) != s.pixels.size()) {
-            return 1;
-        }
-    }
-    CHECK(menus ? s.view.screen == SettingsSections
-                : s.view.screen == Apps && s.view.appGrid && s.view.dock[3] == 4 &&
-                      s.view.dock[4] == 5);
-    return std::fflush(stdout) == 0 ? 0 : 1;
-}
+#include "orbit_movie.inc"
 #endif
 
 int main(int argc, char **argv) {
@@ -102,8 +33,9 @@ int main(int argc, char **argv) {
     unsetenv("NBT_SIM_FRAME");
     unsetenv("NBT_SIM_ROOT");
     setenv("NBT_THEME", "orbit", 1);
-    if (argc == 2 && (!strcmp(argv[1], "--demo") || !strcmp(argv[1], "--demo-menus"))) {
-        return movie(!strcmp(argv[1], "--demo-menus"));
+    if (argc == 2 && (!strcmp(argv[1], "--demo") || !strcmp(argv[1], "--demo-menus") ||
+                      !strcmp(argv[1], "--demo-idle"))) {
+        return movie(!strcmp(argv[1], "--demo-menus"), !strcmp(argv[1], "--demo-idle"));
     }
     setenv("NBT_SIM_APPS", "maps,music", 1);
     auto session = std::make_shared<preview::Session>();
@@ -176,6 +108,19 @@ int main(int argc, char **argv) {
                 CHECK(hit(250, 233) == 0 && hit(428, 233) == 3 && hit(484, 233) == 4);
             }
         }
+        UiView idle = v;
+        idle.orbitIdle = true;
+        idle.phoneLink = PhoneLinkWifi;
+        capture(idle);
+        CHECK(hit(657, 21) < 0 && hit(693, 21) < 0 && hit(367, 233) < 0);
+        const auto clean = data;
+        idle.focus = 0;
+        idle.phoneLink = PhoneLinkNone;
+        idle.dock[3] = idle.dock[4] = 0;
+        CHECK(renderer.render(idle, NULL, frame).ok() && data == clean);
+        idle.telemetry = Telemetry{86, 8, true, false};
+        capture(idle);
+        CHECK(data != clean && hit(671, 235) < 0);
         // A free pin still opens the list. An empty recent is not interactive.
         UiView menu = v;
         menu.dock[1] = menu.dock[3] = menu.dock[4] = 0;
@@ -304,7 +249,7 @@ int main(int argc, char **argv) {
         capture(menu);
         nbt::ui::set_motion(false);
         CHECK(!UiRenderer::backAt(int(31 * w / 720), int(25 * h / 270)));
-        CHECK(frames == 24);
+        CHECK(frames == 26);
     }
     return std::fflush(stdout) == 0 ? 0 : 1;
 }

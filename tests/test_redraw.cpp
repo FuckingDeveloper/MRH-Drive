@@ -109,6 +109,14 @@ void appMenuSteps(int theme, std::vector<Step> &steps) {
     steps.push_back(Step{"Road and wheels", v, false});
     v.dock[4] = 4;
     steps.push_back(Step{"Dock grows to two recent apps", v, false});
+    v.orbitIdle = true;
+    steps.push_back(Step{"Orbit idle", v, false});
+    v.telemetry = Telemetry{51, 6, true, false};
+    steps.push_back(Step{"Orbit idle speed", v, false});
+    v.orbitPhase += 4096;
+    steps.push_back(Step{"Orbit idle drive", v, false});
+    v.orbitIdle = false;
+    steps.push_back(Step{"Orbit wake", v, false});
     v.dock[3] = v.dock[4] = 0;
     steps.push_back(Step{"Dock shrinks to pins alone", v, false});
     v.dock[3] = 16;
@@ -412,7 +420,13 @@ void test_partial(size_t width, size_t height, int theme) {
         if (s.view.orbit && s.view.appGrid && !s.view.modal.shown) {
             CHECK(UiRenderer::itemAt(static_cast<int>(width * 657 / 720),
                                      static_cast<int>(height * 21 / 270)) ==
-                  static_cast<int>(s.view.appTiles + 1));
+                  (s.view.orbitIdle ? -1 : static_cast<int>(s.view.appTiles + 1)));
+            if (!strcmp(s.what, "Orbit idle speed")) {
+                CHECK(changed.width && changed.width < width / 2 && before != pixels);
+            }
+            if (!strcmp(s.what, "Orbit idle drive")) {
+                CHECK(changed.width && changed.width < width * 2 / 3 && before != pixels);
+            }
             if (!strcmp(s.what, "Orbit title scroll") || !strcmp(s.what, "Orbit status removed")) {
                 CHECK(changed.width > 0 && changed.x > width * 2 / 3 && changed.y > height * 2 / 3);
             }

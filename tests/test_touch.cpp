@@ -174,6 +174,12 @@ static TouchSample at(uint8_t state, int x, int y, uint8_t id = 0) {
 
 static int test_gestures(void) {
     TouchTracker tracker(60, 24, 320); /* a row, a tap's slop, BACK's travel */
+    // A contact which restored the dock must never turn into a hold or swipe.
+    CHECK(tracker.feed(at(1, 120, 310), 100).kind == TouchGesture::None && tracker.touching());
+    tracker.ignoreUntilUp();
+    CHECK(tracker.feed(at(2, 600, 310), 110).kind == TouchGesture::None);
+    CHECK(tracker.feed(at(3, 120, 310), 1200, 500).kind == TouchGesture::None &&
+          !tracker.touching());
     TouchSample none;
     memset(&none, 0, sizeof(none));
     /* Down and up in place: a tap where it went down. */

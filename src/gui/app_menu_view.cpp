@@ -22,6 +22,28 @@ void appLine(UiView &view, const char *label) {
 
 } // namespace
 
+bool AppMenu::wake() {
+    const bool consumed = hidden_;
+    timing_ = hidden_ = false;
+    return consumed;
+}
+
+void AppMenu::updateIdle(UiView &view, uint64_t now, bool allow) {
+    // Background polls, vehicle samples and animation frames are not user input.
+    view.orbitIdle = false;
+    if (!allow || !view.appGrid || !view.showsOrbitRoad() || view.busy || view.appPicked ||
+        view.modal.shown) {
+        wake();
+        return;
+    }
+    if (!timing_ || now < idleSince_) {
+        idleSince_ = now;
+        timing_ = true;
+    }
+    hidden_ = now - idleSince_ >= 10000;
+    view.orbitIdle = hidden_;
+}
+
 void appMenuView(const UiController &ui, UiView &view) {
     ViewBuilder::formatText(view.title, sizeof(view.title), "NBT App Manager %s", ui.version);
     view.appViewSelector = ui.appMenu.enabled();

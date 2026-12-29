@@ -43,6 +43,7 @@ void AppMenu::start(const char *root) {
 }
 
 void AppMenu::loadPreferences(const char *root) {
+    wake();
     dock.start(root);
     enabled_ = icons_ = true;
     savedCount_ = 0;
@@ -179,6 +180,7 @@ void AppMenu::move(size_t from, size_t to) {
 }
 
 void AppMenu::leave(size_t focus) {
+    wake();
     if (picked() && focus < kAppsMax) {
         move(focus, pickedFrom_);
     }
@@ -202,6 +204,9 @@ size_t AppMenu::positionOf(size_t index, size_t count) const {
 }
 
 bool AppMenu::press(UiController &ui, Key key) {
+    if (wake()) {
+        return true;
+    }
     if (!enabled_) {
         return false;
     }
@@ -260,7 +265,7 @@ bool AppMenu::tap(UiController &ui, size_t item, bool hold) {
     if (!enabled_) {
         return false;
     }
-    if (ui.trialSinceMs || ui.launching[0] || item >= items(ui.appCount)) {
+    if (wake() || ui.trialSinceMs || ui.launching[0] || item >= items(ui.appCount)) {
         return true;
     }
     ui.holding = 0;

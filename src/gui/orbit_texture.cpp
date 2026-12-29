@@ -16,16 +16,17 @@ const unsigned char listTexture[] = {
 };
 const unsigned width = 1440, height = 540;
 
-// Shared 408 rows, then three alternate 132-row strips at native resolution.
-// Decode only the selected strip, directly into the scene's final rows.
-bool home(unsigned char *dst, unsigned recent) {
+// Shared 408 rows, three dock strips, then the clean bottom and header.
+// Decode directly into the existing scene buffer, including on wake.
+bool home(unsigned char *dst, unsigned recent, bool idle) {
     if (recent > 2) {
         return false;
     }
     const size_t top = width * 408 * 4, bottom = width * height * 4 - top;
     const unsigned char *p = texture;
     size_t left = sizeof(texture);
-    for (unsigned frame = 0; frame <= recent + 1; ++frame) {
+    const unsigned strip = idle ? 4 : recent + 1;
+    for (unsigned frame = 0; frame <= strip; ++frame) {
         const size_t bytes = ZSTD_findFrameCompressedSize(p, left);
         if (ZSTD_isError(bytes) || !bytes || bytes > left) {
             return false;
@@ -33,8 +34,12 @@ bool home(unsigned char *dst, unsigned recent) {
         if (!frame && ZSTD_decompress(dst, top, p, bytes) != top) {
             return false;
         }
-        if (frame == recent + 1) {
-            return ZSTD_decompress(dst + top, bottom, p, bytes) == bottom;
+        if (frame == strip) {
+            if (ZSTD_decompress(dst + top, bottom, p, bytes) != bottom) {
+                return false;
+            }
+            const size_t header = width * 68 * 4;
+            return !idle || ZSTD_decompress(dst, header, p + bytes, left - bytes) == header;
         }
         p += bytes;
         left -= bytes;
@@ -50,8 +55,9 @@ lv_draw_buf_t *decode(OrbitArt art, unsigned recent) {
     const size_t size = width * height * 4;
     const auto *pixels = art == ListArt ? listTexture : menuTexture;
     const size_t bytes = art == ListArt ? sizeof(listTexture) : sizeof(menuTexture);
-    const bool ready = art == HomeArt ? home(buf->data, recent)
-                                      : ZSTD_decompress(buf->data, size, pixels, bytes) == size;
+    const bool ready = art == HomeArt || art == IdleArt
+                           ? home(buf->data, recent, art == IdleArt)
+                           : ZSTD_decompress(buf->data, size, pixels, bytes) == size;
     if (!ready) {
         lv_draw_buf_destroy(buf);
         return NULL;

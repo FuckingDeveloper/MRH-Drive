@@ -206,8 +206,8 @@ int draw(void *context, const ui::DrawContext &where) {
         ++recent;
     }
     const OrbitDock layout(static_cast<int>(recent));
-    auto *texture =
-        orbitTexture(static_cast<unsigned>(width), static_cast<unsigned>(height), HomeArt, recent);
+    auto *texture = orbitTexture(static_cast<unsigned>(width), static_cast<unsigned>(height),
+                                 v.orbitIdle ? IdleArt : HomeArt, v.orbitIdle ? 0 : recent);
     if (!texture) {
         return -1;
     }
@@ -220,11 +220,27 @@ int draw(void *context, const ui::DrawContext &where) {
     }
     lv_image_set_src(bg, texture);
     const auto road = panel.bounds(98, 50, 418, 154);
-    if (!drawRoad(where.screen, *texture, road, v) || !dock(panel, layout)) {
+    if (!drawRoad(where.screen, *texture, road, v) || !panel.instruments()) {
         return -1;
     }
     auto &d = s.next;
-    if (!panel.instruments() || !panel.title(d.row[0].area, d.row[4].area) ||
+    d.layout = hash_value(d.layout, v.orbitIdle);
+    d.lines.area = d.custom.area = none();
+    d.rows = 5;
+    d.first = 0;
+    d.list = area(0, 0, width, height);
+    d.row[1].area = road;
+    d.row[1].key = hash_value(kSeed, v.orbitPhase);
+    d.row[3].area = panel.bounds(0, 210, 205, 46);
+    d.row[3].key = telemetryKey(v.telemetry);
+    s.row_height = height;
+    s.rows_in_sight = 1;
+    if (v.orbitIdle) {
+        cursor_gone(s);
+        d.header.area = d.row[0].area = d.row[2].area = d.row[4].area = none();
+        return 0;
+    }
+    if (!dock(panel, layout) || !panel.title(d.row[0].area, d.row[4].area) ||
         !panel.button(657, false) || !panel.button(693, true)) {
         return -1;
     }
@@ -238,22 +254,12 @@ int draw(void *context, const ui::DrawContext &where) {
         return -1;
     }
     d.header.area = panel.bounds(550, 0, 170, 39);
-    d.lines.area = d.custom.area = none();
-    d.rows = 5;
-    d.first = 0;
-    d.list = area(0, 0, width, height);
     // Scrolling the name leaves the status line below it untouched.
     d.row[0].key = hash_value(hash_text(kSeed, v.items[v.focus]), s.p->name_tick);
     d.row[4].key = titleKey(v);
-    d.row[1].area = road;
-    d.row[1].key = hash_value(kSeed, v.orbitPhase);
     // Always include the largest dock to erase vacated glass and icons on shrink.
     d.row[2].area = panel.bounds(205, 196, 323, 74);
     d.row[2].key = dockKey(v);
-    d.row[3].area = panel.bounds(0, 210, 205, 46);
-    d.row[3].key = telemetryKey(v.telemetry);
-    s.row_height = height;
-    s.rows_in_sight = 1;
     return 0;
 }
 } // namespace
@@ -261,7 +267,9 @@ int draw(void *context, const ui::DrawContext &where) {
 void orbitPage(const UiView &v, ui::Page &page, ui::Custom &custom) {
     custom.context = const_cast<UiView *>(&v);
     custom.draw = draw;
-    custom.key = hash_value(hash_value(titleKey(v), telemetryKey(v.telemetry)), v.orbitPhase);
+    const uint32_t controls = v.orbitIdle ? kSeed : titleKey(v);
+    custom.key = hash_value(
+        hash_value(hash_value(controls, v.orbitIdle), telemetryKey(v.telemetry)), v.orbitPhase);
     page.line_count = 0;
     page.aside = NULL;
     page.custom = &custom;

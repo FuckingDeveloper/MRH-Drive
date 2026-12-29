@@ -79,9 +79,7 @@ int GuiSession::drawFrame(const UiView &view) {
     return 0;
 }
 
-// The launcher starts the worker and passes its channel; test builds may spawn
-// one instead. The GUI never restarts it: a lost channel ends the GUI and the
-// launcher restarts both.
+// Only test builds may spawn a worker. The launcher owns recovery.
 core::Status GuiSession::startWorker() {
     core::Status status = core::Status::error(ENOTCONN, "no worker channel");
     if (config_.workerFd >= 0) {
@@ -189,10 +187,12 @@ int GuiSession::stepWorkerAndUi() {
     if (!ui_.view(view_).ok()) {
         return -1;
     }
-    view_.telemetry = telemetry_.poll(live && !hidden_ && view_.showsOrbitRoad(), nowMs_);
+    const bool visible = live && !hidden_;
+    ui_.appMenu.updateIdle(view_, nowMs_,
+                           visible && inputFd_ >= 0 && !ui_.holding && !touchTracker_.touching());
+    view_.telemetry = telemetry_.poll(visible && view_.showsOrbitRoad(), nowMs_);
     volumeOsd_.setTheme(view_.theme);
     UiRenderer::prepare(view_, nowMs_);
-    // A change waits for the next frame slot (waitInput wakes for it).
     if (!hidden_ && view_ != shown_ && pacer_.due(nowMs_)) {
         if (drawFrame(view_)) {
             return -1;
@@ -238,13 +238,11 @@ int GuiSession::run(int inputFd, const volatile sig_atomic_t &stopping) {
             nbt_logf("GUI loop: %s failed (errno %d)", failed, errno);
             return finishRun(1);
         }
-        if (shouldExit) {
+        if (shouldExit || endForUpdate()) {
             break;
         }
-        if (endForUpdate()) {
-            break;
-        }
-        if ((ui_.updating() || ui_.phoneBusy || panel_.active(display::kAppSurface)) &&
+        if ((view_.orbitIdle || ui_.updating() || ui_.phoneBusy ||
+             panel_.active(display::kAppSurface)) &&
             deadlineMs_ < nowMs_ + kIdleMs) {
             deadlineMs_ = nowMs_ + kIdleMs;
         }

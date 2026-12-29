@@ -66,6 +66,56 @@ static void roadMenus() {
     CHECK(!v.showsOrbitRoad());
 }
 
+static void idleHome(UiController &ui, UiView v) {
+    v.orbit = true;
+    auto &menu = ui.appMenu;
+    for (Key key : {KeySelect, KeyOption, KeyUp, KeyDown, KeyBack}) {
+        menu.updateIdle(v, 0, true);
+        menu.updateIdle(v, 9999, true);
+        CHECK(!v.orbitIdle);
+        menu.updateIdle(v, 10000, true);
+        CHECK(v.orbitIdle && ui.press(key) == 1);
+        ui.release(key);
+        CHECK(!ui.holding && !ui.focus && !ui.wantsExit() && ui.queued == R_NONE);
+        menu.updateIdle(v, 10001, true);
+        CHECK(!v.orbitIdle);
+    }
+    menu.updateIdle(v, 21000, true);
+    CHECK(v.orbitIdle && menu.tap(ui, 1, true));
+    CHECK(!ui.focus && !menu.picked() && !ui.holding);
+    // Each blocking state cancels the timer, even if the old deadline passed.
+    auto blocked = [&](UiView other) {
+        menu.updateIdle(v, 0, true);
+        menu.updateIdle(other, 14000, true);
+        CHECK(!other.orbitIdle);
+        menu.updateIdle(v, 16000, true);
+        CHECK(!v.orbitIdle);
+    };
+    UiView other = v;
+    other.modal.shown = 1;
+    blocked(other);
+    other = v;
+    other.appPicked = true;
+    blocked(other);
+    other = v;
+    other.busy = 1;
+    blocked(other);
+    other = v;
+    other.orbit = false;
+    blocked(other);
+    v.appGrid = false;
+    menu.updateIdle(v, 30000, true);
+    CHECK(!v.orbitIdle);
+    v.appGrid = true;
+    menu.updateIdle(v, 30000, false);
+    menu.updateIdle(v, 50000, true);
+    CHECK(!v.orbitIdle);
+    menu.updateIdle(v, 60000, true);
+    CHECK(v.orbitIdle && ui.home() == 1 && ui.wantsExit());
+    ui.exitRequested = 0;
+    menu.wake();
+}
+
 int main() {
     roadMenus();
     const unsigned columns[] = {1, 1, 2, 3, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5};
@@ -91,6 +141,7 @@ int main() {
     UiView view;
     CHECK(ui.view(view).ok() && view.appGrid && view.appActive[0] &&
           strstr(view.lines[0], "Connecting"));
+    idleHome(ui, view);
     hold(ui, KeySelect);
     CHECK(ui.appMenu.picked() && ui.queued == R_NONE);
     CHECK(ui.press(KeyDown) == 1);

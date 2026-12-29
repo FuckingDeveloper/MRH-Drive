@@ -20,6 +20,9 @@ public:
     void loadPreferences(const char *root);
     void reconcile(UiController &ui);
     void leave(size_t focus);
+    // Reset on actual input. A true result consumes the gesture that woke the menu.
+    bool wake();
+    void updateIdle(UiView &view, uint64_t now, bool allow);
     bool reset(UiController &ui);
     bool pick(UiController &ui);
     bool enabled() const {
@@ -51,6 +54,8 @@ private:
     Mode mode_ = Mode::Memory;
     bool enabled_ = false, icons_ = false;
     size_t pickedFrom_ = kAppsMax;
+    uint64_t idleSince_ = 0;
+    bool timing_ = false, hidden_ = false;
 };
 
 inline unsigned appColumns(size_t count) {

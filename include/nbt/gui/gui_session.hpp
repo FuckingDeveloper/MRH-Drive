@@ -25,7 +25,7 @@
 namespace nbt {
 namespace gui {
 
-static const uint64_t kIdleMs = 120000u; // the shown manager closes after this without input
+static const uint64_t kIdleMs = 120000u; // regular menu timeout
 
 struct GuiSessionConfig {
     const char *root;

@@ -111,6 +111,7 @@ struct UiView {
     unsigned char dock[5];
     uint32_t orbitPhase; // signed travel modulo 2^32, 4096 units/m
     bool orbit;          // shared Orbit theme, independent of SDK palettes
+    bool orbitIdle;      // show just the road, speed and gear on the home screen
     Telemetry telemetry;
     bool appPicked;
     size_t appTiles;

@@ -113,8 +113,14 @@ void GuiSession::serviceTouch() {
         const int count = touchFrames_.feed(datagram, size, samples, 4);
         for (int i = 0; i < count; ++i) {
             if (mine) {
-                applyTouch(
-                    touchTracker_.feed(samples[i], nowMs_, ui_.screen == Apps ? kHoldMs : 0));
+                const auto gesture =
+                    touchTracker_.feed(samples[i], nowMs_, ui_.screen == Apps ? kHoldMs : 0);
+                if (touchTracker_.touching() && ui_.appMenu.wake()) {
+                    touchTracker_.ignoreUntilUp();
+                    deadlineMs_ = nowMs_ + kIdleMs;
+                } else {
+                    applyTouch(gesture);
+                }
             } else if (touchApp_.valid() && !touchResetPending_) {
                 forwardTouch(samples[i]);
             }

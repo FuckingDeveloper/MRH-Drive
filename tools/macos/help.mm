@@ -29,6 +29,9 @@ NSString *selection(const UiView &v) {
 }
 
 NSString *tip(const UiView &v) {
+    if (v.orbitIdle) {
+        return @"Нажми стрелку, Enter или щёлкни мышью, чтобы вернуть меню.";
+    }
     if (v.busy || v.spinner) {
         return @"Дождись завершения операции.";
     }

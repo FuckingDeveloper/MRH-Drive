@@ -654,6 +654,7 @@ void preview::Session::switchTheme(int number) {
     const bool appSettings = ui.screen == nbt::gui::Settings && !ui.managerSettings();
     const bool onUninstall = appSettings && ui.focus == ui.uninstallItem();
     const bool onDock = appSettings && ui.dockEntry() && ui.focus == ui.dockItem();
+    ui.appMenu.wake();
     sim_theme(id);
     if (onUninstall) {
         ui.focus = ui.uninstallItem();
@@ -682,7 +683,7 @@ void preview::Session::upload() {
 
 void preview::Session::click(int x, int y) {
     using namespace nbt::gui;
-    if (ui.screen != view.screen) {
+    if (ui.appMenu.wake() || ui.screen != view.screen) {
         return;
     }
     if (view.modal.shown) {
@@ -761,6 +762,7 @@ int preview::Session::tick(uint64_t now) {
         view.telemetry = drive.at(now);
     }
     applyStyle(now);
+    ui.appMenu.updateIdle(view, now, !ui.holding);
     nbt::gui::UiRenderer::prepare(view, now);
     if (!dirty && !(view != shown)) {
         return 0;
@@ -900,7 +902,7 @@ int main(int argc, char **argv) {
                     ui.press(nbt::gui::KeyUp);
                 } else if (event.xbutton.button == Button5) {
                     ui.press(nbt::gui::KeyDown);
-                } else if (event.xbutton.button == Button1) {
+                } else if (event.xbutton.button == Button1 && !ui.appMenu.wake()) {
                     if (ui.screen == nbt::gui::Apps && !view.modal.shown) {
                         const int item = nbt::gui::UiRenderer::itemAt(event.xbutton.x / scale,
                                                                       event.xbutton.y / scale);
@@ -1013,6 +1015,7 @@ int main(int argc, char **argv) {
         if (!ui.view(view).ok()) {
             break;
         }
+        ui.appMenu.updateIdle(view, now, !ui.holding);
         nbt::gui::UiRenderer::prepare(view, now);
         if (view != shown) {
             shown = view;
