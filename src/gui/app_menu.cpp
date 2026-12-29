@@ -8,10 +8,10 @@
 #include "nbt/storage/durable_text.hpp"
 #include "nbt/util.h"
 
+#include "preference_text.hpp"
 #include <errno.h>
 #include <string.h>
 #include <strings.h>
-#include <unistd.h>
 
 namespace nbt {
 namespace gui {
@@ -45,36 +45,23 @@ void AppMenu::start(const char *root) {
 void AppMenu::loadPreferences(const char *root) {
     dock.start(root);
     enabled_ = icons_ = true;
-    custom_ = false;
     savedCount_ = 0;
     pickedFrom_ = kAppsMax;
-    persistent_ = root != NULL;
+    mode_ = root ? Mode::ReadOnly : Mode::Memory;
     if (!root || !root_.initialize(root).ok()) {
         return;
     }
     auto file = root_.open(NBT_FS_MANAGER_APP_MENU, "manager", NULL, NBT_FS_READ);
     if (!file.get()) {
+        if (file.status().code() == ENOENT) {
+            mode_ = Mode::Writable;
+        }
         return;
     }
     char record[kRecordSize + 1];
-    size_t used = 0;
-    while (used < sizeof(record)) {
-        const ssize_t n = read(file.value().get(), record + used, sizeof(record) - used);
-        if (n < 0 && errno == EINTR) {
-            continue;
-        }
-        if (n < 0) {
-            return;
-        }
-        if (!n) {
-            break;
-        }
-        used += static_cast<size_t>(n);
-    }
-    if (!used || used > kRecordSize || memchr(record, 0, used)) {
+    if (!readPreferenceText(file.value().get(), record)) {
         return;
     }
-    record[used] = 0;
     char *next = record;
     const char *mode = line(next);
     if (!mode || (strcmp(mode, "icons") && strcmp(mode, "list"))) {
@@ -95,38 +82,40 @@ void AppMenu::loadPreferences(const char *root) {
     }
     icons_ = !strcmp(mode, "icons");
     savedCount_ = count;
-    custom_ = count != 0;
+    mode_ = Mode::Writable;
 }
 
-bool AppMenu::save() const {
-    if (!persistent_) {
-        return true;
+bool AppMenu::save(bool icons, const UiController *ordered) {
+    if (mode_ == Mode::ReadOnly) {
+        return false;
     }
-    char record[kRecordSize];
-    const char *mode = icons_ ? "icons\n" : "list\n";
-    size_t used = strlen(mode);
-    memcpy(record, mode, used);
-    for (size_t i = 0; i < savedCount_; ++i) {
-        const size_t len = strlen(ids_[i]);
-        memcpy(record + used, ids_[i], len);
-        used += len;
-        record[used++] = '\n';
+    const size_t count = ordered ? ordered->appCount : 0;
+    if (mode_ == Mode::Writable) {
+        char record[kRecordSize];
+        const char *mode = icons ? "icons\n" : "list\n";
+        size_t used = strlen(mode);
+        memcpy(record, mode, used);
+        for (size_t i = 0; i < count; ++i) {
+            const char *id = ordered->apps[order_[i]];
+            const size_t len = strlen(id);
+            memcpy(record + used, id, len);
+            used += len;
+            record[used++] = '\n';
+        }
+        const auto result = storage::DurableText::replace(root_, NBT_FS_MANAGER_APP_MENU_NEXT,
+                                                          NBT_FS_MANAGER_APP_MENU, "manager",
+                                                          core::Span<const char>(record, used));
+        if (!result.ok()) {
+            nbt_logf("app menu: cannot save preferences (errno %d)", result.code());
+            return false;
+        }
     }
-    const core::Status result =
-        storage::DurableText::replace(root_, NBT_FS_MANAGER_APP_MENU_NEXT, NBT_FS_MANAGER_APP_MENU,
-                                      "manager", core::Span<const char>(record, used));
-    if (!result.ok()) {
-        nbt_logf("app menu: cannot save preferences (errno %d)", result.code());
+    icons_ = icons;
+    savedCount_ = count;
+    for (size_t i = 0; i < count; ++i) {
+        strcpy(ids_[i], ordered->apps[order_[i]]);
     }
-    return result.ok();
-}
-
-void AppMenu::remember(const UiController &ui) {
-    savedCount_ = ui.appCount;
-    for (size_t i = 0; i < savedCount_; ++i) {
-        strcpy(ids_[i], ui.apps[order_[i]]);
-    }
-    custom_ = savedCount_ != 0;
+    return true;
 }
 
 void AppMenu::reconcile(UiController &ui) {
@@ -158,17 +147,17 @@ void AppMenu::reconcile(UiController &ui) {
         order_[at] = static_cast<unsigned char>(i);
     }
     dock.reconcile(ui);
-    if (custom_ && changed) {
-        remember(ui);
-        (void)save();
+    if (savedCount_ && changed && !save(icons_, &ui)) {
+        ui.setNotice(text(T_CANNOT_SAVE_SETTING));
     }
 }
 
 bool AppMenu::reset(UiController &ui) {
-    savedCount_ = 0;
-    custom_ = false;
+    if (!save(icons_, NULL)) {
+        return false;
+    }
     reconcile(ui);
-    return save();
+    return true;
 }
 
 bool AppMenu::pick(UiController &ui) {
@@ -230,11 +219,10 @@ bool AppMenu::press(UiController &ui, Key key) {
             focus = pickedFrom_;
             leave(old);
         } else if (key == KeySelect) {
-            if (pickedFrom_ != focus) {
-                remember(ui);
-                if (!save()) {
-                    ui.setNotice(text(T_CANNOT_SAVE_SETTING));
-                }
+            if (pickedFrom_ != focus && !save(icons_, &ui)) {
+                move(focus, pickedFrom_);
+                focus = pickedFrom_;
+                ui.setNotice(text(T_CANNOT_SAVE_SETTING));
             }
             pickedFrom_ = kAppsMax;
             dock.normalize(ui);
@@ -262,8 +250,7 @@ bool AppMenu::press(UiController &ui, Key key) {
         return true;
     }
     ui.holding = 0;
-    icons_ = !icons_;
-    if (!save()) {
+    if (!save(!icons_, savedCount_ ? &ui : NULL)) {
         ui.setNotice(text(T_CANNOT_SAVE_SETTING));
     }
     return true;

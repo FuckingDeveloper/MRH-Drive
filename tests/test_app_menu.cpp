@@ -3,6 +3,7 @@
 #include "nbt/gui/settings_sections.hpp"
 #include "nbt/gui/ui_controller.hpp"
 
+#include <fstream>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -113,6 +114,49 @@ int main() {
     CHECK(reset.release(KeySelect) == 0 && reset.queued == R_NONE);
     CHECK(reset.appMenu.tap(reset, 0, false) && !reset.appMenu.picked());
     order(reset, "diagnostics", "android-auto", "doom");
+
+    // A malformed or temporarily unreadable record is not a new profile.
+    const std::string duplicate = "icons\ndoom\ndoom\n";
+    const std::string valid = "list\ndoom\nandroid-auto\nsnes9x\n";
+    auto failedChange = [&](const std::string &bytes, bool denyRead) {
+        std::ofstream(preference) << bytes;
+        CHECK(!chmod(preference.c_str(), denyRead ? 0000 : 0600));
+        UiController blocked;
+        blocked.appMenu.start(root.c_str());
+        inventory(blocked, apps);
+        CHECK(blocked.appMenu.icons());
+        blocked.focus = blocked.appCount + 1;
+        CHECK(blocked.press(KeySelect) && blocked.notice[0] && blocked.appMenu.icons());
+        CHECK(!blocked.appMenu.reset(blocked));
+        CHECK(!chmod(preference.c_str(), 0600));
+        std::ifstream in(preference);
+        CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == bytes);
+    };
+    failedChange(duplicate, false);
+    if (geteuid() != 0) {
+        failedChange(valid, true);
+    }
+
+    std::ofstream(preference) << valid;
+    const auto pending = preference + ".next";
+    CHECK(!mkdir(pending.c_str(), 0700));
+    UiController blocked;
+    blocked.appMenu.start(root.c_str());
+    inventory(blocked, apps);
+    blocked.focus = blocked.appCount + 1;
+    CHECK(blocked.press(KeySelect) && !blocked.appMenu.icons() && blocked.notice[0]);
+    CHECK(blocked.press(KeySelect) && !blocked.notice[0]);
+    CHECK(!blocked.appMenu.reset(blocked));
+    blocked.focus = 0;
+    CHECK(blocked.appMenu.pick(blocked));
+    CHECK(blocked.press(KeyDown) && blocked.press(KeySelect));
+    CHECK(!blocked.appMenu.picked() && blocked.focus == 0);
+    order(blocked, "doom", "android-auto", "snes9x");
+    CHECK(!rmdir(pending.c_str()));
+    blocked.appMenu.start(root.c_str());
+    inventory(blocked, apps);
+    CHECK(!blocked.appMenu.icons());
+    order(blocked, "doom", "android-auto", "snes9x");
 
     CHECK(!unlink((manager + "/dock").c_str()));
     CHECK(!unlink(preference.c_str()) && !unlink((stateManager + "/sync").c_str()));

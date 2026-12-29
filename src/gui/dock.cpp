@@ -5,9 +5,9 @@
 #include "nbt/log.h"
 #include "nbt/storage/durable_text.hpp"
 #include "nbt/util.h"
+#include "preference_text.hpp"
 #include <errno.h>
 #include <string.h>
-#include <unistd.h>
 namespace nbt {
 namespace gui {
 namespace {
@@ -42,24 +42,9 @@ void Dock::start(const char *root) {
         return;
     }
     char record[limit + 1];
-    size_t used = 0;
-    while (used < sizeof(record)) {
-        ssize_t n = read(f.value().get(), record + used, sizeof(record) - used);
-        if (n < 0 && errno == EINTR) {
-            continue;
-        }
-        if (n < 0) {
-            return;
-        }
-        if (!n) {
-            break;
-        }
-        used += static_cast<size_t>(n);
-    }
-    if (used < 3 || used > limit || memcmp(record, "v1\n", 3) || memchr(record, 0, used)) {
+    if (!readPreferenceText(f.value().get(), record) || strncmp(record, "v1\n", 3)) {
         return;
     }
-    record[used] = 0;
     Data next;
     size_t pins = 0, recent = 0;
     for (char *p = record + 3; *p;) {

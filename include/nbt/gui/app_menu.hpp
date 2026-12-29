@@ -41,14 +41,15 @@ public:
 
 private:
     void move(size_t from, size_t to);
-    void remember(const UiController &ui);
-    bool save() const;
+    bool save(bool icons, const UiController *ordered);
 
     storage::ManagedRoot root_;
     char ids_[kAppsMax][kIdMax + 1] = {};
     size_t savedCount_ = 0;
     unsigned char order_[kAppsMax] = {};
-    bool enabled_ = false, icons_ = false, custom_ = false, persistent_ = false;
+    enum class Mode { Memory, ReadOnly, Writable };
+    Mode mode_ = Mode::Memory;
+    bool enabled_ = false, icons_ = false;
     size_t pickedFrom_ = kAppsMax;
 };
 
