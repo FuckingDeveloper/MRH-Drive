@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
+#include "navigation_demo.hpp"
 #include "nbt/gui/frame.hpp"
 #include "nbt/gui/ui_controller.hpp"
 #include "telemetry_demo.hpp"
@@ -24,6 +25,8 @@ struct Session {
     int width = 1440;
     int height = 540;
     DemoDrive drive;
+    NavigationDemo navigation;
+    nbt::gui::Telemetry instruments = {};
     bool dirty = true;
     bool liveClock = false;
     int lastDesign = 0;

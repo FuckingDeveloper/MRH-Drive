@@ -183,7 +183,7 @@ NSTextField *label(NSView *view, CGFloat x, CGFloat y, CGFloat w, CGFloat h, CGF
         @[ @"← ↑ ↓ →", @"Перемещение" ], @[ @"Enter", @"Выбрать" ], @[ @"Esc", @"Назад" ],
         @[ @"O", @"Настройки приложения · закрепление в панели" ], @[ @"0 – 7", @"Выбрать тему" ],
         @[ @"T", @"Штатный вид / своя тема" ], @[ @"S", @"Сохранить кадр" ],
-        @[ @"H", @"Скрыть или вернуть окно" ], @[ @"Q", @"Выйти из превью" ]
+        @[ @"H  /  N", @"Подсказки / приборка F82" ], @[ @"Q", @"Выйти из превью" ]
     ];
     CGFloat top = 190;
     for (NSArray *row in rows) {
@@ -242,34 +242,25 @@ NSTextField *label(NSView *view, CGFloat x, CGFloat y, CGFloat w, CGFloat h, CGF
 }
 
 - (void)drive:(NSButton *)button {
-    if (_session->view.showsOrbitRoad()) {
-        _session->drive.key(static_cast<unsigned>(button.tag), true, false);
-    }
+    _session->drive.key(static_cast<unsigned>(button.tag), true, false);
 }
 
 - (void)updateSession:(const preview::Session &)session {
     const auto &v = session.view;
     if (!_car.hidden) {
         const auto &d = session.drive;
-        const auto &t = v.telemetry;
-        const bool available = v.showsOrbitRoad();
+        const auto &t = session.instruments;
         NSString *speed = t.hasSpeed ? [NSString stringWithFormat:@"%u", t.speed] : @"—";
         NSString *rpm = d.connected ? [NSString stringWithFormat:@"%u", d.rpm] : @"—";
-        NSString *stats = available ?
-            [NSString stringWithFormat:@"%@ км/ч   ·   %s   ·   %@ об/мин", speed, gearLabel(t.gear), rpm]
-            : @"Открой Night vision";
+        NSString *stats = [NSString stringWithFormat:@"%@ км/ч   ·   %s   ·   %@ об/мин",
+                            speed, gearLabel(t.gear), rpm];
         NSString *link = !d.connected ? @"Нет связи" : d.missing == 1 ? @"Нет скорости" :
                          d.missing == 2 ? @"Нет передачи" : @"Демо";
         NSString *state = d.braking ? @"Торможение" :
                           d.mode == preview::DemoDrive::Trip ? @"Поездка" : @"Вручную";
-        NSString *info = available ? [NSString stringWithFormat:@"%@   ·   %@", link, state]
-                                   : @"Выбери тему клавишей 2";
+        NSString *info = [NSString stringWithFormat:@"%@   ·   %@", link, state];
         if (![_readings.stringValue isEqual:stats]) _readings.stringValue = stats;
         if (![_signal.stringValue isEqual:info]) _signal.stringValue = info;
-        for (NSView *control in _car.subviews) {
-            if ([control isKindOfClass:NSButton.class] && ((NSButton *)control).enabled != available)
-                ((NSButton *)control).enabled = available;
-        }
     }
     NSString *name = preview::useHome() ? string(preview::name(preview::design()))
                                         : string(nbt::model::themeName(v.theme));

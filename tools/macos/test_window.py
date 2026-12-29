@@ -30,6 +30,7 @@ def main():
             proc = subprocess.Popen([binary], env=dict(env, MRH_TRACE="1"), cwd=work, stderr=stream)
             try:
                 wait_for(log, "Frame ready: Night vision")
+                wait_for(log, "F82 visible: turn 8")
                 state = Path(work) / "build/preview/user-state/manager/dock"
                 if not state.is_file() or state.read_text().splitlines() != [
                         "v1", "+android-auto", "+diagnostics", "+gauges"]:

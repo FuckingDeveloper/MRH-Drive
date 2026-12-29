@@ -814,7 +814,11 @@ int preview::Session::tick(uint64_t now) {
     }
     if (view.showsOrbitRoad()) {
         drive.apply(view, now);
+        instruments = view.telemetry;
+    } else {
+        instruments = drive.at(now);
     }
+    navigation.tick(now, instruments.hasSpeed ? instruments.speed : 0);
     applyStyle(now);
     ui.appMenu.updateIdle(view, now, !ui.holding);
     nbt::gui::UiRenderer::prepare(view, now);

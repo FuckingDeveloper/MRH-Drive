@@ -86,4 +86,31 @@ for key in + g x v k p r w ww www; do
 done
 "$bin" --snapshot "$out/restored.png" '2+-xxwwww'
 cmp "$out/2.png" "$out/restored.png"
+# The F82 LCD replaces digital speed, independently of the launcher theme.
+cluster() {
+    "$bin" --cluster-snapshot "$out/$1.png" "y$2" | grep -F "$3"
+}
+cluster right '' 'source=1 state=1 turn=8 metres=348'
+cluster left ']' 'turn=7 metres=220'
+cluster uturn ']]]' 'turn=11 metres=150'
+cluster bridge 'c' 'source=2 state=1 turn=8 metres=348'
+cluster factory 'f' 'source=0 state=6 turn=0 metres=0'
+cluster no-signal 'l' 'state=5 turn=0 metres=0'
+cluster restored-link 'll' 'state=1 turn=8 metres=348'
+cluster rerouting 'i' 'state=2 turn=0 metres=0'
+cluster idle 'z' 'state=0 turn=0 metres=0'
+cluster night '2' 'state=1 turn=8 metres=348'
+for key in bridge restored-link night; do cmp "$out/right.png" "$out/$key.png"; done
+for key in right left idle; do
+    # Compare everything above the lower LCD at the same speed and RPM.
+    # sips interprets offset 0,0 as a centered crop on macOS.
+    sips -c 800 3198 --cropOffset 1 1 "$out/$key.png" --out "$out/$key-top.png" >/dev/null
+done
+for key in left idle; do
+    cmp "$out/right-top.png" "$out/$key-top.png"
+    if cmp -s "$out/right.png" "$out/$key.png"; then
+        echo "Missing F82 LCD change for $key" >&2
+        exit 1
+    fi
+done
 echo "Preview checks passed"

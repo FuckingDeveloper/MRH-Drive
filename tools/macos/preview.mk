@@ -16,13 +16,14 @@ preview_gui := phone_wake app_hint hidden_apps install_card_helpers screen_motio
  shortcut_launch shortcut_record shortcut_ui status_page status_update text text_tables theme \
  tools_ui ui_commands ui_controller ui_input ui_renderer ui_requests ui_view view_builder \
  volume_pill wifi_code worker_text
-preview_src := $(addprefix tools/macos/,themes swatches menus sections home wallpaper) tools/simulator \
+preview_src := $(addprefix tools/macos/,themes swatches menus sections home wallpaper navigation_demo) tools/simulator \
  $(addprefix src/gui/,$(preview_gui)) src/core/system src/core/text src/sdk/settings \
  src/model/language src/model/theme src/storage/presentation
+preview_src += src/navigation/guidance src/navigation/glyph
 preview_src += src/platform/unit src/storage/managed_root src/storage/path_open src/storage/path_policy src/storage/path_rules \
  src/storage/durable_text src/model/bundled src/model/permissions src/model/plugin_texts_name \
  src/model/files_policy src/log/log
-preview_obj := $(ZSTD_HOST_OBJ) $(addprefix $(OBJ_DIR)/,dashboard.o artwork.o controls.o panoramas.o instruments.o cards.o window.o help.o demo.o style.o \
+preview_obj := $(ZSTD_HOST_OBJ) $(addprefix $(OBJ_DIR)/,dashboard.o artwork.o controls.o panoramas.o instruments.o cards.o window.o help.o cluster.o dials.o snapshot.o demo.o style.o \
  sdk-theme.o sdk-grid.o sdk-list.o sdk-decor.o) \
  $(addprefix $(OBJ_DIR)/testing/,$(addsuffix .o,$(preview_src)))
 .PHONY: preview

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #import "help.hpp"
+#import "cluster.hpp"
 #include "nbt/gui/text.hpp"
 #include "nbt/ui/motion.hpp"
 #include "session.hpp"
@@ -10,45 +11,11 @@
 using preview::Session;
 using namespace nbt::gui;
 
-// Frame is little-endian 0xAARRGGBB. Ignore the car's transparency byte.
-static NSBitmapImageRep *bitmap(const Session &session) {
-    NSBitmapImageRep *image =
-        [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr
-                                                pixelsWide:session.width
-                                                pixelsHigh:session.height
-                                             bitsPerSample:8
-                                           samplesPerPixel:4
-                                                  hasAlpha:YES
-                                                  isPlanar:NO
-                                            colorSpaceName:NSDeviceRGBColorSpace
-                                               bytesPerRow:session.width * 4
-                                              bitsPerPixel:32];
-    unsigned char *out = image.bitmapData;
-    if (!out) {
-        return nil;
-    }
-    const auto &p = session.pixels;
-    for (size_t i = 0; i < p.size(); i += 4) {
-        out[i] = p[i + 2];
-        out[i + 1] = p[i + 1];
-        out[i + 2] = p[i];
-        out[i + 3] = 255;
-    }
-    return image;
-}
-
-static bool save(const Session &session, NSString *path) {
-    NSData *png = [bitmap(session) representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-    if (![png writeToFile:path atomically:YES]) {
-        fprintf(stderr, "Cannot save PNG to %s\n", path.fileSystemRepresentation);
-        return false;
-    }
-    printf("%s (%d x %d)\n", path.fileSystemRepresentation, session.width, session.height);
-    return true;
-}
+NSBitmapImageRep *bitmap(const Session &);
+bool save(const Session &, NSString *);
 
 static bool input(Session &s, unichar key, bool down, bool repeated) {
-    if (s.view.showsOrbitRoad() && s.drive.key(key, down, repeated)) {
+    if (s.navigation.key(key, down, repeated) || s.drive.key(key, down, repeated)) {
         return true;
     }
     if (key == NSDownArrowFunctionKey || key == 'd' || key == NSRightArrowFunctionKey) {
@@ -112,7 +79,7 @@ static bool settle(Session &s, uint64_t &now) {
     return true;
 }
 
-static int snapshot(Session &s, const char *path, const char *keys) {
+static int snapshot(Session &s, const char *path, const char *keys, bool cluster) {
     nbt::ui::set_motion(false); // Capture the final frame, never a partial cursor slide.
     uint64_t now = 10000;
     if (!settle(s, now)) {
@@ -123,7 +90,7 @@ static int snapshot(Session &s, const char *path, const char *keys) {
                             : *keys == '>' ? NSRightArrowFunctionKey
                                            : *keys;
         if (!input(s, key, true, false)) {
-            fprintf(stderr, "Unknown key '%c' (use <,>,a,d,e,o,b,m,u,t,0-7,+,-,g,x,v,k,p,r,j,w)\n", *keys);
+            fprintf(stderr, "Unknown key '%c' (use <,>,a,d,e,o,b,m,u,t,0-7,+,-,g,x,v,k,p,r,j,w,[],c,f,l,y,z,i)\n", *keys);
             return 2;
         }
         input(s, key, false, false);
@@ -131,6 +98,7 @@ static int snapshot(Session &s, const char *path, const char *keys) {
             return 1;
         }
     }
+    if (cluster) return preview::clusterSnapshot(s, path);
     return save(s, [NSString stringWithUTF8String:path]) ? 0 : 1;
 }
 
@@ -143,6 +111,7 @@ static void quitPreview(int) {
 @property(nonatomic, assign) Session *session;
 @property(nonatomic, strong) NSBitmapImageRep *image;
 @property(nonatomic, strong) PreviewHelp *help;
+@property(nonatomic, strong) ClusterPanel *cluster;
 @property(nonatomic, assign) double wheel;
 @property(nonatomic, copy) NSString *mode;
 @end
@@ -160,7 +129,10 @@ static void quitPreview(int) {
 }
 - (void)refresh:(NSTimer *)timer {
     const int result = stopping ? 2 : self.session->tick();
-    if (result == 0 || result == 1) [self.help updateSession:*self.session];
+    if (result == 0 || result == 1) {
+        [self.help updateSession:*self.session];
+        [self.cluster refresh];
+    }
     if (result == 1) {
         const Session &s = *self.session;
         NSString *mode = !s.view.telemetry.simulated ? @"Preview"
@@ -207,6 +179,9 @@ static void quitPreview(int) {
         [NSApp terminate:nil];
     } else if (key == 'h' && down && !event.isARepeat) {
         [self.help toggle];
+    } else if (key == 'n' && down && !event.isARepeat) {
+        if (self.cluster.isVisible) [self.cluster orderOut:nil];
+        else [self.cluster orderFront:nil];
     } else if (key == 's' && down && !event.isARepeat) {
         save(*self.session, @"build/preview/current.png");
     } else {
@@ -272,6 +247,8 @@ static int window(Session &s) {
     win.delegate = panel;
     [win makeFirstResponder:panel];
     panel.help = [[PreviewHelp alloc] initBeside:win session:s];
+    panel.cluster = [[ClusterPanel alloc] initWithSession:s];
+    [panel.cluster showBeside:win help:panel.help];
     [win makeKeyAndOrderFront:nil];
     [panel.help orderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
@@ -288,8 +265,9 @@ bool prepareDemo();
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        if (argc != 1 && ((argc != 3 && argc != 4) || strcmp(argv[1], "--snapshot"))) {
-            fprintf(stderr, "Usage: mrh-preview [--snapshot OUTPUT.png [KEYS]]\n");
+        const bool cluster = argc >= 2 && !strcmp(argv[1], "--cluster-snapshot");
+        if (argc != 1 && ((argc != 3 && argc != 4) || (!cluster && strcmp(argv[1], "--snapshot")))) {
+            fprintf(stderr, "Usage: mrh-preview [--snapshot|--cluster-snapshot OUTPUT.png [KEYS]]\n");
             return 2;
         }
         const bool remember = argc == 1 && !getenv("NBT_SIM_ROOT") && !getenv("NBT_SIM_APPS");
@@ -325,6 +303,6 @@ int main(int argc, char **argv) {
         if (argc == 1) {
             return window(*session);
         }
-        return snapshot(*session, argv[2], argc == 4 ? argv[3] : "");
+        return snapshot(*session, argv[2], argc == 4 ? argv[3] : "", cluster);
     }
 }
