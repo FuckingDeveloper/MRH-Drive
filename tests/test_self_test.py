@@ -101,7 +101,7 @@ class SelfTestTests(unittest.TestCase):
                 cls.path / 'release-bundled', *common, *components)
         checked('python3', PACK, '--version', 'v2', '--sequence', 2, '--output',
                 cls.path / 'release-plain', *common)
-        # As the release makes them since 0.60.0 (tools/bundled_apps.py): the
+        # As the release makes them since 0.59.1 (tools/bundled_apps.py): the
         # guest and the module as patches of the native program, which most
         # of theirs is. Over 4 MiB: more than one segment.
         cls.programs = cls.path / 'selftest'

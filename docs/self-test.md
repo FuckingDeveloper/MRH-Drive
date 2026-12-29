@@ -18,7 +18,7 @@ The release carries them as named components (`docs/manager-release.md`),
 signed with the **manager key**, not the apps key (`apps/selftest/`). They are
 nearly the same program, so the native one is an ordinary package and the two
 others are patches of its executable (`NBTDLT1`, PROTOCOL.md "Patch updates";
-since 0.60.0, three packages before): the release is 1.7 MB smaller.
+since 0.59.1, three packages before): the release is 1.7 MB smaller.
 
 | Component | Application | Form |
 | --- | --- | --- |
