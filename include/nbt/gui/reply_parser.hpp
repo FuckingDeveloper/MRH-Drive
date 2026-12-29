@@ -2,10 +2,14 @@
 #ifndef NBT_GUI_REPLY_PARSER_HPP
 #define NBT_GUI_REPLY_PARSER_HPP
 
+#include "nbt/bundled.h"
 #include "nbt/gui/ui_controller.hpp"
 
 namespace nbt {
 namespace gui {
+
+// RUNNING includes the manager self-tests in addition to the user inventory.
+static const size_t kAppReplyFields = 2 + kAppsMax + NBT_BUNDLED_COUNT;
 
 class ReplyParser {
 public:

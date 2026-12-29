@@ -11,7 +11,7 @@ export CPLUS_INCLUDE_PATH := $(NBT_SDK_DIR)/third_party/OpenGL-Registry/api:$(NB
 
 preview_gui := telemetry hmi_hold orbit orbit_menu orbit_motion orbit_road orbit_texture app_aside app_hold app_icons app_menu dock app_menu_view autostart_ui batch_reply batch_ui \
  files_ui files_view frame install_draw install_steps install_view language_ui menu_keys \
- phone_layer phone_pending phone_ui phone_view reply_parser restart_ui review_permissions \
+ phone_layer phone_pending phone_ui phone_view app_reply reply_parser restart_ui review_permissions \
  selftest_reply selftest_ui selftest_view settings_reply settings_sections setup_ui \
  shortcut_launch shortcut_record shortcut_ui status_page status_update text text_tables theme \
  tools_ui ui_commands ui_controller ui_input ui_renderer ui_requests ui_view view_builder \

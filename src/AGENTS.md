@@ -8,7 +8,7 @@
 
 | Задача | Путь по коду | Где проверить результат |
 | --- | --- | --- |
-| Список и состояние приложений | [GUI](gui/ui_requests.cpp) → [команды worker](worker/control_protocol.cpp) → [хранилище](storage/managed_root.cpp) → [разбор ответа](gui/reply_parser.cpp) | [Контроллер](../tests/test_ui.cpp), [меню](../tests/test_app_menu.cpp) |
+| Список и состояние приложений | [GUI](gui/ui_requests.cpp) → [команды worker](worker/control_protocol.cpp) → [хранилище](storage/managed_root.cpp) → [разбор ответа](gui/app_reply.cpp) | [Контроллер](../tests/test_ui.cpp), [меню](../tests/test_app_menu.cpp) |
 | Первая установка приложения | [Задача worker](worker/worker_tasks.cpp) → [создание приложения](lifecycle/app_provisioner.cpp) → [каталоги и файлы](storage/app_provisioning_dirs.cpp) | [Установка приложения](../tests/test_app_provision.py) |
 | Обновление приложения | [Проверка запуска](worker/install_supervisor.cpp) → [подтверждение и восстановление](lifecycle/transaction_journal.cpp) | [Транзакции](../tests/test_transaction.py), [настройки](../tests/test_app_settings.py) |
 | Обновление менеджера | [Выбор слота](launcher/slot_select.cpp), [состояние слота](launcher/slot_state.cpp), [описание выпуска](../docs/manager-release.md) | [Обновление с телефона](../tests/test_phone_manager_update.py) |

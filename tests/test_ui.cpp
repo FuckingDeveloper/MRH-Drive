@@ -3038,7 +3038,31 @@ static void test_files_screens(void) {
     CHECK(!strcmp(size, "5.0 GB"));
 }
 
+static void test_running_with_bundled_apps(void) {
+    using nbt::gui::ReplyParser;
+    const char apps[] = "APPS\t16\ta\tb\tc\td\te\tf\tg\th\ti\tj\tk\tl\tm\tn\to\tp";
+    UiController ui;
+    CHECK(!ReplyParser::parseApps(ui, apps));
+    strcpy(ui.target, "manager-selftest-native");
+    ui.outstanding = nbt::gui::R_RUNNING;
+    CHECK(!ui.reply("RUNNING\t17\ta\tb\tc\td\te\tf\tg\th\ti\tj\tk\tl\tm\tn\to\tp|OK"
+                    "\tmanager-selftest-native",
+                    1));
+    CHECK(!ui.fatal && ui.targetRunning && ui.running[15] && !strcmp(ui.appStatus[15], "OK"));
+    CHECK(!ReplyParser::parseRunning(
+        ui, "RUNNING\t19\tmanager-selftest\ta\tb\tc\td\te\tf\tg\th\ti"
+            "\tj\tk\tl\tm\tn\to\tp\tmanager-selftest-native\tmanager-selftest-guest"));
+    CHECK(ReplyParser::parseRunning(ui, "RUNNING\t2\tmanager-selftest\tmanager-selftest") < 0);
+    CHECK(ReplyParser::parseRunning(ui, "RUNNING\t1\tmanager-unknown") < 0);
+    CHECK(ReplyParser::parseRunning(
+              ui, "RUNNING\t17\ta\tb\tc\td\te\tf\tg\th\ti\tj\tk\tl\tm\tn\to\tp\tq") < 0);
+    CHECK(ReplyParser::parseServices(ui, "SERVICES\t1\tmanager-selftest") < 0);
+    CHECK(ReplyParser::parseApps(
+              ui, "APPS\t17\ta\tb\tc\td\te\tf\tg\th\ti\tj\tk\tl\tm\tn\to\tp\tq") < 0);
+}
+
 int main(void) {
+    test_running_with_bundled_apps();
     test_files_screens();
     test_autostart_setting();
     test_application_status();
