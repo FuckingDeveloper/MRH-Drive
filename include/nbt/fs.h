@@ -8,7 +8,9 @@
 #include <sys/types.h>
 
 #define NBT_PATH_MAX 1024
-#define NBT_APP_LIST_MAX 16
+/* The applications listed: more are not installed (worker_tasks.cpp). LIST with the longest names
+ * fits the GUI's kReplyMax. */
+#define NBT_APP_LIST_MAX 64
 #define NBT_APP_NAME_MAX 48
 
 typedef struct {
@@ -110,6 +112,8 @@ typedef enum {
     NBT_FS_PHONE_USB_APPLE_NEXT,
     NBT_FS_PHONE_USB_ONLY,
     NBT_FS_PHONE_USB_ONLY_NEXT,
+    NBT_FS_PHONE_CONNECTION, // phone connection mode: auto, wifi, usb or off
+    NBT_FS_PHONE_CONNECTION_NEXT,
     NBT_FS_PHONE_UPLOAD,
     NBT_FS_PHONE_WAKE,
     NBT_FS_PHONE_HEARD, // when a phone was last heard over Wi-Fi (worker/phone_link.hpp)
@@ -197,11 +201,13 @@ typedef enum {
     NBT_FS_DIAG_LOCK,
     /* The self test (docs/self-test.md): state/manager/selftest.txt, the last
      * report, replaced through its .next; state/manager/bundled.nbt, a bundled
-     * application's package copied out of the release while it installs; and
+     * application's package or patch copied out of the release while it
+     * installs; bundled.made, the package a patch gives; and
      * data/<app>/selftest.txt, what a bundled application found. */
     NBT_FS_MANAGER_SELFTEST,
     NBT_FS_MANAGER_SELFTEST_NEXT,
     NBT_FS_MANAGER_BUNDLED,
+    NBT_FS_MANAGER_BUNDLED_MADE,
     NBT_FS_DATA_SELFTEST,
     /* state/manager/diag-gateway: the car's gateway the diagnostics search
      * found (docs/engine-diagnostics.md), "address:port tester", replaced
@@ -226,10 +232,26 @@ typedef enum {
      * kept here, out of the session's upload, until its turn (the batch's
      * last), then renamed back (update_batch.hpp). */
     NBT_FS_BATCH_RELEASE,
+    /* The NBT Manager release a patch gives (nbt/package/patch.hpp), while it
+     * is made; then renamed over the session's upload, the patch. */
+    NBT_FS_SESSION_REBUILT,
     /* manager/motion: "off" while the Animations setting is off
      * (nbt/manager_settings.h), replaced through its .next. */
     NBT_FS_MANAGER_MOTION,
+    NBT_FS_MANAGER_HUD,
+    NBT_FS_MANAGER_LAYOUT,
     NBT_FS_MANAGER_MOTION_NEXT,
+    NBT_FS_MANAGER_HUD_NEXT,
+    NBT_FS_MANAGER_LAYOUT_NEXT,
+    /* manager/app-hints: how many times the application list opened, a
+     * number; its hint line shows the first few times only (app_hint.cpp). */
+    NBT_FS_MANAGER_APP_HINTS,
+    NBT_FS_MANAGER_APP_HINTS_NEXT,
+    /* manager/display: whether the GUI uses the original NBT's car screen
+     * (nbt/display/wal.hpp), replaced through its .next; only in the builds
+     * that can run there (NBT_WAL_DISPLAY). */
+    NBT_FS_MANAGER_DISPLAY,
+    NBT_FS_MANAGER_DISPLAY_NEXT,
     NBT_FS_MANAGER_DOCK,
     NBT_FS_MANAGER_DOCK_NEXT,
     NBT_FS_MANAGER_NIGHT,
@@ -323,6 +345,9 @@ int nbt_fs_app_remove(nbt_fs *fs, const char *app);
 /* NbtManager_ALL_Texts.zip: written from the App shortcut assignments
  * (nbt/model/plugin_texts.hpp), not always the release's copy. */
 #define NBT_HMI_TEXTS 3
+/* NbtManager.xml: the release's; a car that turned 0.47.0's main-menu setting
+ * on may still hold that rewrite until SETUP replaces it. */
+#define NBT_HMI_XML 2
 
 typedef struct {
     char root[NBT_PATH_MAX];
@@ -387,8 +412,23 @@ int nbt_fs_manager_operation_lock(nbt_fs *fs);
  * an unlocked descriptor of the lock file when the lock's holder is this
  * process's parent; otherwise -1 with errno EBUSY. Closing it releases nothing. */
 int nbt_fs_manager_operation_parent(nbt_fs *fs);
+/* What a listing left out: one application's files never cost the others theirs. */
+typedef struct {
+    unsigned skipped; /* profiles that are no private file of the manager's: never trusted, never
+                         loaded */
+    unsigned dropped; /* safe ones beyond NBT_APP_LIST_MAX, the last by name */
+    char first_skipped[NBT_APP_NAME_MAX + 1]; /* the first skipped by name, to log and to remove */
+    int skipped_errno;                        /* why that one */
+} nbt_fs_list_report;
 /* The installed applications (their profiles), sorted, without the manager's
  * own (nbt/bundled.h). */
+/* Sorted by name; of more than NBT_APP_LIST_MAX, the first ones: a manager that still opens can
+ * uninstall. A profile that is not a private file of the manager's (a folder, a link, writable
+ * by others) is left out and the rest listed: REMOVE takes it by name (nbt_fs_app_remove). The
+ * count, or -1 when the profiles' folder itself cannot be read. */
 int nbt_fs_list_apps(nbt_fs *fs, char names[NBT_APP_LIST_MAX][NBT_APP_NAME_MAX + 1]);
+/* The same, saying in `report` (may be NULL) what it left out. */
+int nbt_fs_list_apps_report(nbt_fs *fs, char names[NBT_APP_LIST_MAX][NBT_APP_NAME_MAX + 1],
+                            nbt_fs_list_report *report);
 
 #endif

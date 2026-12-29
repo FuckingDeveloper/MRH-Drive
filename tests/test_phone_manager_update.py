@@ -8,11 +8,15 @@ from pathlib import Path
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from phone_client import SoftwarePhone
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+import patch_package  # noqa: E402
 BUILD = Path(os.environ.get('NBT_BUILD_DIR', ROOT / 'build'))
 PACK = ROOT / 'tools/package_release.py'
 
@@ -74,8 +78,10 @@ class PhoneManagerUpdateTests(unittest.TestCase):
             (self.root / part).mkdir(parents=True, exist_ok=True, mode=0o700)
         self.parent, child = socket.socketpair()
         self.parent.settimeout(5)
+        self.told = Path(self.tmp.name) / 'told'
         self.worker = subprocess.Popen([BUILD / 'managerd-test', '--control-fd', str(child.fileno()),
                                         '--root', self.root], pass_fds=[child.fileno()],
+                                       env=dict(os.environ, NBT_TEST_UPDATE_TOLD=str(self.told)),
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         child.close()
         self.stream = self.parent.makefile('rb')
@@ -129,6 +135,22 @@ class PhoneManagerUpdateTests(unittest.TestCase):
         again = run(BUILD / 'manager-stage-probe', self.root, 'requested')
         self.assertEqual((again.returncode, again.stdout), (0, b'0\n'))
 
+    def test_the_gui_learns_when_the_phone_knows_the_update_starts(self):
+        def flag():
+            return self.told.read_text() if self.told.exists() else ''
+        self.told.write_text('1')  # an earlier update's, never read
+        self.told.chmod(0o600)
+        digest, _ = self.send(3)
+        status = self.phone.request(self.host, 'GET', '/v1/status')[1]
+        self.assertTrue(status.startswith(b'STATUS\tverified\t'), status)
+        self.assertEqual(self.command(f'APPROVE {digest} normal'), 'OK installing')
+        self.assertEqual(flag(), '0')  # approved: nobody was told yet
+        self.command('STATUS')         # the car's own screen is not the phone
+        self.assertEqual(flag(), '0')
+        self.assertEqual(self.phone.request(self.host, 'GET', '/v1/status')[1],
+                         b'STATUS\tinstalled\tNBT Manager v3 starts in a moment\n')
+        self.assertEqual(flag(), '1')
+
     def rejected(self, sequence, reason):
         _, status = self.send(sequence)
         self.assertEqual(status[1], '5')
@@ -175,16 +197,97 @@ class PhoneManagerUpdateTests(unittest.TestCase):
         # The installed launcher here is a stand-in that cannot run: NBTRLS1
         # only, then the package formats this worker reads.
         self.assertEqual(self.phone.request(self.host, 'GET', '/v1/manager'),
-                         (200, b'MANAGER\tv2\t2\tNBTRLS1,NBTMGR1,NBTMGR2\n'))
+                         (200, b'MANAGER\tv2\t2\tNBTRLS1,NBTMGR1,NBTMGR2,NBTDLT1\n'))
         # A launcher that lists every format.
         launcher = self.root / 'manager/nbt-manager-launcher'
         shutil.copyfile(BUILD / 'launcher-host', launcher)
         launcher.chmod(0o700)
         self.assertEqual(self.phone.request(self.host, 'GET', '/v1/manager'),
-                         (200, b'MANAGER\tv2\t2\tNBTRLS1,NBTRLS2,NBTRLS3,NBTRLS4,NBTMGR1,NBTMGR2\n'))
+                         (200, b'MANAGER\tv2\t2\tNBTRLS1,NBTRLS2,NBTRLS3,NBTRLS4,NBTMGR1,NBTMGR2,NBTDLT1\n'))
         # An installed release that no longer verifies.
         (self.root / 'trust/manager.pem').write_bytes((self.path / 'other.pub').read_bytes())
         self.assertEqual(self.phone.request(self.host, 'GET', '/v1/manager')[0], 503)
+
+    def patch(self, sequence, base=2, signer='manager'):
+        old = patch_package.Package(self.path / f'release-{base}') if base else None
+        return patch_package.make(old, patch_package.Package(self.path / f'release-{sequence}'),
+                                  self.path / f'{signer}.pem')
+
+    def send_patch(self, data):
+        """The phone's status once the car used the patch, or could not."""
+        self.host = self.command('SESSION lo 0').split('\t')[1]
+        self.assertEqual(self.phone.request(self.host, 'POST', '/v1/upload', data)[0], 202)
+        deadline = time.monotonic() + 10
+        while True:
+            reply = self.phone.request(self.host, 'GET', '/v1/status')[1].decode().rstrip('\n').split('\t')
+            if reply[1] != 'waiting' or time.monotonic() > deadline:
+                return reply[1:]
+            time.sleep(0.02)
+
+    def test_a_patch_gives_the_very_release_and_is_staged(self):
+        for base in (2, None):  # against the installed release, then the whole one compressed
+            with self.subTest(base=base):
+                self.assertEqual(self.send_patch(self.patch(3, base))[0], 'verified')
+                release = (self.path / 'release-3').read_bytes()
+                digest = hashlib.sha256(release).hexdigest()
+                self.assertEqual(self.command('STATUS').split('\t')[:7],
+                                 ['STATUS', '2', 'manager', 'v2', 'v3', '3', digest])
+                state = self.root / 'state/manager'
+                self.assertEqual((state / 'session.upload').read_bytes(), release)
+                self.assertFalse((state / 'session.rebuilt').exists())
+                if base:
+                    self.assertEqual(self.command('CANCEL'), 'OK')
+        self.assertEqual(self.command(f'APPROVE {digest} normal'), 'OK installing')
+        self.assertEqual((state / 'release.upload').read_bytes(), release)
+        staged = run(BUILD / 'manager-stage-probe', self.root, 'requested')
+        self.assertEqual((staged.returncode, staged.stdout), (0, b'1\n'), staged.stderr)
+
+    def test_a_patch_the_car_cannot_use_asks_for_the_full_release(self):
+        good = self.patch(3)
+        state = self.root / 'state/manager'
+        cases = {'of another version': self.patch(3, base=1),
+                 'damaged': good[:-1] + bytes([good[-1] ^ 1]),
+                 'cut short': good[:400],
+                 'signed with another key': self.patch(4, signer='other')}
+        for label, data in cases.items():
+            with self.subTest(label=label):
+                self.assertEqual(self.send_patch(data), ['full', 'Send the full package'])
+                status = self.command('STATUS').split('\t')
+                self.assertEqual(status[1:3], ['0', '-'], status)
+                for name in ('session.upload', 'session.rebuilt', 'stage.request'):
+                    self.assertFalse((state / name).exists(), name)
+        # The installed release lost bytes: the patch no longer fits, the full one does.
+        release = self.root / 'manager/slots/0/release.nbtr'
+        kept = release.read_bytes()
+        release.write_bytes(kept[:-1] + b'?')
+        self.assertEqual(self.send_patch(good), ['full', 'Send the full package'])
+        release.write_bytes(kept)
+        # What an interrupted one left is no obstacle.
+        (state / 'session.rebuilt').write_bytes(b'half')
+        (state / 'session.rebuilt').chmod(0o600)
+        self.assertEqual(self.send_patch(good)[0], 'verified')
+
+    def test_a_patch_to_an_older_release_is_refused_as_that_release_is(self):
+        self.assertEqual(self.send_patch(self.patch(1)),
+                         ['failed', 'Package rejected: this NBT Manager is not newer than the installed one'])
+
+    def test_a_patch_joins_update_all_as_its_release(self):
+        self.host = self.command('SESSION lo 0').split('\t')[1]
+        reply = self.phone.request(self.host, 'POST', '/v1/companion/event', b'manager\tupdate-batch\t1\n')
+        self.assertEqual(reply, (200, b'OK\n'))
+        self.assertEqual(self.phone.request(self.host, 'POST', '/v1/upload', self.patch(3, base=1))[0], 202)
+        self.assertEqual(self.batch_status(), 'full')
+        self.assertEqual(self.phone.request(self.host, 'POST', '/v1/upload', self.patch(3))[0], 202)
+        self.assertEqual(self.batch_status(), 'verified')
+        self.assertEqual(self.command('BATCH').split('\t')[2:], ['manager|v2|v3|0|-|kept'])
+
+    def batch_status(self):
+        deadline = time.monotonic() + 10
+        while True:
+            word = self.phone.request(self.host, 'GET', '/v1/status')[1].decode().split('\t')[1]
+            if word != 'waiting' or time.monotonic() > deadline:
+                return word
+            time.sleep(0.02)
 
     def test_launcher_capabilities_cli(self):
         res = run(BUILD / 'launcher-host', '--capabilities')

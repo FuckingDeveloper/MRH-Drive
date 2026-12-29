@@ -4,7 +4,7 @@
 manifest, src/gui/fonts/glyphs.json, with the SDK's tools/make_ui_fonts.py
 (NBT_SDK_DIR, ../sdk by default; its docs/ui.md, "Fonts"): the font set
 nbt_font, for the characters of the SDK kit's texts and the manager's
-(src/gui/text), with the Chinese and Japanese names of those languages in the
+(src/gui/text), with the Chinese, Japanese and Korean names of those languages in the
 Latin fonts for the Language list. It is also the kit's own set
 (nbt_ui_fonts, --kit-set): the GUI links it instead of libnbt-ui-fonts.
 
@@ -15,7 +15,7 @@ Latin fonts for the Language list. It is also the kit's own set
 Montserrat-Medium.ttf 9.000: https://github.com/JulietaUla/Montserrat
 (fonts/ttf). NotoSansCJK-Regular.ttc 2.004:
 https://github.com/notofonts/noto-cjk (Sans/OTC), or a distribution's
-fonts-noto-cjk. Regenerate after changing a Chinese or Japanese text:
+fonts-noto-cjk. Regenerate after changing a Chinese, Japanese or Korean text:
 tests/test_gui_text.py fails until the fonts have every character the
 catalogs use.
 """
@@ -23,12 +23,13 @@ catalogs use.
 import argparse
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 SDK = Path(os.environ.get("NBT_SDK_DIR") or ROOT.parent / "sdk").resolve()
 # The language names the Language list shows in every language (nbt/model/language.hpp).
-NAMES = "中文日本語"
+NAMES = "简体中文日本語한국어繁體（台灣）"
 
 
 def main():
@@ -46,18 +47,7 @@ def main():
             parser.error("--montserrat and --cjk are needed")
         command += ["--montserrat", str(args.montserrat.resolve()), "--cjk", str(args.cjk.resolve()),
                     "--latin-symbols", NAMES, "--prefix", "nbt_font", "--kit-set"]
-    # Use the pinned SDK rasterizer with the manager's Cyrillic range.
-    sys.path.insert(0, str(SDK / "tools"))
-    import make_ui_fonts as generator
-    generator.LATIN_RANGES.insert(2, (0x401, 0x451))
-    os.chdir(ROOT)
-    sys.argv = command[1:]
-    result = generator.main()
-    if not result and not args.check:
-        (ROOT / "src/gui/fonts/glyphs.json.license").write_text(
-            "SPDX-License-Identifier: OFL-1.1\n"
-            "See README.md and OFL-Montserrat.txt / OFL-NotoSansCJK.txt in this directory for attribution.\n")
-    return result
+    return subprocess.call(command, cwd=ROOT)
 
 
 if __name__ == "__main__":

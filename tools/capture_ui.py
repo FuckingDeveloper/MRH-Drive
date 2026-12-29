@@ -8,14 +8,14 @@
     make simulator && python3 tools/capture_ui.py --languages --out /tmp/languages
     make simulator && python3 tools/capture_ui.py --site [--version 1.2.3] --out /tmp/site
 
-Needs Xvfb, python-xlib, ffmpeg (with libwebp) and ImageMagick (`magick`);
+Needs Xvfb, python-xlib, ffmpeg (with libx264 and libwebp) and ImageMagick (`magick`);
 pngquant is used when present. The simulator's worker is simulated: nothing is
 installed. --languages captures the main screens in each language instead, to
 review translations on the panel (not for the documentation). --site captures
 the website's (NBTFoundry.github.io): the menu in each theme
 (<theme>-apps.png, for its tools/phone_car.py themes), the hero's clip
-(apps-live.webp and its still apps.webp, for site/screens) and the install
-clip (install.webp, for tools/phone_car.py install).
+(apps-live.mp4 and its still apps.webp, for site/screens) and the install
+clip (install.mp4, for tools/phone_car.py install).
 """
 
 import argparse
@@ -88,7 +88,7 @@ class Session:
     def record(self, path, seconds):
         """Starts recording the screen for `seconds`; returns the ffmpeg process."""
         return subprocess.Popen(
-            ["ffmpeg", "-loglevel", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-framerate", "24",
+            ["ffmpeg", "-loglevel", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-framerate", "30",
              "-video_size", f"{WIDTH}x{HEIGHT}", "-i", self.name, "-t", str(seconds),
              "-c:v", "libx264rgb", "-crf", "0", "-preset", "ultrafast", str(path)])
 
@@ -127,26 +127,14 @@ def frame_gif(src, dst, width=960, fps=12, colors=96):
         "-loop", "0", str(dst)], check=True)
 
 
-def webp(src, dst, width=960, fps=12, quality=None):
-    """The recording as an animated WebP for the website: lossy at `quality`, else lossless.
-    Repeated frames are merged into one shown longer, so the still screens cost nothing."""
-    from PIL import Image, ImageChops  # Pillow, only for the website's captures
-
-    with tempfile.TemporaryDirectory(prefix="nbt-frames-") as folder:
-        subprocess.run([
-            "ffmpeg", "-loglevel", "error", "-y", "-i", str(src), "-vf",
-            f"fps={fps},scale={width}:-1:flags=lanczos", str(Path(folder) / "%04d.png")], check=True)
-        frames, durations = [], []
-        for path in sorted(Path(folder).iterdir()):
-            frame = Image.open(path).convert("RGB")
-            if frames and not ImageChops.difference(frame, frames[-1]).getbbox():
-                durations[-1] += 1000 // fps
-                continue
-            frames.append(frame)
-            durations.append(1000 // fps)
-    options = dict(lossless=True) if quality is None else dict(quality=quality)
-    frames[0].save(dst, save_all=True, append_images=frames[1:], duration=durations, loop=0,
-                   method=6, minimize_size=True, allow_mixed=quality is not None, **options)
+def mp4(src, dst, width=960, crf=23):
+    """The recording as a video for the website: H.264, 30 frames a second, no sound,
+    its index first so that it starts while it loads."""
+    subprocess.run([
+        "ffmpeg", "-loglevel", "error", "-y", "-i", str(src), "-vf",
+        f"fps=30,scale={width}:-2:flags=lanczos,format=yuv420p", "-c:v", "libx264",
+        "-preset", "veryslow", "-crf", str(crf), "-movflags", "+faststart", "-an", str(dst)],
+        check=True)
 
 
 def release():
@@ -178,12 +166,12 @@ def record_apps(path, list_view=False, **environment):
 
 
 def record_install(path, **environment):
-    """A phone sends an update; the driver reviews and installs it."""
-    s = Session(**INSTALL, **environment)
+    """A phone sends an update; it arrives, the driver reviews and installs it."""
+    s = Session(**INSTALL, NBT_SIM_RECEIVE_MS="2400", **environment)
     try:
-        rec = s.record(path, 11)
+        rec = s.record(path, 14)
         time.sleep(1.0)
-        s.key("u", after=1.6)                                          # upload arrives: review
+        s.key("u", after=4.2)                                          # upload arrives: review
         s.key("Up", after=0.9)                                         # Install (left of Cancel)
         s.key("Return", after=2.4)                                     # the one confirmation
         rec.wait()
@@ -204,40 +192,54 @@ def capture_site(out, version=None):
     with tempfile.TemporaryDirectory(prefix="nbt-capture-") as temporary:
         tmp = Path(temporary)
         record_apps(tmp / "apps.mkv", NBT_SIM_VERSION=version)
-        webp(tmp / "apps.mkv", out / "apps-live.webp", quality=80)
+        mp4(tmp / "apps.mkv", out / "apps-live.mp4")
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", "0.6", "-i", str(tmp / "apps.mkv"),
                         "-frames:v", "1", "-vf", "scale=960:-1:flags=lanczos", "-c:v", "libwebp",
                         "-q:v", "86", str(out / "apps.webp")], check=True)
         record_install(tmp / "install.mkv", NBT_SIM_VERSION=version)
-        webp(tmp / "install.mkv", out / "install.webp")
+        mp4(tmp / "install.mkv", out / "install.mp4", width=1440, crf=14)
 
 
 def capture_languages(out):
     """Each language's menu, settings, Language list, review, pairing code and
     status, as `<code>-<screen>.png`; iDrive in German, so Automatic shows it."""
-    for code in ("en", "fr", "de", "it", "es", "zh", "ja"):
+    for code in ("en", "fr", "de", "it", "es", "zh", "ja", "cs", "pl", "pt", "ru", "ko", "zh-TW"):
         s = Session(NBT_LANGUAGE=code, NBT_SIM_CAR_LANGUAGE="1")
         try:
             s.still(out / f"{code}-menu.png")
             s.key("u", after=1.6)                                      # an update arrives
             s.still(out / f"{code}-review.png")
-            s.key("Return", after=0.8)                                 # Reject
-            s.key("Down"); s.key("Down"); s.key("Return", after=0.8)   # Settings
+        finally:
+            s.close()
+        s = Session(NBT_LANGUAGE=code, NBT_SIM_CAR_LANGUAGE="1")
+        try:
+            for _ in range(3):
+                s.key("Down")                                          # past view switch: the cog
+            s.key("Return", after=0.8)                                 # Settings
             s.still(out / f"{code}-settings.png")
-            for _ in range(5):
-                s.key("Down")
-            s.key("Return", after=0.8)                                 # Language
+            s.key("Return", after=0.6)                                 # Display
+            s.key("Down"); s.key("Down"); s.key("Return", after=0.8)   # Theme, Animations, Language
             s.still(out / f"{code}-language.png")
-            s.key("BackSpace", after=0.8)
-            s.key("Down"); s.key("Return", after=1.5)                  # Pair a phone
-            s.key("u", after=1.5)                                      # a phone asks to pair
+            s.key("BackSpace", after=0.5)
+            s.key("BackSpace", after=0.6)
+            for _ in range(3):
+                s.key("Down")                                          # Pairing
+            s.key("Return", after=0.6)
+            s.key("Return", after=0.6)                                 # Add phone
+            s.key("Down"); s.key("Return", after=1.5)                  # Wi-Fi
+            s.key("u", after=1.6)                                      # a phone asks to pair
             s.still(out / f"{code}-pair-code.png")
-            s.key("Return", after=0.8)                                 # No
-            s.key("Return", after=0.8)                                 # OK: the main menu
-            s.key("Down"); s.key("Down"); s.key("Return", after=0.8)   # Settings
-            for _ in range(8):
-                s.key("Down")
-            s.key("Return", after=0.8)                                 # Status
+        finally:
+            s.close()
+        s = Session(NBT_LANGUAGE=code, NBT_SIM_CAR_LANGUAGE="1")
+        try:
+            for _ in range(3):
+                s.key("Down")                                          # the cog
+            s.key("Return", after=0.8)                                 # Settings
+            for _ in range(5):
+                s.key("Down")                                          # Maintenance
+            s.key("Return", after=0.6)
+            s.key("Down"); s.key("Return", after=0.8)                  # Status (after Debug log)
             s.still(out / f"{code}-status.png")
         finally:
             s.close()
@@ -245,7 +247,7 @@ def capture_languages(out):
         s = Session(NBT_LANGUAGE=code, NBT_SIM_CAR_LANGUAGE="1")
         try:
             s.key("o", after=1.2)                                      # media-player's settings
-            s.key("Down"); s.key("Return", after=0.8)                  # Files
+            s.key("Down"); s.key("Down"); s.key("Return", after=0.8)   # Files
             s.still(out / f"{code}-files.png")
             s.key("Return", after=3.0)                                 # Import from a USB stick
             s.still(out / f"{code}-usb.png")
@@ -288,12 +290,15 @@ def main():
             s.close()
         s = Session()
         try:
-            s.key("Down"); s.key("Down"); s.key("Return", after=0.8)   # Settings
+            for _ in range(3):
+                s.key("Down")                                          # past the view switch: the cog
+            s.key("Return", after=0.8)                                 # Settings
             s.still(tmp / "settings.png")
             for _ in range(3):
                 s.key("Down")
-            s.key("Return", after=0.8)                                 # Phone
-            s.key("Return", after=1.5)                                 # Pair a phone
+            s.key("Return", after=0.8)                                 # Pairing
+            s.key("Return", after=0.8)                                 # Add Phone
+            s.key("Down"); s.key("Return", after=1.5)                  # Wi-Fi
             s.still(tmp / "pair-qr.png")
             s.key("u", after=1.5)                                      # a phone asks to pair
             s.still(tmp / "pair-code.png")

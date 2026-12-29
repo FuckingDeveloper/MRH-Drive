@@ -2,6 +2,7 @@
 #include "nbt/log/head_unit.hpp"
 
 #include "nbt/log.h"
+#include "nbt/platform/unit.hpp"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -16,12 +17,20 @@ namespace nbt {
 namespace log {
 namespace {
 
-const char kVersionFile[] = "/opt/sys/etc/nbt_version.txt";
 const char kWifiDirect[] = "/opt/conn/bin/wifidir_app";
 const char kCarplayIni[] = "/opt/conn/data/carplay/carplay.ini";
 // The largest file hashed (wpa_supplicant is about 450 KB): anything bigger
 // is not the program meant and is shown as missing.
 const off_t kHashMax = 8 * 1024 * 1024;
+
+// A build of the unit whose builds start with `prefix`.
+bool buildOf(const char *version, const char *prefix) {
+    const size_t length = strlen(prefix);
+    if (!length) { // EntryNav2's /etc/version: a date and time, digits alone
+        return version[0] && !version[strspn(version, "0123456789")];
+    }
+    return !strncmp(version, prefix, length) && version[length];
+}
 
 // `path` on the car; host tests put the car's files under NBT_TEST_CAR_ROOT.
 bool carPath(const char *path, char *where, size_t size) {
@@ -94,7 +103,7 @@ void shortSha1(const char *path, char (&out)[13]) {
 
 bool firmwareVersion(char (&out)[kFirmwareMax + 1]) {
     out[0] = 0;
-    const int fd = openCarFile(kVersionFile);
+    const int fd = openCarFile(platform::unit().firmwareFile);
     if (fd < 0) {
         return false;
     }
@@ -133,13 +142,17 @@ bool firmwareVersion(char (&out)[kFirmwareMax + 1]) {
 }
 
 Platform firmwarePlatform(const char *version) {
-    if (!strncmp(version, "NBTevo_", 7) && version[7]) {
+    if (buildOf(version, platform::kEvo.firmwarePrefix)) {
         return Platform::Evo;
     }
-    if (!strncmp(version, "NBT_", 4) && version[4]) {
+    if (buildOf(version, platform::kOriginalNbt.firmwarePrefix)) {
         return Platform::OriginalNbt;
     }
     return Platform::Unknown;
+}
+
+bool firmwareOfThisUnit(const char *version) {
+    return buildOf(version, platform::unit().firmwarePrefix);
 }
 
 WifiParts wifiParts() {
@@ -171,13 +184,14 @@ void wifiFingerprint(char *out, size_t size) {
 void logHeadUnit() {
     char version[kFirmwareMax + 1];
     if (!firmwareVersion(version)) {
-        nbt_logf("head unit: build unknown (%s unreadable)", kVersionFile);
+        nbt_logf("head unit: build unknown (%s unreadable)", platform::unit().firmwareFile);
     } else {
         const Platform platform = firmwarePlatform(version);
         nbt_logf("head unit: %s%s", version,
-                 platform == Platform::OriginalNbt ? " (original NBT, not supported)"
-                 : platform == Platform::Unknown   ? " (not an NBT Evo build string)"
-                                                   : "");
+                 firmwareOfThisUnit(version)         ? ""
+                 : platform == Platform::OriginalNbt ? " (NBT, not this build's unit)"
+                 : platform == Platform::Evo         ? " (NBT EVO, not this build's unit)"
+                                                     : " (not an NBT build string)");
     }
     const WifiParts parts = wifiParts();
     char fingerprint[128];

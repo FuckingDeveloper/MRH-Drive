@@ -78,6 +78,53 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(self.verify(data, app="other").returncode, 1)
         self.assertEqual(self.verify(data, compat="wrong").returncode, 1)
 
+    def test_original_nbt_platform(self):
+        """qnx6.5-x86 packages carry i386 programs; a manager takes only its own unit's."""
+        folder = Path(tempfile.mkdtemp(dir=self.path))
+        x86 = bytearray(self.elf)
+        x86[18] = 3  # EM_386
+        (folder / "x86-app").write_bytes(x86)
+        output = folder / "x86.nbt"
+        base = ("python3", PACK, "--app", "test", "--version", "v1", "--sequence", "1",
+                "--compat", "demo-1", "--key", self.path / "key.pem", "--output", output,
+                "--compress", "none")
+        refused = run(*base, "--platform", "qnx6.5-x86", self.path / "app")
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn(b"x86 ELF", refused.stderr)
+        self.assertNotEqual(run(*base, folder / "x86-app").returncode, 0)
+        self.assertNotEqual(run(*base, "--platform", "qnx6.6-x86", folder / "x86-app").returncode, 0)
+        made = run(*base, "--platform", "qnx6.5-x86", folder / "x86-app")
+        self.assertEqual(made.returncode, 0, made.stderr)
+        data = output.read_bytes()
+        self.assertIn(b"\nplatform=qnx6.5-x86\n", data)
+        args = (output, self.path / "key.pub", "test", "demo-1")
+        self.assertEqual(run(VERIFY, *args).returncode, 1)  # an Evo manager
+        valid = run(VERIFY, "--platform", "qnx6.5-x86", *args)
+        self.assertEqual(valid.returncode, 0, valid.stderr)
+        self.assertEqual(run(VERIFY, "--platform", "qnx6.5-x86", self.good, *args[1:]).returncode, 1)
+        evo = run(VERIFY, "--platform", "qnx6.5-armv7le", self.good, *args[1:])
+        self.assertEqual(evo.returncode, 0, evo.stderr)
+        self.assertEqual(run(VERIFY, "--platform", "x86", *args).returncode, 2)
+
+    def test_entrynav2_platform(self):
+        """Its programs are hard-float; it also takes the NBT EVO's applications nbt-runner runs."""
+        folder = Path(tempfile.mkdtemp(dir=self.path))
+        native = bytearray(self.elf)
+        native[36:40] = (0x05000400).to_bytes(4, "little")
+        (folder / "native").write_bytes(native)
+        output = folder / "native.nbt"
+        base = (sys.executable, ROOT / "tools/package.py", "--app", "test", "--version", "v1", "--sequence", "1",
+                "--compat", "demo-1", "--key", self.path / "key.pem", "--platform", "linux3.12-armv7hf")
+        refused = run(*base, "--output", output, self.path / "app")
+        self.assertIn(b"hard-float ARM ELF", refused.stderr)
+        made = run(*base, "--output", output, folder / "native")
+        self.assertEqual(made.returncode, 0, made.stderr)
+        args = (self.path / "key.pub", "test", "demo-1")
+        entrynav2 = (VERIFY, "--platform", "linux3.12-armv7hf")
+        self.assertEqual(run(*entrynav2, output, *args).returncode, 0)
+        self.assertEqual(run(VERIFY, output, *args).returncode, 1)  # an NBT EVO manager
+        self.assertEqual(run(*entrynav2, self.good, *args).returncode, 1)  # the NBT EVO's own program
+
     def test_prepare_bundle_uses_only_verified_release(self):
         output = self.path / "bundle"
         args = ("python3", BUNDLE, "--app", "test", "--compat", "demo-1",

@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "nbt/gui/screen_window.hpp"
+#include "screen_gles.hpp"
 
 #include "nbt/display/layer_manager.hpp"
+#include "nbt/platform/unit.hpp"
+#if NBT_WAL_DISPLAY
+#include "nbt/app/video_kd.hpp"
+#endif
 
 #include <errno.h>
 #include <new>
@@ -13,7 +18,13 @@ namespace gui {
 
 ScreenWindow::ScreenWindow()
     : context_(NULL), window_(NULL), buffers_(), pixels_(), stale_(), bufferCount_(0), canvas_(),
-      frame_(), target_(), scale_(1), offsetX_(0), offsetY_(0), visible_(false), surface_(0) {
+      frame_(), target_(), scale_(1), offsetX_(0), offsetY_(0), visible_(false), headless_(false),
+      surface_(0)
+#if NBT_WAL_DISPLAY
+      ,
+      kd_(), deadline_(), kdShown_(false)
+#endif
+{
 }
 
 ScreenWindow::~ScreenWindow() {
@@ -29,6 +40,15 @@ core::Status ScreenWindow::open(int width, int height, int surface, bool alpha, 
     }
     if (width <= 0 || height <= 0 || width > 4096 || height > 4096 || surface < 0) {
         return core::Status::error(EINVAL, "invalid window size");
+    }
+    if (platform::unit().screen == platform::kWal) {
+#if NBT_WAL_DISPLAY
+        if (display::walScreen() && surface && !alpha &&
+            openKd(width, height, surface, density).ok()) {
+            return core::Status();
+        }
+#endif
+        return openHeadless(width, height);
     }
     // A surface window fills the panel, its source and destination regions
     // equal, as NBT-AAD's windows do: LayerManager scaling is unproven on the
@@ -82,15 +102,22 @@ core::Status ScreenWindow::open(int width, int height, int surface, bool alpha, 
         screen_set_window_property_iv(window_, NBT_SCREEN_PROPERTY_FORMAT, &format) ||
         screen_set_window_property_iv(window_, NBT_SCREEN_PROPERTY_BUFFER_SIZE, size) ||
         screen_set_window_property_iv(window_, NBT_SCREEN_PROPERTY_SIZE, size)) {
-        close();
-        return core::Status::fromErrno("screen window creation failed");
+        const core::Status failure = core::Status::fromErrno("screen window creation failed");
+        close(); // destroying the partial window can overwrite errno
+        const int code = failure.code();
+        // Reuse the single-buffer fallback once, without another LayerManager wait.
+        if (buffers == 2 && (code == EBUSY || code == EAGAIN || code == EINTR)) {
+            return open(askedWidth, askedHeight, surface, alpha, windowWidth, windowHeight, density,
+                        1);
+        }
+        return failure;
     }
     target_.width = static_cast<size_t>(windowWidth);
     target_.height = static_cast<size_t>(windowHeight);
     core::Status status = openBuffers(buffers);
     if (!status.ok() && buffers == 2) { // Screen may refuse a second buffer: one, as before
         close();
-        return open(askedWidth, askedHeight, surface, alpha, panelWidth, panelHeight, density, 1);
+        return open(askedWidth, askedHeight, surface, alpha, windowWidth, windowHeight, density, 1);
     }
     if (!status.ok()) {
         close();
@@ -102,6 +129,24 @@ core::Status ScreenWindow::open(int width, int height, int surface, bool alpha, 
     offsetX_ = (target_.width - frame_.width * scale_) / 2;
     offsetY_ = (target_.height - frame_.height * scale_) / 2;
     surface_ = surface;
+    return core::Status();
+}
+
+core::Status ScreenWindow::openHeadless(int width, int height) {
+    frame_.width = static_cast<size_t>(width);
+    frame_.height = static_cast<size_t>(height);
+    frame_.stride = frame_.width * 4;
+    frame_.bytes = frame_.stride * frame_.height;
+    canvas_.reset(new (std::nothrow) unsigned char[frame_.bytes]);
+    if (!canvas_) {
+        frame_ = Frame();
+        return core::Status::error(ENOMEM, "no memory for the window's frame");
+    }
+    memset(canvas_.get(), 0, frame_.bytes);
+    frame_.pixels = canvas_.get();
+    target_.width = frame_.width;
+    target_.height = frame_.height;
+    headless_ = true;
     return core::Status();
 }
 
@@ -163,6 +208,14 @@ void ScreenWindow::copy(const Area &area, unsigned char *pixels) {
 }
 
 core::Status ScreenWindow::post(const Area *changed) {
+#if NBT_WAL_DISPLAY
+    if (kd_) {
+        return postKd(changed);
+    }
+#endif
+    if (headless_ && canvas_) {
+        return core::Status();
+    }
     if (!window_ || !bufferCount_ || !canvas_) {
         return core::Status::error(EBADF, "screen window is closed");
     }
@@ -212,6 +265,15 @@ core::Status ScreenWindow::post(const Area *changed) {
 }
 
 core::Status ScreenWindow::setVisible(bool visible) {
+#if NBT_WAL_DISPLAY
+    const bool walWindow = kd_.get() != NULL; // shown by display::show(), as a surface window
+#else
+    const bool walWindow = false;
+#endif
+    if (headless_ || walWindow) {
+        visible_ = visible;
+        return core::Status();
+    }
     if (!window_) {
         return core::Status::error(EBADF, "screen window is closed");
     }
@@ -227,6 +289,10 @@ void ScreenWindow::close() {
     if (window_ && visible_) {
         (void)setVisible(false);
     }
+#if NBT_WAL_DISPLAY
+    closeKd();
+#endif
+    headless_ = false;
     surface_ = 0;
     if (window_) {
         (void)screen_destroy_window(window_);

@@ -25,6 +25,10 @@ typedef struct {
      * the exit gets NBT_PROCESS_EXIT_GRACE_MS from closed_ms. */
     int closed;
     uint64_t closed_ms;
+    /* The last nbt_process_poll, and how long before it nobody had looked, when
+     * that was more than NBT_PROCESS_AWAY_MS (else 0). */
+    uint64_t looked_ms;
+    uint64_t away_ms;
 } nbt_process;
 
 #define NBT_PROCESS_FAULT_NOT_READY 1 /* no ready byte within 5 s */
@@ -53,10 +57,10 @@ int nbt_process_start_host(nbt_fs *fs, const char *app, char *const *environment
  * and kept by the caller: status fd 5, most fd 6, gamepad fd 7, controller
  * fd 8, hold fd 9, diag fd 10 companion fd 11, touch fd 12, mic fd 13,
  * someip fd 14, dsi fd 15, accessory fd 16, wifi fd 17, spp fd 18, tap
- * fd 19 and capture fd 20 (docs/app-bridge.md). */
+ * fd 19, capture fd 20 and HUD fd 21 (docs/app-bridge.md). */
 typedef struct {
     int status, most, gamepad, controller, hold, diag, companion, touch, mic, someip, dsi,
-        accessory, wifi, spp, tap, capture;
+        accessory, wifi, spp, tap, capture, hud;
     int service; /* 1: the application's service, holding service.lease instead of lease */
 } nbt_app_channels;
 int nbt_process_start_host_channels(nbt_fs *fs, const char *app, char *const *environment,
@@ -66,15 +70,23 @@ int nbt_process_start_host_channels(nbt_fs *fs, const char *app, char *const *en
  * the worker channel as fd 5 (`--worker-fd 5`); the caller keeps worker_fd. */
 int nbt_process_start_manager(nbt_fs *fs, unsigned slot, int worker_fd, nbt_process *child,
                               uint64_t now_ms);
-/* Returns 1 while running, 0 when exited, -1 on a contract or I/O failure. */
+/* A caller that was itself held up (the whole unit stood still, a slow disk, a
+ * call to iDrive) may look again before the child ran: more than this after its
+ * last look, the child's time limits start again. */
+#define NBT_PROCESS_AWAY_MS 1000u
+/* Returns 1 while running, 0 when exited, -1 on a contract or I/O failure. Call
+ * it several times a second, with the clock read just before. */
 int nbt_process_poll(nbt_process *child, uint64_t now_ms);
-/* Healthy: ready, heartbeating and holding its lease for NBT_HEALTHY_MS. An
- * update (application or manager) is confirmed once its process is healthy. */
+/* Healthy: ready, heartbeating and holding its lease for NBT_HEALTHY_MS (an
+ * application started with the car). An update is confirmed sooner, below. */
 #define NBT_HEALTHY_MS 10000u
 int nbt_process_healthy(const nbt_process *child, uint64_t now_ms);
 /* An application update's check is shorter: the previous version is kept
  * until it passes, and a start that fails does so in its first seconds. */
 #define NBT_UPDATE_CHECK_MS 3000u
+/* A manager update's check, ten seconds before 0.59.2: a release that cannot
+ * start or freezes shows it in the first seconds, a silent GUI after three. */
+#define NBT_MANAGER_CHECK_MS 5000u
 int nbt_process_healthy_for(const nbt_process *child, uint64_t now_ms, uint64_t for_ms);
 /* Sends `signal_number` to the child's process group when it leads one, else
  * to the child (as stop does); 0 or -1 with errno. */

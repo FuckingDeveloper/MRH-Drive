@@ -46,7 +46,7 @@ stateDiagram-v2
 - **HmiMain3D's process entry** has `OnTerminate IGNORE_ALL`, `MaxProcessRestarts
   0`, `FinalAction IGNORE` and `<Shutdown>IGNORE</Shutdown>`: the process manager
   neither restarts it nor acts when it ends, and stopping its package leaves it
-  running.
+  running. The watchdog does ([When iDrive ends](#when-idrive-ends)).
 - **Package requests** reach the process manager as a `devctl` on its resource
   manager `/dev/starter` (also used by the lifecycle manager `OnOffHuOmapApp`):
   `0x800c050f`, 12 bytes `{uint32 domain, uint32 package, uint32 command}`; the
@@ -65,6 +65,38 @@ effect at the next real start of the head unit. The launcher's `--restart-hmi`
 to 30 s for a new HmiMain3D, printing `HMI_RESTART ...` lines) and `--try-shim`
 remain for diagnosis only; `tests/test_hmi_restart.cpp` covers the sequence
 against a fake process manager.
+
+## When iDrive ends
+
+iDrive's program is started with a heartbeat of 10 s (`-h=10000`). The unit's watchdog
+(`watchdog5-omap`, `/dev/hbwatchdog`) and the head unit's watchdog handler watch it: when iDrive
+crashes or hangs, **the whole head unit restarts** some 10 s later, with a fault code for a
+watchdog reset, and iDrive starts once per start of the unit. A plugin that ends iDrive every
+time would therefore restart the head unit for ever. From the unit's files; the 10 s have not
+been measured in a car.
+
+**The plugin's guard** ends that (NBT EVO; `src/storage/start_guard.cpp`,
+`plugin/plugin_life.cpp`; the EntryNav2 has its own, [entrynav2.md](entrynav2.md)):
+
+- The plugin writes each start of iDrive to `state/manager/idrive-start` as iDrive creates it. The
+  start is *proven*, and the file removed, after two minutes or when iDrive stops by itself.
+- Until then the launcher runs beside iDrive (`--watch-idrive`, `src/launcher/idrive_watch.cpp`).
+  iDrive's process gone for 3 s, or the plugin's poll silent for 5 s, is written to
+  `idrive-crashed` at once, before the watchdog acts; a poll that comes back takes it back.
+- Two crashes in a row: the next start goes without the plugin's work, and iDrive's environment
+  file is removed, so the start after it is without the capture shim as well. That start tries the
+  plugin again. It crashes too: the plugin stays off.
+- Off ends with an installation, with the installer's Update, or with another plugin
+  (`--refresh-setup`, `SETUP`). `--plugin-status` says `paused-after-crashes` or
+  `off-after-crashes`, and the installer explains it at Connect.
+- A start that ended with nothing noted is nearly always the ignition. It decides nothing; only ten
+  starts in a row without a proven one, or five with one crash, give a single start without the
+  plugin, for a crash that could not be noted.
+
+The install's load and live tests ([input-capture.md](input-capture.md)) try the capture shim
+before iDrive has it. The plugin runs in iDrive only, so nothing but iDrive's own starts can try
+it. Tests: `tests/test_start_guard.cpp`, `tests/test_plugin_life.cpp`; the simulator's
+`tests/verify_start_guard.py` crashes the unit's own iDrive.
 
 ## The environment file
 

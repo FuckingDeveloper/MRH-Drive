@@ -5,6 +5,7 @@
 #define NBT_GUI_UI_VIEW_HPP
 
 #include "nbt/bridge.h"
+#include "nbt/fs.h"
 #include "nbt/gui/telemetry.hpp"
 
 #include <stddef.h>
@@ -24,9 +25,10 @@ static const size_t kItemTextMax =
 /* Display columns of a line before a long reason wraps (ViewBuilder). */
 static const size_t kWrapColumns = 52;
 static const size_t kLines = 6;
-static const size_t kAppsMax = 16;
+static const size_t kAppsMax = NBT_APP_LIST_MAX;
 static const size_t kItems = kAppsMax + 3;
 static const size_t kModalItems = 2;
+static const size_t kValueMax = 95; // what a row says at its right end
 
 enum Screen {
     Loading,
@@ -110,6 +112,8 @@ struct UiView {
     size_t lineCount;
     char items[kItems][kItemTextMax + 1];
     unsigned char itemStyle[kItems];
+    unsigned char itemFlags[kItems];       // ui::ItemFlag bits
+    char itemValue[kItems][kValueMax + 1]; // at a row's right end: a section's settings
     size_t itemCount;
     size_t focus;
     int busy;
@@ -122,6 +126,28 @@ struct UiView {
      * the lines centred, a spinner under them turned to `spinAngle` degrees. */
     int spinner;
     int spinAngle;
+    unsigned char waitIcon; // over such a wait's lines: the starting application's icon
+    /* What moves by itself (screen_motion.hpp): how deep in the menus the
+     * screen is (a deeper one comes in from the right), how long the focused
+     * application must still be held to be picked up (0: not held), and how
+     * much time is left before the screen closes (0-100; -1: it stays). */
+    int depth;
+    unsigned holdMs;
+    bool holdWarn;
+    int countdown;
+    char toast[kTextMax + 1];
+    char hint[kTextMax + 1];
+    bool confirmCard;
+    bool resultLaunch;
+    bool successArt;
+    // Compact visual snapshot for Status and GamepadTest custom cards.
+    bool padConnected;
+    int8_t padLx, padLy, padRx, padRy;
+    uint8_t padLt, padRt;
+    uint16_t padButtons;
+    uint8_t padFamily;
+    bool statusOk[4];
+    char statusVersion[24];
     int theme;            // a model::Theme: the palette (theme.hpp)
     int phoneLink;        // a PhoneLink
     bool appViewSelector; // last two logical items: Settings and the view selector
@@ -160,6 +186,7 @@ struct UiView {
     bool showsOrbitRoad() const;
     bool valid() const;
     void setErrorMessage(const char *message);
+    void setLoadingMessage(const char *message);
     bool operator==(const UiView &other) const;
     bool operator!=(const UiView &other) const {
         return !(*this == other);

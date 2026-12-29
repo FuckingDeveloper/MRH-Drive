@@ -22,7 +22,8 @@ unsigned diagPermissions(const char *text) {
     for (unsigned i = 0; i < policy.count; ++i) {
         classes |= policy.rules[i].classes;
     }
-    out |= (classes & (NBT_DIAG_READ | NBT_DIAG_CODES)) ? NBT_PERM_ENGINE : 0u;
+    out |=
+        (classes & (NBT_DIAG_READ | NBT_DIAG_CODES | NBT_DIAG_MHD_MONITOR)) ? NBT_PERM_ENGINE : 0u;
     out |= (classes & NBT_DIAG_CLEAR) ? NBT_PERM_CLEAR : 0u;
     out |= (classes & NBT_DIAG_CONTROL) ? NBT_PERM_CONTROL : 0u;
     return out | ((classes & NBT_DIAG_DRIVE) ? NBT_PERM_DRIVE : 0u);
@@ -72,6 +73,7 @@ unsigned nbt_permissions(const nbt_bridge_requirement *bridge) {
     // Copies of what control units send on the car's Ethernet: as MOST reads.
     out |= declares(bridge, "tap") ? NBT_PERM_MOST_READ : 0u;
     // Copies of what iDrive shows in its favourites bar: as car data.
+    out |= declares(bridge, "hud") ? NBT_PERM_MOST_SEND : 0u;
     out |= declares(bridge, "capture") ? NBT_PERM_CAR_DATA : 0u;
     out |= declares(bridge, "diag") ? diagPermissions(bridge->diag) : 0u;
     return out | (declares(bridge, "most") ? mostPermissions(bridge->most) : 0u);

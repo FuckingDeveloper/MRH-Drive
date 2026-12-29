@@ -2,7 +2,9 @@
 #include "nbt/gui/ui_controller.hpp"
 
 #include "nbt/core/secure.hpp"
+#include "nbt/gui/app_icons.hpp"
 #include "nbt/gui/files_ui.hpp"
+#include "nbt/gui/phone_ui.hpp"
 #include "nbt/gui/settings_sections.hpp"
 #include "nbt/gui/shortcut_ui.hpp"
 #include "nbt/gui/view_builder.hpp"
@@ -60,8 +62,12 @@ void UiController::go(Screen nextScreen) {
         stopNote[0] = 0;
     }
     screen = nextScreen;
+    appIconsRefresh();
+    ++viewSerial;
     focus = 0;
     holding = 0;
+    resetOrderConfirm = false;
+    resetOrderFocus = 0;
 }
 
 void UiController::mainMenu(size_t index) {
@@ -113,6 +119,9 @@ void UiController::leaveSession(const char *msg) {
 void UiController::showResult(const char *msg, const char *detailText, int kind) {
     go(Result);
     resultKind = kind;
+    resultSinceMs = clockMs;
+    resultStay = 0;
+    resultInstalled = false; // set by the installation that shows it
     ViewBuilder::formatText(message, sizeof(message), "%s", msg);
     ViewBuilder::formatText(detail, sizeof(detail), "%s", detailText ? detailText : "");
 }
@@ -141,8 +150,9 @@ size_t UiController::itemCount() const {
         return settingIndex < settings.count ? settings.items[settingIndex].choice_count : 0;
     case LanguagePick: // Automatic, then each language
         return 1 + model::kLanguageCount;
-    case Pairing:
     case Result:
+        return resultCanLaunch() ? 2u : 1u;
+    case Pairing:
     case Error:
     case Status: // Test the gamepad
         return 1;
@@ -157,9 +167,9 @@ size_t UiController::itemCount() const {
     case Review: // a batch's rows, Cancel, then Install all once listed
         return inBatch() ? batchRows() + (batch.count ? 2u : 1u) : 2u;
     case PairMethod:
-        return 4;
+        return pairMethodCount(*this);
     case Phones:
-        return phoneCount + 1;
+        return phoneCount;
     case SettingsSections:
         return kSettingsSections + (appMenu.enabled() ? 1u : 0u);
     case Shortcuts:
@@ -172,8 +182,9 @@ size_t UiController::itemCount() const {
 
 bool UiController::inputBusy() const {
     auto blocks = [this](int kind) {
-        const bool background = screen == Apps && (kind == R_RUNNING || kind == R_SERVICES ||
-                                                   kind == R_PHONE_STATUS || kind == R_STATUS);
+        const bool background =
+            screen == Apps && (kind == R_RUNNING || kind == R_SERVICES || kind == R_HIDDEN ||
+                               kind == R_PHONE_STATUS || kind == R_STATUS);
         return kind != R_NONE && !background;
     };
     return blocks(queued) || blocks(outstanding);
@@ -195,6 +206,7 @@ core::Status UiController::init(const char *interfaceValue, unsigned portNumber)
     memset(message, 0, sizeof(message));
     memset(detail, 0, sizeof(detail));
     memset(notice, 0, sizeof(notice));
+    resetTransientState();
     settings = nbt_settings();
     status = WorkerStatus();
     review = WorkerStatus();
@@ -248,30 +260,6 @@ core::Status UiController::pairingLink(core::Span<char> output) const {
     return wifiCodeText(wifiSsid, wifiPass.data(), output);
 }
 
-void UiController::logChanges() {
-    if (screen != loggedScreen) {
-        nbt_logf("screen %s -> %s%s%s", screenName(loggedScreen), screenName(screen),
-                 message[0] ? ": " : "", message);
-        loggedScreen = screen;
-    }
-    if (screen == Pairing && connected != loggedConnected) {
-        nbt_logf(connected ? "paired phone upload received" : "pairing started");
-        loggedConnected = connected;
-    } else if (screen != Pairing) {
-        loggedConnected = 0;
-    }
-}
-
-void UiController::handoverFailed() {
-    appRun = 0;
-    launching[0] = 0;
-    textf(message, sizeof(message), T_APP_NOT_SHOWN, target);
-}
-
-void UiController::setNotice(const char *value) {
-    ViewBuilder::formatText(notice, sizeof(notice), "%s", value ? value : "");
-}
-
 bool UiController::installing() const {
     return screen == Progress || outstanding == R_APPROVE || queued == R_APPROVE;
 }
@@ -305,6 +293,10 @@ int UiController::readInputFd(int fd, bool apply) {
         ++count;
         nbt_logf("input %s%s", name, apply ? "" : " (ignored: hidden)");
         if (!apply) {
+#if NBT_WAL_DISPLAY
+            ignoredBack = ignoredBack || byte == NBT_INPUT_BACK;
+            ignoredMenu = ignoredMenu || byte == NBT_INPUT_HOME;
+#endif
             continue;
         }
         if (byte == NBT_INPUT_UP || byte == NBT_INPUT_DOWN || byte == NBT_INPUT_SELECT ||

@@ -7,15 +7,43 @@
 #include "nbt/log.h"
 #include "nbt/process/host_control.hpp"
 #include "nbt/process/host_signals.hpp"
+#include "nbt/process/wireless_log.hpp"
 #include "nbt/util.h"
 
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#ifdef NBT_TESTING
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#endif
 
 namespace nbt {
 namespace process {
+namespace {
+
+#ifdef NBT_TESTING
+/* Holds the loop up once, as a slow fsync or call would: when the file
+ * the variable `name` names appears, for the milliseconds it holds. */
+void stallForTests(const char *name) {
+    const char *path = getenv(name);
+    FILE *file = path && path[0] ? fopen(path, "r") : NULL;
+    if (!file) {
+        return;
+    }
+    unsigned ms = 0;
+    const bool read = fscanf(file, "%u", &ms) == 1;
+    fclose(file);
+    (void)unlink(path);
+    if (read && ms <= 60000) {
+        (void)poll(NULL, 0, static_cast<int>(ms));
+    }
+}
+#endif
+
+} // namespace
 
 bool AppHostSupervisor::advertiseCapability(bool enabled, off_t byte, bool &advertised) {
     if (!enabled || !child_.ready || advertised) {
@@ -72,14 +100,30 @@ int AppHostSupervisor::superviseLoop() {
         if (ready[1].revents) {
             output_.drain();
         }
+        wirelessLogDrain(output_.log());
         output_.log().syncDue();
+#ifdef NBT_TESTING
+        stallForTests("NBT_TEST_HOST_STALL");
+#endif
         channels_.poll(now, ready[0].revents);
-        bridge_.poll(now, child_.ready != 0);
+        bridge_.poll(now, child_.ready != 0, pause_.paused());
         mixerHold_.poll(now);
         heldTouch_.setOwned(bridge_.onScreen());
         channels_.setHeld(bridge_.onScreen());
+        // The heartbeat's clock, read after the steps above, which can block
+        // (a call to iDrive's MOST service, a slow disk): a heartbeat is dated
+        // when it is read. Car, 0.40.4 to 0.44.0: bytes that came while the
+        // host was held up were dated before it, and applications were stopped
+        // as silent.
+        if (nbt_monotonic_ms(&now)) {
+            return 1;
+        }
         pause_.hold(child_, now);
         const int status = nbt_process_poll(&child_, now);
+        if (child_.away_ms) {
+            nbt_logf("host %s: away %llu ms; the application's time limits start again", app_,
+                     static_cast<unsigned long long>(child_.away_ms));
+        }
         if (status != 1) {
             if (status) {
                 nbt_logf("host %s: contract broken; stopping", app_);
@@ -114,23 +158,30 @@ int AppHostSupervisor::superviseLoop() {
             !advertiseCapability(canStatus_, 3, statusAdvertised_)) {
             return 1;
         }
-        const bool pauseNow = takePause() && !service_;
+        // Asked while it still starts (MENU pressed meanwhile): paused once ready.
+        const bool pauseNow = !service_ && child_.ready && takePause();
+        // Read once, for the resume and the forward: a show that comes while it is being
+        // paused stays for the next turn. Read again below, it was forwarded to an
+        // application that stayed stopped.
+        const bool showNow = takeShow();
         const int step =
-            pause_.service(app_, child_, channels_, output_.log(), now, pauseNow, showPending());
+            pause_.service(app_, child_, channels_, output_.log(), now, pauseNow, showNow);
+#ifdef NBT_TESTING
+        if (pauseNow) {
+            stallForTests("NBT_TEST_PAUSE_STALL");
+        }
+#endif
         if (step) {
             if (step > 0) {
                 stopHost(); // paused for 2 minutes
             }
             return step > 0 ? 0 : 1;
         }
-        if (showPending()) {
-            showDone();
-            if (advertised_) {
-                if (kill(child_.pid, SIGUSR1) && errno != ESRCH) {
-                    return 1;
-                }
-                nbt_logf("host %s: show forwarded", app_);
+        if (showNow && advertised_) {
+            if (kill(child_.pid, SIGUSR1) && errno != ESRCH) {
+                return 1;
             }
+            nbt_logf("host %s: show forwarded", app_);
         }
     }
     return 0;

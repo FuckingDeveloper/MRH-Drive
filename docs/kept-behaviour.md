@@ -1,0 +1,66 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+# Kept behaviour
+
+What a driver relies on, and the test that fails when it breaks. Every regression a
+driver met gets a row with its fix, and so does every new feature that others can break
+(input, sound, focus, screen). `tests/test_release_gates.py` fails when a row's test is
+gone; the last release's own tests run against every change (docs/manager-release.md,
+"Gates").
+
+| What a driver does | Broke in | Test |
+| --- | --- | --- |
+| Changes the volume of a guidance prompt over an application's sound | 0.31.3 to 0.55.1 | `tests/test_capture.cpp: test_table_told_guidance` |
+| Installs an older version of an application | 0.20.2 to 0.54.3 | `tests/test_transaction.py: test_an_older_version_from_the_phone_is_reviewed_and_installed` |
+| Presses Open after installing | 0.46.0 to 0.47.1 | `tests/test_ui.cpp: test_open_after_install` |
+| Clears fault codes while parked | until 0.40.3 | `tests/test_app_host.py: test_bridge_19_diag_control_waits_for_parked_unless_drive` |
+| Uses the menu on an NBT without it flickering | 0.50.1 | `tests/test_car_screen.py: test_idrive_renumbering_moves_the_menu_without_hiding_it` |
+| Runs the display test without upsetting the display | 0.55.4, 0.56.0 | `tests/test_display_probe.py: test_a_lock_only_config_never_gets_a_window`, `tests/test_display_probe.py: test_nothing_is_shown_when_no_swap_is_accepted` |
+| Opens App Manager on an NBT whose lockable display config has no client API and keeps iDrive visible | 0.57.0 | `tests/test_car_screen.py: test_lock_only_config_tries_gles_and_stays_headless_if_unavailable` |
+| Keeps iDrive's main menu after the setting of 0.47.0 | 0.47.0 | `tests/test_setup_refresh.py: test_main_menu_xml_of_0_47_0_goes_back_to_the_release` |
+| Uses the manager when the unit stood still for seconds | until 0.55.0 | `tests/test_manager_stage.py: test_gui_heartbeat_loss_records_stage_and_fault_in_crash_report`, `tests/test_layer_manager.py: test_gui_keeps_its_heartbeat_while_layer_manager_is_slow` |
+| Uses the manager while LayerManager's tool is slow to end, or gives no answer | 0.53.0 to 0.57.1 | `tests/test_layer_manager.py: test_gui_keeps_its_heartbeat_while_a_tool_takes_4_s_to_end`, `tests/test_layer_manager.py: test_gui_stays_and_closes_while_every_tool_takes_4_s_to_end`, `tests/test_layer_manager.py: test_a_tool_that_never_ends_is_ended_and_the_gui_stays`, `tests/test_layer_manager.py: test_no_answer_about_its_window_does_not_take_the_manager_off_the_panel` |
+| Closes the manager; it is not started again | until 0.57.1 | `tests/test_manager_stage.py: test_worker_ending_before_the_gui_at_a_close_is_a_close`, `tests/test_manager_stage.py: test_worker_gone_under_a_gui_that_runs_on_is_the_workers_failure` |
+| Touches an application; iDrive behind it hears nothing | until 0.55.0 | `tests/test_layer_manager.py: test_finger_on_an_app_without_touch_never_reaches_idrive` |
+| Touches iDrive again after leaving an application | | `tests/test_layer_manager.py: test_idrive_has_its_touches_back_over_an_app_without_touch` |
+| Presses MENU just as an application opens | until 0.55.2 | `tests/test_layer_manager.py: test_app_is_paused_when_menu_comes_as_it_gets_the_panel` |
+| Presses OPTION with an application open | until 0.39 | `tests/test_capture.cpp: test_option_keep` |
+| Presses BACK in the manager and in an application | | `tests/test_hmi_hold.cpp: test_back_is_held_and_exit_releases`, `tests/test_capture.cpp: test_back_keep` |
+| Presses MENU, MEDIA or another button of iDrive: iDrive comes up | | `tests/test_hmi_hold.cpp: test_hard_key_steps_aside`, `tests/test_capture.cpp: test_key_for_idrive` |
+| Reverses, then has the application back | until 0.35 | `tests/test_app_return.cpp: test_reverse`, `tests/test_app_return.cpp: test_late_camera` |
+| Takes a call, then has the application back | until 0.35 | `tests/test_app_return.cpp: test_call_after_the_screen` |
+| Has an application back after a call or the reverse camera on NBT, wherever its frame was | until 0.57.4 | `tests/test_display_deadline.cpp: test_a_pause_is_not_the_frames_time` |
+| Accepts or ends a call with the knob, moves a camera view with it, then has the application back | 0.55.0 to 0.57.1 | `tests/test_capture_shim.py: test_a_call_handled_with_the_controller_brings_the_application_back`, `tests/test_app_return.cpp: test_call_handled_with_the_knob`, `tests/test_app_return.cpp: test_push_just_before_a_call`, `tests/test_app_return.cpp: test_camera_with_a_tilt` |
+| Opens an application again at the moment it is set aside for iDrive | until 0.57.4 | `tests/test_app_host.py: test_a_show_asked_while_it_is_being_paused_is_not_lost` |
+| Has the menu and the application on an NBT while another program asks for its windows | until 0.57.4 | `tests/test_car_screen.py: test_two_programs_asking_at_once_are_told_apart`, `tests/test_car_screen.py: test_the_menu_is_shown_while_another_program_asks` |
+| Presses MENU or NAV during a call and stays in iDrive | | `tests/test_app_return.cpp: test_menu_during_a_call`, `tests/test_capture.cpp: test_native_key_class` |
+| Presses a number key for the screen iDrive is on already (CarPlay) in an application opened over it: iDrive shows | 0.57.0, 0.57.1 | `tests/test_hmi_hold.cpp: test_phone_show_number_key`, `tests/test_capture.cpp: test_number_keys` |
+| Touches an application after iDrive took its focus for a moment | until 0.57.1 | `tests/test_layer_manager.py: test_shown_app_has_its_touch_back_after_a_pause` |
+| Goes to iDrive on purpose and stays there | | `tests/test_app_return.cpp: test_driver_choice` |
+| Has the navigation hint of an application back after a pause | | `tests/test_app_host.py: test_display_guidance_returns_after_a_pause` |
+| Sees the volume bar over the manager and an application | | `tests/test_layer_manager.py: test_volume_osd_overlays_manager_and_app_and_auto_clears`, `tests/test_car_screen.py: test_the_volume_bar_is_drawn_over_the_menu` |
+| Holds BACK to leave an application that hangs | | `tests/test_layer_manager.py: test_gui_forced_escape_on_held_back_stops_hung_app` |
+| Opens the manager while a phone, a cable or neither is there | | `tests/test_phone_usb_lifecycle.py: test_unavailable_usb_does_not_block_manager`, `tests/test_ui.cpp: test_idle_usb_does_not_block_menu` |
+| Opens the manager from the phone and with a shortcut button | | `tests/test_hmi_hold.cpp: test_phone_open`, `tests/test_shortcut.py: test_a_press_opens_the_manager_or_brings_the_application_back` |
+| Closes an NBT's menu with BACK or MENU | | `tests/test_car_screen.py: test_back_closes_a_manager_shown_with_no_window`, `tests/test_car_screen.py: test_menu_closes_a_manager_shown_with_no_window` |
+| Updates everything at once from the phone | | `tests/test_transaction.py: test_an_update_batch_is_reviewed_once_as_a_list` |
+| Updates with a small file; when the car cannot use it, the full one installs in its place | | `tests/test_patch.py: test_a_patch_the_car_cannot_use_is_answered_with_a_request_for_the_full_package`, `tests/test_patch.py: test_update_all_goes_on_after_a_patch_that_did_not_fit`, `tests/test_phone_manager_update.py: test_a_patch_the_car_cannot_use_asks_for_the_full_release` |
+| Keeps the installed version, its files and icon when power goes during an update with a small file | | `tests/test_patch.py: test_every_interrupted_step_restores_the_previous_version` |
+| Updates the manager; a bad update goes back by itself | | `tests/test_manager_stage.py: test_signed_initial_update_and_rollback` |
+| Removes an application and nothing else | | `tests/test_app_provision.py: test_uninstall_removes_everything_of_the_application_only` |
+| Opens the manager whatever an application left on the car (a 17th application, a broken profile or record), and updates it | 0.46.0 to 0.47.1 | `tests/test_bad_state.py: test_more_applications_than_the_list_holds`, `tests/test_bad_state.py: test_a_profile_that_is_a_symbolic_link`, `tests/test_bad_state.py: test_installed_records_that_cannot_be_read`, `tests/test_bad_state.py: test_an_interrupted_update_left_behind` |
+| Opens the manager when phones cannot be served or the disk is full | | `tests/test_bad_state.py: test_a_phones_folder_others_may_write`, `tests/test_bad_state.py: test_a_restart_count_that_cannot_be_cleared` |
+| Keeps the manager open when the worker answers something the menu cannot read | 0.46.0 to 0.47.1 | `tests/test_manager_gui.py: test_gui_keeps_a_worker_whose_answer_it_cannot_read`, `tests/test_session.cpp: test_a_failed_command_is_answered_and_the_worker_goes_on` |
+| Closes the manager without a crash report | | `tests/test_bad_state.py: test_the_gui_closing_its_channel_is_no_failure` |
+| Uses the number keys as a game's controls | | `tests/test_controller_feed.cpp`, `tests/test_capture_shim.py: test_active_shim_suppresses_expires_and_escapes` |
+| Chooses Wi-Fi on Add phone when the car's Wi-Fi does not start: told so, and what to do | 0.29.0 to 0.57.1 | `tests/test_ui.cpp: test_wifi_pairing_failure_is_said`, `tests/test_ui.cpp: test_add_phone_refusals_change_the_screen` |
+| Reads an error shown after an install: it stays until OK | 0.44.0 to 0.57.1 | `tests/test_ui.cpp: test_error_result_after_an_install_stays` |
+| Stops an application after a phone's package was rejected: no "Cannot stop" | 0.54.1 to 0.57.1 | `tests/test_ui.cpp: test_stop_after_a_rejected_package` |
+| Pairs over Wi-Fi with a car whose Wi-Fi name is not plain ASCII | until 0.57.1 | `tests/test_ui.cpp: test_wifi_name_beyond_ascii` |
+| Sees on Add phone that a unit has no USB pairing | | `tests/test_ui.cpp: test_pairing_connection_mode` |
+| Keeps the menu on a head unit that stood still for seconds: no restart, no crash report | until 0.57.1 | `tests/test_transaction.py: test_a_unit_that_stood_still_is_not_a_silent_worker` |
+| Opens the manager although an interrupted change left something in the next activation record's place | until 0.57.2 | `tests/test_manager_store.py: test_a_leftover_next_record_does_not_keep_the_manager_closed` |
+| Is told on the car screen when more applications are installed than the list shows | | `tests/test_ui.cpp: test_hidden_applications`, `tests/test_app_provision.py: test_more_applications_than_are_listed` |
+| Has an iDrive that starts, whatever the manager's plugin does to it: off after three crashes, never after short trips, on again with an update | until 0.57.4 | `tests/test_start_guard.cpp: testCrashes`, `tests/test_start_guard.cpp: testShortTrips`, `tests/test_plugin_life.cpp: testGuard`, `tests/test_setup_refresh.py: test_a_plugin_off_after_crashes_works_again_once_updated` |
+| Keeps Night vision order, pins and distinct recent apps across a restart with a full list | | `tests/test_app_menu.cpp: fullProfile` |
+| Keeps Night vision idle preferences and wakes the road with the first input | | `tests/test_app_menu.cpp: nightProfile`, `tests/test_app_menu.cpp: idleHome` |
+| Can run a Bridge 1.26 application with its preferences intact after an update | | `tests/test_transaction.py: test_bridge_126_package_keeps_number_keys_on_update` |

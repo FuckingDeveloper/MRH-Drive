@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "nbt/storage/path_policy.hpp"
 
+#include "nbt/display/wal.hpp"
 #include "nbt/package.h"
 #include "nbt/util.h"
 
@@ -59,6 +60,8 @@ const KindPath kManagerPaths[] = {
     {NBT_FS_PHONE_USB_APPLE_NEXT, "state/manager/phone-usb-apple.next"},
     {NBT_FS_PHONE_USB_ONLY, "state/manager/phone-usb-only"},
     {NBT_FS_PHONE_USB_ONLY_NEXT, "state/manager/phone-usb-only.next"},
+    {NBT_FS_PHONE_CONNECTION, "state/manager/phone-connection"},
+    {NBT_FS_PHONE_CONNECTION_NEXT, "state/manager/phone-connection.next"},
     {NBT_FS_MANAGER_CONTROLLER_CONFIG, "manager/controller.conf"},
     {NBT_FS_MANAGER_CONTROLLER_CONFIG_NEXT, "manager/controller.conf.next"},
     {NBT_FS_MANAGER_LANGUAGE, "manager/language"},
@@ -73,7 +76,11 @@ const KindPath kManagerPaths[] = {
     {NBT_FS_MANAGER_THEME, "manager/theme"},
     {NBT_FS_MANAGER_THEME_NEXT, "manager/theme.next"},
     {NBT_FS_MANAGER_MOTION, "manager/motion"},
+    {NBT_FS_MANAGER_HUD, "manager/hud"},
+    {NBT_FS_MANAGER_LAYOUT, "manager/hud-layout"},
     {NBT_FS_MANAGER_MOTION_NEXT, "manager/motion.next"},
+    {NBT_FS_MANAGER_HUD_NEXT, "manager/hud.next"},
+    {NBT_FS_MANAGER_LAYOUT_NEXT, "manager/hud-layout.next"},
     {NBT_FS_REVIEW_PRESENTATION, "state/manager/presentation"},
     {NBT_FS_REVIEW_PRESENTATION_NEXT, "state/manager/presentation.next"},
     {NBT_FS_BATCH_RELEASE, "state/manager/batch-release.upload"},
@@ -81,14 +88,22 @@ const KindPath kManagerPaths[] = {
     {NBT_FS_MANAGER_NIGHT_NEXT, "manager/night-vision.next"},
     {NBT_FS_MANAGER_DOCK, "manager/dock"},
     {NBT_FS_MANAGER_DOCK_NEXT, "manager/dock.next"},
+    {NBT_FS_SESSION_REBUILT, "state/manager/session.rebuilt"},
     {NBT_FS_MANAGER_APP_MENU, "manager/app-menu"},
     {NBT_FS_MANAGER_APP_MENU_NEXT, "manager/app-menu.next"},
+    {NBT_FS_MANAGER_APP_HINTS, "manager/app-hints"},
+    {NBT_FS_MANAGER_APP_HINTS_NEXT, "manager/app-hints.next"},
+#if NBT_WAL_DISPLAY
+    {NBT_FS_MANAGER_DISPLAY, "manager/display"},
+    {NBT_FS_MANAGER_DISPLAY_NEXT, "manager/display.next"},
+#endif
     {NBT_FS_MANAGER_LOG, "manager/debug.log"},
     {NBT_FS_MANAGER_LOG_OLD, "manager/debug.log.1"},
     {NBT_FS_MANAGER_CRASH, "manager/crash.gui"},
     {NBT_FS_MANAGER_SELFTEST, "state/manager/selftest.txt"},
     {NBT_FS_MANAGER_SELFTEST_NEXT, "state/manager/selftest.txt.next"},
     {NBT_FS_MANAGER_BUNDLED, "state/manager/bundled.nbt"},
+    {NBT_FS_MANAGER_BUNDLED_MADE, "state/manager/bundled.made"},
     {NBT_FS_MANAGER_OPERATION_LOCK, "state/manager/operation.lock"},
     {NBT_FS_CAR_ID, "state/manager/car-id"},
     {NBT_FS_CAR_ID_NEXT, "state/manager/car-id.next"},

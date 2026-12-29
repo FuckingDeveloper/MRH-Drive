@@ -15,20 +15,24 @@ hex digits in ascending order, classes in this order.
 | --- | --- | --- |
 | `read` | `01` OBD current data (1.12), `22` read data, `2C 01/02/03` dynamic identifiers, `3E 00` tester present | |
 | `codes` | `19` read fault codes; OBD `03`, `07`, `0A` stored, pending and permanent fault codes (1.13) | |
+| `mhd-monitor` (1.24) | exactly `2C 88 01`: MHD's monitor block (`6C 88` and its data; a unit without MHD answers `7F 2C`) | |
 | `clear` | `14` clear fault codes | the car standing still |
 | `control` (1.9) | `2E` write data, `2F` input/output control, `31 01/02/03` routines | the car standing still |
 | `drive` (1.9) | lifts "standing still" from `clear` and `control` of the rule | with one of them |
 
 `clear` and `control` allow `10 01/03` (default and extended session), standing
 still too unless `drive`. Every other request is refused on the head unit:
-security access (`27`), resets (`11`), programming and transfers. Example:
-`12:read+codes+clear` (the engine). The install review lists what a policy
+security access (`27`), resets (`11`), programming and transfers; `read`
+never covers `2C 88 01`, nor `mhd-monitor` anything else. Examples:
+`12:read+codes+clear` (the engine), `12:read+mhd-monitor` (the engine's data
+and an MHD tune's monitor block). The install review lists what a policy
 allows as permissions ([permissions.md](permissions.md)).
 
 ## Wire
 
 AF_UNIX datagrams on `NBT_DIAG_FD=10` (`include/nbt/diag_wire.h`, copied into
-the SDK): one request, one reply, in order.
+the SDK): one request, one reply, in order. Applications with `runner` declare bridge
+1.26: before it, `nbt-runner` passed no diagnostics on.
 
 | | Bytes |
 | --- | --- |
@@ -69,8 +73,10 @@ the SDK): one request, one reply, in order.
   every 10 s). Each clear is logged.
 - No gateway (the search found none): the head unit's MOST diagnosis tunnel
   ([engine-diagnostics.md](engine-diagnostics.md)), when the car has one.
-  Replies say `via` 2. Requests of at most 16 bytes; a longer one, or a unit
-  the tunnel refuses, gets status 3 via 2 (each unit's refusal logged once).
+  Replies say `via` 2. Requests of at most 64 bytes are attempted (16 known to be
+  carried; longer ones, such as a 28-byte headlight routine start, are
+  the tunnel's to refuse); one over 64 bytes, or a unit the tunnel refuses,
+  gets status 3 via 2 (each unit's refusal logged once).
   "Busy" (31 21: still waiting for a unit's answer the application gave up
   on) is asked again every 200 ms within the request's time, 2 s at least.
   Which units it reaches depends on the car. The gateway is tried again once a

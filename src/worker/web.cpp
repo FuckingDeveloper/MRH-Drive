@@ -3,6 +3,7 @@
 
 #include "nbt/firewall.h"
 #include "nbt/log.h"
+#include "nbt/platform/unit.hpp"
 #include "nbt/worker/phone_network.hpp"
 
 #include <arpa/inet.h>
@@ -34,7 +35,8 @@ bool allowedInterface(const char *interfaceName) {
     if (!interfaceName) {
         return false;
     }
-    if (!strcmp(interfaceName, "uap0") || !strcmp(interfaceName, "wfd0")) {
+    if (!strcmp(interfaceName, "uap0") || !strcmp(interfaceName, "wfd0") ||
+        !strcmp(interfaceName, platform::unit().phoneWifi)) {
         return true;
     }
 #ifdef NBT_TESTING
@@ -48,7 +50,8 @@ bool allowedInterface(const char *interfaceName) {
 } // namespace
 
 WebServer::WebServer(Worker &worker)
-    : worker_(worker), appleSaved_(false), usbEnabled_(false), usbPaused_(false), nextUsbMs_(0),
+    : worker_(worker), appleSaved_(false), usbEnabled_(false), usbPaused_(false),
+      mode_(storage::ConnectionMode::Auto), nextModeMs_(0), usbModeBlocked_(false), nextUsbMs_(0),
       usbTarget_(), api_(worker), listeners_(), firewallMs_(0), via_(), targets_() {
     worker_.setHostStartHook(&WebServer::hostStarting, this);
     for (unsigned i = 0; i < kWebListeners; ++i) {
@@ -61,11 +64,17 @@ WebServer::WebServer(Worker &worker)
 }
 
 core::Status WebServer::listen(const char *interfaceName, unsigned port) {
+    if (!storage::connectionAllowsWifi(storage::PhoneStore(worker_.root()).connectionMode())) {
+        return core::Status::error(EACCES, "Wi-Fi phone access is off in Settings");
+    }
     return listeners_[0].fd.valid() ? core::Status::error(EINVAL, "invalid web listener")
                                     : open(0, interfaceName, port);
 }
 
 core::Status WebServer::listenAlso(const char *interfaceName, unsigned port) {
+    if (!storage::connectionAllowsWifi(storage::PhoneStore(worker_.root()).connectionMode())) {
+        return core::Status::error(EACCES, "Wi-Fi phone access is off in Settings");
+    }
     if (listeningOn(interfaceName)) {
         return core::Status::error(EINVAL, "invalid web listener");
     }
@@ -87,7 +96,7 @@ bool WebServer::listeningOn(const char *interfaceName) const {
 }
 
 core::Status WebServer::open(unsigned index, const char *interfaceName, unsigned port) {
-    if (port > 65535 || !allowedInterface(interfaceName)) {
+    if (!ready_ || port > 65535 || !allowedInterface(interfaceName)) { // no phone store: none
         return core::Status::error(EINVAL, "invalid web listener");
     }
     Listener &l = listeners_[index];

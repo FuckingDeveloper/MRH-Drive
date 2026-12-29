@@ -3,6 +3,7 @@
 
 #include "nbt/fs.h"
 #include "nbt/launcher/hmi_restart.hpp"
+#include "nbt/storage/start_guard.hpp"
 #include "nbt/util.h"
 
 #include <stddef.h>
@@ -35,6 +36,10 @@ const char *pluginStatusToken(PluginStatus status) {
         return "pending-restart";
     case PluginStatus::NotCoded:
         return "not-coded";
+    case PluginStatus::Paused:
+        return "paused-after-crashes";
+    case PluginStatus::Off:
+        return "off-after-crashes";
     }
     return "unknown";
 }
@@ -54,6 +59,16 @@ PluginStatus decidePluginStatus(bool pluginInstalled, bool hmiRunning, bool plug
         return PluginStatus::NotCoded;
     }
     return PluginStatus::PendingRestart;
+}
+
+PluginStatus guardedPluginStatus(PluginStatus status, const char *guardFolder) {
+    storage::StartRecord record;
+    if (status != PluginStatus::Loaded || !storage::guardRead(guardFolder, record)) {
+        return status;
+    }
+    return record.stage == storage::GuardOff       ? PluginStatus::Off
+           : record.stage == storage::GuardPassive ? PluginStatus::Paused
+                                                   : status;
 }
 
 namespace {
@@ -95,8 +110,11 @@ PluginStatus carPluginStatus(const char *hmiRoot) {
     return decidePluginStatus(installed != 0, hmi > 0, loaded, restarted, upLongEnough);
 }
 
-int pluginStatusReport(const char *hmiRoot, FILE *out) {
-    fprintf(out, "PLUGIN %s\n", pluginStatusToken(carPluginStatus(hmiRoot)));
+int pluginStatusReport(const char *root, const char *hmiRoot, FILE *out) {
+    char folder[NBT_PATH_MAX];
+    snprintf(folder, sizeof(folder), "%s/state/manager", root);
+    fprintf(out, "PLUGIN %s\n",
+            pluginStatusToken(guardedPluginStatus(carPluginStatus(hmiRoot), folder)));
     return 0;
 }
 

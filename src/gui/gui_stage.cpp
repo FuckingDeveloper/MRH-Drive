@@ -14,6 +14,8 @@ namespace {
 
 static const size_t kStageMax = 32;
 static const size_t kStageLineMax = 64;
+const char *volatile currentStep = "start";
+const char *volatile stoppedStep = NULL;
 
 bool stagePath(const char *root, char *out, size_t size) {
 #ifdef NBT_TESTING
@@ -29,15 +31,17 @@ bool stagePath(const char *root, char *out, size_t size) {
 #endif
 }
 
+// Words of [A-Za-z0-9_.()-] with one space between two ("closing.done
+// (run.frame)"), as the phone's scrub keeps a stage line.
 bool validStage(const char *stage, size_t length) {
-    if (!stage || !length || length > kStageMax) {
+    if (!stage || !length || length > kStageMax || stage[0] == ' ' || stage[length - 1] == ' ') {
         return false;
     }
     for (size_t i = 0; i < length; ++i) {
         const char c = stage[i];
         const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
                         (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '(' || c == ')' ||
-                        c == '-';
+                        c == '-' || (c == ' ' && stage[i - 1] != ' ');
         if (!ok) {
             return false;
         }
@@ -64,6 +68,20 @@ bool parsePid(const char *text, size_t size, size_t &offset, uint64_t &value) {
 }
 
 } // namespace
+
+void guiStep(const char *step) {
+    currentStep = step;
+}
+
+void guiStopped() {
+    if (!stoppedStep) {
+        stoppedStep = currentStep;
+    }
+}
+
+const char *guiStoppedIn() {
+    return stoppedStep;
+}
 
 void guiStageWrite(const char *root, pid_t pid, const char *stage) {
     if (pid <= 0 || !stage) {

@@ -5,11 +5,16 @@
 #include "nbt/core/secure.hpp"
 #include "nbt/core/system.hpp"
 #include "nbt/display/layer_manager.hpp"
+#include "nbt/display/wal.hpp"
+#include "nbt/gui/app_icons.hpp"
+#include "nbt/gui/gui_stage.hpp"
 #include "nbt/gui/selftest_ui.hpp"
 #include "nbt/gui/shortcut_ui.hpp"
 #include "nbt/gui/ui_renderer.hpp"
 #include "nbt/log.h"
 #include "nbt/most_input.h"
+#include "nbt/platform/build.hpp"
+#include "nbt/platform/unit.hpp"
 #include "nbt/ui/qr.hpp"
 
 #include <errno.h>
@@ -19,7 +24,7 @@
 
 namespace nbt {
 namespace gui {
-static const uint64_t kPreviewMs = 15000u, kHealthCheckMs = 45000u;
+static const uint64_t kPreviewMs = 15000u, kHealthCheckMs = 45000u, kQuietMs = 1000u;
 
 GuiSession::GuiSession()
     : config_(), client_(), channel_(client_), ui_(), view_(), shown_(), screen_(), volumeOsd_(),
@@ -27,7 +32,8 @@ GuiSession::GuiSession()
       touchApp_(), touchTarget_(), touchConnectMs_(0), touchSinceMs_(0), touchSequence_(0),
       touchResetPending_(false), touchFrames_(), touchTracker_(60, 24, 320), nowMs_(0),
       deadlineMs_(0), heartbeatMs_(0), backHoldMs_(0), pacer_(), inputFd_(-1), hidden_(true),
-      updating_(false), readySent_(false), closing_(false), closed_(false), exitReason_("error") {
+      updating_(false), readySent_(false), closing_(false), closed_(false), exitReason_("error"),
+      failedAt_(NULL) {
 }
 
 GuiSession::~GuiSession() {
@@ -101,6 +107,14 @@ core::Status GuiSession::startWorker() {
 
 int GuiSession::start(bool &workerStarted) {
     setStage("start.init");
+#if !NBT_EVO_ONLY // NBT EVO's car build stays as it was
+    // A unit with no capture shim (the NBT, docs/original-nbt.md): no ring to watch, so
+    // never the "shim not loaded" note. The focus hold keeps the knob and BACK there.
+    if (!platform::unit().starterCfg) {
+        config_.diagPath = NULL;
+        nbt_logf("capture: no shim on this unit; MENU and OPTION also reach iDrive");
+    }
+#endif
     const core::Result<uint64_t> startMs = core::monotonicMs();
     language_.start(config_.root, config_.languagePath, ui_); // before any text is shown
     theme_.start(config_.root, config_.makePath);
@@ -112,39 +126,40 @@ int GuiSession::start(bool &workerStarted) {
     if (!startMs.get() || !capture_.start(config_.capturePath, startMs.value()) ||
         !plugin_.start(config_.signalPath, config_.livenessPath, startMs.value())) {
         nbt_logf("liveness file %s: errno %d", config_.livenessPath, errno);
+        noteFailure("start.liveness");
         return -1;
     }
     // At least 640x240: the panel's size over the largest whole scale, drawn at
     // density 2 (1440x540 on a 1440x540 panel); two buffers: none shown half drawn.
     setStage("start.screen");
+#if NBT_WAL_DISPLAY
+    display::gateStart(config_.root, config_.version); // the original NBT's car screen
+#endif
     core::Status status = screen_.open(640, 240, display::kManagerSurface, false, 0, 0, 2, 2);
     if (!status.ok()) {
         nbt_logf("screen window: %s (errno %d)", status.message(), status.code());
         // dev79, 33 s after a boot: LayerManager answered nothing for 28 s, and
         // each restart held iDrive frozen again. One attempt; the driver retries.
         exitReason_ = status.code() == ENODEV ? "LayerManager did not answer" : exitReason_;
-        return status.code() == ENODEV ? 1 : -1;
-    }
-    nbt_logf("panel %ux%u, the menu drawn at %ux%u", static_cast<unsigned>(screen_.targetWidth()),
-             static_cast<unsigned>(screen_.targetHeight()),
-             static_cast<unsigned>(screen_.frame().width),
-             static_cast<unsigned>(screen_.frame().height));
-    shown_.setErrorMessage(text(T_STARTING));
-    UiRenderer::invalidate(); // a new frame: drawn whole
-    if (drawUi(shown_)) {     // the first post makes LayerManager create the surface
-        nbt_logf("first frame failed");
+        if (status.code() == ENODEV) {
+            return 1;
+        }
+        // The retained stage fits 32 characters including "closing.done (...)".
+        const int code = status.code();
+        snprintf(screenFailure_, sizeof(screenFailure_), "start.screen.%d",
+                 code > 0 && code <= 9999 ? code : 0);
+        noteFailure(screenFailure_);
         return -1;
     }
-    (void)volumeOsd_.start(static_cast<int>(screen_.targetWidth()),
-                           static_cast<int>(screen_.targetHeight()));
-    // Hidden, input ignored, until the plugin says iDrive is held on its
-    // inert state: never over iDrive's menus, the camera or a warning.
-    nbt_logf("window ready; shown once iDrive holds its focus");
+    if (firstFrame()) {
+        return -1;
+    }
     setStage("start.worker");
     status = startWorker();
     workerStarted = status.ok();
     if (!workerStarted) {
         nbt_logf("worker unavailable: %s (errno %d)", status.message(), status.code());
+        noteFailure("start.worker");
     }
     return workerStarted ? 0 : -1;
 }
@@ -152,8 +167,10 @@ int GuiSession::stepWorkerAndUi() {
     if (!channel_.connected() && !channel_.busy()) { // a failed reply is taken first
         nbt_logf("worker channel lost; closing so the launcher restarts both");
         exitReason_ = "worker channel lost";
+        noteFailure("run.worker");
         return -1;
     }
+    guiStep("run.input");
     const bool live = panel_.onPanel(display::kManagerSurface);
     if (!live) {
         ui_.holding = 0;
@@ -169,6 +186,10 @@ int GuiSession::stepWorkerAndUi() {
         } else if (inputs > 0 && live) {
             deadlineMs_ = nowMs_ + kIdleMs;
         }
+#if NBT_WAL_DISPLAY
+        leaveAppOnMenu();
+        closeBare();
+#endif
     }
     if (gamepad_.poll(ui_, nowMs_, live)) {
         deadlineMs_ = nowMs_ + kIdleMs;
@@ -176,15 +197,25 @@ int GuiSession::stepWorkerAndUi() {
     serviceTouch();
     shortcutStartPoll(ui_, nowMs_);
     selfTestStartPoll(ui_, nowMs_);
+    guiStep("run.screen");
     gatherStatus(ui_, captureWatch_, gamepad_, inputFd_ >= 0);
     language_.poll(ui_, nowMs_);
     theme_.poll(nowMs_);
     ui_.pump(channel_);
+    if (ui_.themeDirty) {
+        ui_.themeDirty = false;
+        theme_.refresh(nowMs_);
+    }
     if (gamepad_.takeHandover()) {
-        handOver();
+        if (ui_.wantsExit()) { // closed in this very step: paused as one that starts
+            ui_.handover = 1;  // (pauseStartingApp)
+        } else {
+            handOver();
+        }
     }
     ui_.logChanges();
     if (!ui_.view(view_).ok()) {
+        noteFailure("run.view");
         return -1;
     }
     const bool visible = live && !hidden_;
@@ -194,11 +225,19 @@ int GuiSession::stepWorkerAndUi() {
     view_.weather = view_.appGrid ? telemetry_.weather(nowMs_) : Weather();
     volumeOsd_.setTheme(view_.theme);
     UiRenderer::prepare(view_, nowMs_);
-    if (!hidden_ && view_ != shown_ && pacer_.due(nowMs_)) {
+    // A change waits for the next frame slot (waitInput wakes for it).
+    if (ui_.launching[0] && hidden_ && !startShown()) {
+        ui_.launching[0] = 0; // its picture has the panel: the list when the manager shows again
+    }
+    if ((!hidden_ || startShown()) && view_ != shown_ && pacer_.due(nowMs_)) {
+        guiStep("run.frame");
         if (drawFrame(view_)) {
+            noteFailure("run.frame");
             return -1;
         }
         shown_ = view_;
+    } else if (!hidden_ && deadlineMs_ >= kIdleMs && nowMs_ >= deadlineMs_ - kIdleMs + kQuietMs) {
+        appIconsPrepare(); // no key for a moment: the icons further down the menu
     }
     return 0;
 }
@@ -209,7 +248,7 @@ int GuiSession::run(int inputFd, const volatile sig_atomic_t &stopping) {
     gamepad_.start(config_.root);
     const core::Result<uint64_t> startNow = core::monotonicMs();
     if (!startNow.get()) {
-        return 1;
+        return failRun("run.clock");
     }
     nowMs_ = heartbeatMs_ = startNow.value();
     display::setWaitHook(&GuiSession::beatWhileWaiting, this);
@@ -217,27 +256,31 @@ int GuiSession::run(int inputFd, const volatile sig_atomic_t &stopping) {
     deadlineMs_ =
         nowMs_ + (inputFd_ >= 0 ? kIdleMs : (config_.readyFd >= 0 ? kHealthCheckMs : kPreviewMs));
     if (showHandedOver()) {
-        return finishRun(1);
+        return failRun("run.show");
     }
     while (!stopping && !wantsExit()) {
         // Each way out on an error says which (car, 0.10.0: a bare "exit (error)").
         const core::Result<uint64_t> now = core::monotonicMs();
         errno = 0;
+        guiStep("run.liveness");
         if (!now.get() || !plugin_.beat(now.value())) {
             nbt_logf("GUI loop: %s (errno %d)", now.get() ? "liveness not written" : "no clock",
                      errno);
-            return finishRun(1);
+            return failRun(now.get() ? "run.liveness" : "run.clock");
         }
         nowMs_ = now.value();
         bool shouldExit = false;
         errno = 0;
-        const char *failed = pollHoldSignal(shouldExit)                  ? "iDrive's signal"
-                             : (!shouldExit && servicePanel(shouldExit)) ? "the panel"
-                             : (!shouldExit && stepWorkerAndUi()) ? "the screen or the worker"
-                                                                  : NULL;
+        guiStep("run.signal"); // the steps below name themselves
+        // The step names what failed in the crash record (closeSession()).
+        const char *failed = pollHoldSignal(shouldExit)                  ? "run.signal"
+                             : (!shouldExit && servicePanel(shouldExit)) ? "run.panel"
+                             : (!shouldExit && stepWorkerAndUi())
+                                 ? (failedAt_ ? failedAt_ : "run.screen")
+                                 : NULL;
         if (failed) {
             nbt_logf("GUI loop: %s failed (errno %d)", failed, errno);
-            return finishRun(1);
+            return failRun(failed);
         }
         if (shouldExit || endForUpdate()) {
             break;
@@ -252,47 +295,22 @@ int GuiSession::run(int inputFd, const volatile sig_atomic_t &stopping) {
             break;
         }
         errno = 0;
+        guiStep("run.ready");
         if (sendReadyHeartbeat()) {
             nbt_logf("GUI loop: heartbeat not written (errno %d)", errno);
-            return finishRun(1);
+            return failRun("run.ready");
         }
+        guiStep("run.wait");
         if (waitInput()) {
             nbt_logf("GUI loop: wait failed (errno %d)", errno);
-            return finishRun(1);
+            return failRun("run.wait");
         }
+    }
+    if (!stopping) {
+        pauseStartingApp();
     }
     exitReason_ = stopping ? "signal" : (ui_.wantsExit() ? "closed by the user" : exitReason_);
     return finishRun(0);
-}
-
-void GuiSession::closeSession() {
-    if (closed_) {
-        return;
-    }
-    closed_ = true;
-    closing_ = true;
-    refreshShutdownHeartbeat();
-    endTouch();
-    setStage("closing.gamepad");
-    (void)gamepad_.stop(500);
-    refreshShutdownHeartbeat();
-    capture_.setOff();
-    ui_.clearSecrets();
-    if (inputFd_ >= 0) {
-        close(inputFd_);
-        inputFd_ = -1;
-    }
-    setStage("closing.panel");
-    panel_.clear();
-    display::setWaitHook(NULL, NULL);
-    setStage("closing.screen");
-    volumeOsd_.stop();
-    screen_.close();
-    refreshShutdownHeartbeat();
-    setStage("closing.worker");
-    channel_.stop();
-    client_.close();
-    setStage("closing.done");
 }
 
 } // namespace gui

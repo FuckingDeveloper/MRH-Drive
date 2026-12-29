@@ -13,6 +13,7 @@
 #include "nbt/capture/back.h"
 #include "nbt/capture/classifier.h"
 #include "nbt/capture/control.h"
+#include "nbt/capture/number_keys.h"
 #include "nbt/capture/route.h"
 #include "shim_back.h"
 #include "shim_diag.h"
@@ -52,6 +53,7 @@ static int g_cached_ok = 0;
 static nbt_capture_control g_cached_ctrl;
 static uint64_t g_cached_live_ts = 0;
 static nbt_capture_escape_state g_escape;
+static nbt_number_keys_owner g_number_keys = NBT_NUMBER_KEYS_UP;
 
 static dsi_data_response_fn resolve_real_dsi(void) {
     const char *base_lib = NBT_CAPTURE_DSI_BASE_LIB;
@@ -158,12 +160,13 @@ static int is_input_message(const nbt_capture_packet *p) {
                                   p->fkt == 0x0C10u || p->fkt == 0x0C20u);
 }
 
-static void observe_focus_events(const nbt_capture_packet *p, nbt_capture_decision decision) {
+static void observe_focus_events(const nbt_dsi_c_stream *stream, const nbt_capture_packet *p,
+                                 nbt_capture_decision decision) {
     if (!p->has_most || p->op != 0x0Cu || decision != NBT_CAP_DECISION_FORWARD ||
         nbt_shim_selftesting()) {
         return;
     }
-    uint8_t kind;
+    uint8_t kind, detail = 0;
     if (p->fblock == 0x24u && p->inst == 0x0Eu && (p->fkt == 0x0C9Du || p->fkt == 0x0C8Fu)) {
         // AuxIn_CurrentAudioFileInfo and AuxIn_PlayerStatus, Bluetooth instance.
         kind = NBT_CAPTURE_DIAG_BLUETOOTH_MEDIA;
@@ -171,13 +174,27 @@ static void observe_focus_events(const nbt_capture_packet *p, nbt_capture_decisi
                 (p->fkt == 0x0C47u || p->fkt == 0x0C4Fu || p->fkt == 0x0C20u)) ||
                (p->fblock == NBT_CAPTURE_FBLOCK_CENTER_STACK && p->fkt >= 0x0C02u &&
                 p->fkt <= 0x0C07u)) {
+        /* What the key says of the driver's intent: only MENU or a mode key
+         * keeps an application from coming back (nbt/gui/app_return.hpp). */
+        nbt_capture_packet keyed = *p;
+        const uint8_t plain = p->fblock == 0xE5u ? nbt_shim_plain_keys(stream, &keyed) : 0u;
         kind = NBT_CAPTURE_DIAG_NATIVE_KEY;
+        detail = nbt_capture_native_key(&keyed, plain);
     } else {
         return;
     }
     pthread_mutex_lock(&g_state_lock);
-    nbt_shim_diag_record(kind, p->fblock, p->fkt, p->inst, p->op, nbt_shim_monotonic_ms(), 0, 0, 0);
+    nbt_shim_diag_record(kind, p->fblock, p->fkt, p->inst, p->op, nbt_shim_monotonic_ms(), 0, 0,
+                         detail);
     pthread_mutex_unlock(&g_state_lock);
+}
+
+/* A favourite-key message the manager would hold: iDrive's all the same when
+ * the application on the panel leaves it the number keys. */
+static int number_keys_handed(const nbt_capture_packet *p) {
+    const int handed = g_number_keys == NBT_NUMBER_KEYS_UP &&
+                       gui_alive(nbt_number_keys_read(nbt_shim_number_keys_path()));
+    return nbt_number_keys_step(&g_number_keys, p->favourites_down, handed);
 }
 
 static int evaluate_call(const nbt_dsi_c_stream *stream, uint64_t now_ms, nbt_capture_decision *dec,
@@ -239,6 +256,10 @@ static int evaluate_call(const nbt_dsi_c_stream *stream, uint64_t now_ms, nbt_ca
                                      nbt_shim_tenths(g_escape.held_ms));
                 g_escape.dropped = 0;
             }
+            if (*dec == NBT_CAP_DECISION_SUPPRESS &&
+                pkt_out->fblock == NBT_CAPTURE_FBLOCK_CENTER_STACK && number_keys_handed(pkt_out)) {
+                *dec = NBT_CAP_DECISION_FORWARD;
+            }
             if (*dec == NBT_CAP_DECISION_SUPPRESS) {
                 *diag_kind = NBT_CAPTURE_DIAG_SUPPRESS;
             } else if (*dec == NBT_CAP_DECISION_ESCAPE) {
@@ -249,11 +270,15 @@ static int evaluate_call(const nbt_dsi_c_stream *stream, uint64_t now_ms, nbt_ca
             }
         }
     }
+    if (!authorized) {
+        g_number_keys = NBT_NUMBER_KEYS_UP; /* iDrive has them all now */
+    }
     if (*diag_kind != 0) {
-        nbt_shim_diag_record(
-            *diag_kind, pkt_out->fblock, pkt_out->fkt, pkt_out->inst, pkt_out->op, now_ms, *gen_out,
-            authorized ? 1u : 0u,
-            *diag_kind == NBT_CAPTURE_DIAG_ESCAPE ? nbt_shim_tenths(g_escape.held_ms) : 0);
+        nbt_shim_diag_record(*diag_kind, pkt_out->fblock, pkt_out->fkt, pkt_out->inst, pkt_out->op,
+                             now_ms, *gen_out, authorized ? 1u : 0u,
+                             *diag_kind == NBT_CAPTURE_DIAG_ESCAPE
+                                 ? nbt_shim_tenths(g_escape.held_ms)
+                                 : pkt_out->favourite); /* 0 but for 0xC02 */
     }
     pthread_mutex_unlock(&g_state_lock);
     return authorized;
@@ -262,12 +287,14 @@ static int evaluate_call(const nbt_dsi_c_stream *stream, uint64_t now_ms, nbt_ca
 /* ConnectionMaster's connection table on its way to iDrive: published as it
  * is (for the connection's holder), then, while the process that noted an
  * audio connection lives, without it (iDrive would switch to that source's
- * own screen). 1: hold the message. */
+ * own screen), the driver's source it replaced named in its row. 1: hold the
+ * message. */
 static int hide_route(nbt_dsi_c_stream *stream, const nbt_capture_packet *pre) {
-    static nbt_capture_table published, shown;
+    static nbt_capture_table published;
+    static nbt_capture_told told;
     nbt_capture_table table;
     int32_t pid = 0;
-    uint16_t conn = 0;
+    uint16_t conn = 0, instead = 0;
     nbt_capture_table_result found;
     int whole, held = 0;
     /* nbt_capture_inspect_stream found a message: the stream's fields are sane. */
@@ -288,7 +315,7 @@ static int hide_route(nbt_dsi_c_stream *stream, const nbt_capture_packet *pre) {
     }
     if (whole) { /* what iDrive is told: never that the driver's source left for ours */
         pthread_mutex_lock(&g_state_lock);
-        held = nbt_capture_table_shown(&table, NBT_CAPTURE_OBSERVER ? 0 : conn, &shown);
+        held = nbt_capture_table_tell(&table, NBT_CAPTURE_OBSERVER ? 0 : conn, &told, &instead);
         if (held) {
             nbt_shim_diag_record(NBT_CAPTURE_DIAG_ROUTE_HIDDEN, pre->fblock, pre->fkt, pre->inst,
                                  pre->op, nbt_shim_monotonic_ms(), 0, 0, 3);
@@ -301,7 +328,7 @@ static int hide_route(nbt_dsi_c_stream *stream, const nbt_capture_packet *pre) {
     if (!conn) {
         return 0;
     }
-    found = nbt_capture_table_hide(bytes, length, conn, NBT_CAPTURE_OBSERVER ? 0 : 1);
+    found = nbt_capture_table_hide(bytes, length, conn, instead, NBT_CAPTURE_OBSERVER ? 0 : 1);
     if (found == NBT_CAPTURE_TABLE_NONE) {
         return 0;
     }
@@ -375,7 +402,7 @@ __attribute__((visibility("default"))) void DSIClientDataResponse(void *client, 
         } else if (hide_route((nbt_dsi_c_stream *)stream, &pre)) {
             dec = NBT_CAP_DECISION_SUPPRESS;
         }
-        observe_focus_events(&pre, dec);
+        observe_focus_events((const nbt_dsi_c_stream *)stream, &pre, dec);
     }
 
 #if NBT_CAPTURE_OBSERVER

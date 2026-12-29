@@ -102,6 +102,7 @@ static void checkDock() {
         assert(std::string(std::istreambuf_iterator<char>(saved), {}) == bad);
     }
     assert(!unlink((manager + "/dock").c_str()) && !unlink((state + "/manager/sync").c_str()));
+    assert(!unlink((manager + "/app-hints").c_str()));
     assert(!rmdir((state + "/manager").c_str()) && !rmdir(state.c_str()) &&
            !rmdir(manager.c_str()) && !rmdir(temp));
     setCurrentTheme(nbt::model::ThemeBmw, false);

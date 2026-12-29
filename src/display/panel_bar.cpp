@@ -14,6 +14,7 @@ using namespace layer_tool;
 int panelBar(bool visible, long long *native) {
     const long long now = nativeSurface(kPanelBar);
     if (now <= 0) {
+        *native = 0;
         return -1;
     }
     char id[16];
@@ -30,7 +31,7 @@ int panelBar(bool visible, long long *native) {
 }
 
 bool dumpHmi(const char *path) {
-    return run("dump", "surface", "256", "to", path) == 0;
+    return run("dump", "surface", NBT_HMI_SURFACE_ID, "to", path) == 0;
 }
 
 } // namespace display

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+#include "nbt/gui/app_icons.hpp"
 #include "nbt/gui/autostart_ui.hpp"
 #include "nbt/gui/batch_ui.hpp"
 #include "nbt/gui/files_ui.hpp"
@@ -6,6 +7,7 @@
 #include "nbt/gui/menu_keys.hpp"
 #include "nbt/gui/phone_ui.hpp"
 #include "nbt/gui/reply_parser.hpp"
+#include "nbt/gui/screen_motion.hpp"
 #include "nbt/gui/settings_sections.hpp"
 #include "nbt/gui/setup_ui.hpp"
 #include "nbt/gui/shortcut_ui.hpp"
@@ -29,8 +31,8 @@ bool polling(const UiController &ui) {
     return ui.screen == PhoneConfirm || (ui.screen == Uninstall && ui.phoneAction[0]) ||
            ui.screen == Waiting || ui.screen == Pairing || ui.screen == Settings ||
            ui.screen == Choice || ui.screen == Review || ui.screen == Progress ||
-           (ui.screen == Apps && ui.stopping) || (ui.screen == Result && runPending(ui)) ||
-           filesPolling(ui);
+           (ui.screen == Apps && ui.stopping) ||
+           (ui.screen == Result && !ui.resultKind && !ui.restart.dueMs) || filesPolling(ui);
 }
 
 } // namespace
@@ -40,6 +42,7 @@ int UiController::press(Key key) {
         (launching[0] && key != KeyBack && (screen == Apps || screen == Loading))) {
         return 0; // a restart, an update being checked, an App shortcut's start: no menu
     }
+    resultStay |= screen == Result && key != KeySelect && key != KeyBack; // read at leisure
     if (screen == Apps && menuNote(*this)) { // its dialog: the push or BACK closes it
         if (key != KeySelect && key != KeyBack) {
             return 0;
@@ -65,9 +68,10 @@ int UiController::press(Key key) {
     const size_t items = itemCount();
     if (key == KeyUp || key == KeyDown) {
         holding = 0;
-        // Review draws Install (1) to the left of the default Cancel (0).
-        // A batch's review is a list: rows, Cancel, Install all.
-        const bool previous = (key == KeyUp) != (screen == Review && !inBatch());
+        // Review draws Install (1) left of Cancel (0); Result draws Open (1) left of OK (0).
+        const bool flipped =
+            (screen == Review && !inBatch()) || (screen == Result && resultCanLaunch());
+        const bool previous = (key == KeyUp) != flipped;
         if (previous && focus > 0) {
             --focus;
             return 1;
@@ -79,8 +83,17 @@ int UiController::press(Key key) {
         return 0;
     }
     if (inputBusy() || stopping) {
+        if (!stopping && pollBusy()) { // pressed again once the poll is answered
+            deferred = true;
+            deferredKey = key;
+            deferredScreen = screen;
+            deferredFocus = focus;
+            deferredSerial = viewSerial;
+            deferredMs = clockMs;
+        }
         return 0;
     }
+    deferred = false;
     if (phonePress(*this, key) || statusPress(*this, key) || toolsPress(*this, key) ||
         selfTestPress(*this, key) || languagePress(*this, key) || autostartPress(*this, key) ||
         shortcutPress(*this, key)) {
@@ -120,7 +133,7 @@ int UiController::press(Key key) {
             strcpy(target, settingsApp);
             faultStop = 0;
             queued = R_STOP;
-            textf(message, sizeof(message), T_STOPPING_APP, target);
+            textf(message, sizeof(message), T_STOPPING_APP, appDisplayName(target));
             memcpy(stopNote, message, sizeof(stopNote));
             return 1;
         }
@@ -177,7 +190,7 @@ int UiController::press(Key key) {
         }
         strcpy(target, settingsApp);
         queued = R_REMOVE;
-        textf(message, sizeof(message), T_UNINSTALLING_APP, target);
+        textf(message, sizeof(message), T_UNINSTALLING_APP, appDisplayName(target));
         return 1;
     case Review:
         if (inBatch()) {
@@ -202,10 +215,24 @@ int UiController::press(Key key) {
         installStep = strcmp(review.app, "manager") ? NBT_STEP_DECOMPRESS : NBT_STEP_MOVE;
         stepPercent = 0;
         queued = R_APPROVE;
-        textf(message, sizeof(message), T_INSTALLING_APP, review.app, review.proposed);
+        textf(message, sizeof(message), T_INSTALLING_APP, appDisplayName(review.app),
+              review.proposed);
         detail[0] = 0;
         return 1;
     case Result:
+        if (key == KeySelect && resultCanLaunch() && focus == 1) {
+            char openApp[kIdMax + 1];
+            memcpy(openApp, review.app, sizeof(openApp));
+            mainMenu(appIndex(openApp));
+            strcpy(target, openApp);
+            strcpy(launching, openApp);
+            launchMs = clockMs;
+            launchSinceMs = clockMs + kLaunchShowMs;
+            queued = R_LIST; // the list with it first, as after OK (crash-intake #36)
+            startAfterList = true;
+            message[0] = 0;
+            return 1;
+        }
         queued = R_LIST; // an installation may have added an application
         mainMenu(appCount);
         message[0] = 0;
@@ -223,27 +250,6 @@ int UiController::press(Key key) {
     }
 }
 
-int UiController::release(Key key) {
-    if (!holding || key != holdKey) {
-        return 0;
-    }
-    advanceHold(*this, clockMs);
-    if (!holding) {
-        return 1;
-    }
-    holding = 0;
-    if (holdFired || screen != Apps || holdIndex >= appCount || inputBusy()) {
-        return 0;
-    }
-    if (key == KeyOption) {
-        return optionKey(*this);
-    }
-    strcpy(target, apps[holdIndex]);
-    queued = R_START;
-    message[0] = 0; // its row says "starting"
-    return 1;
-}
-
 int UiController::nextRequest(uint64_t nowMs, Request &request) {
     char *command = request.command;
     const size_t size = sizeof(request.command);
@@ -255,6 +261,10 @@ int UiController::nextRequest(uint64_t nowMs, Request &request) {
     if (outstanding || fatal) {
         return 0;
     }
+    replayDeferred(nowMs);
+    if (resultCloseDue(*this, nowMs)) {
+        (void)press(KeySelect);
+    }
     if (screen == Pairing && !queued && !connected) {
         if (nowMs >= pairingDeadlineMs) {
             leaveSession(text(T_PAIRING_TIMEOUT));
@@ -262,12 +272,16 @@ int UiController::nextRequest(uint64_t nowMs, Request &request) {
             pairingLeftS = static_cast<unsigned>((pairingDeadlineMs - nowMs + 999u) / 1000u);
         }
     }
+    if (exitRequested && queued == R_START) {
+        queued = 0; // closing: what it started now would run unseen
+    }
     int kind = queued;
     if (!kind) {
-        if (exitRequested || nowMs < nextPollMs) {
+        // An update's check that just ended is asked about at once, not at the next poll.
+        if (exitRequested || (nowMs < nextPollMs && !(trialSinceMs && setupNow(*this, nowMs)))) {
             return 0;
         }
-        if (renameQuestionDue(*this)) {
+        if (renameQuestionDue(*this, nowMs)) {
             renameDue = 0;
             go(RestartIdrive);
             restartRename = 1;
@@ -278,6 +292,7 @@ int UiController::nextRequest(uint64_t nowMs, Request &request) {
         } else if (selfTestPoll(*this, kind)) {
         } else if (polling(*this)) {
             kind = filesPolling(*this) ? R_FILES_USB : R_STATUS;
+            resultPolled = screen == Result && !runPending(*this);
         } else {
             return 0;
         }

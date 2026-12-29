@@ -70,7 +70,8 @@ static int parseAppSet(UiController &ui, const char *reply, const char *head, un
     unsigned char set[kAppsMax] = {};
     char text[kAppsMax][kAppStatusMax + 1] = {};
     uint64_t count = 0;
-    bool bundled[NBT_BUNDLED_COUNT] = {};
+    bool other = false;
+    size_t ordinary = 0;
     const size_t limit = kAppsMax + (status ? NBT_BUNDLED_COUNT : 0);
     if (parseNames(reply, head, copy, f, &count, limit)) {
         return -1;
@@ -78,17 +79,29 @@ static int parseAppSet(UiController &ui, const char *reply, const char *head, un
     bool target = false; // RUNNING also lists the self test's applications, never listed
     for (size_t i = 0; i < count; ++i) {
         const char *value = entry(f[i + 2], status ? kAppStatusMax : 0);
-        target = target || (value && !strcmp(f[i + 2], ui.target));
-        const size_t j = value ? ui.appIndex(f[i + 2]) : ui.appCount;
-        if (j == ui.appCount && value && status) {
+        const bool bundled = nbt_app_bundled(f[i + 2]);
+        if (bundled) {
             size_t k = 0;
             while (k < NBT_BUNDLED_COUNT && strcmp(f[i + 2], nbt_bundled_apps[k].app)) {
                 ++k;
             }
-            if (k == NBT_BUNDLED_COUNT || bundled[k]) {
+            if (!status || k == NBT_BUNDLED_COUNT) {
                 return -1;
             }
-            bundled[k] = true;
+        } else if (++ordinary > kAppsMax) {
+            return -1;
+        }
+        target = target || (value && !strcmp(f[i + 2], ui.target));
+        const size_t j = value ? ui.appIndex(f[i + 2]) : ui.appCount;
+        if (j == ui.appCount && value) {
+            // A phone can install an app between LIST and RUNNING. Do not lose the
+            // current selection. Request a fresh list unless this is a self-test.
+            for (size_t prior = 0; prior < i; ++prior) {
+                if (!strcmp(f[prior + 2], f[i + 2])) {
+                    return -1;
+                }
+            }
+            other = other || !bundled;
             continue;
         }
         if (j == ui.appCount || set[j]) {
@@ -101,6 +114,7 @@ static int parseAppSet(UiController &ui, const char *reply, const char *head, un
     if (status) { // RUNNING
         memcpy(status, text, sizeof(text));
         ui.targetRunning = target;
+        ui.listStale = other;
     }
     return 0;
 }

@@ -60,22 +60,28 @@ static bool utf8Valid(const char *s) {
 
 static void test_model(void) {
     int choice = 0;
-    CHECK(!strcmp(languageCode(LangJa), "ja") && !strcmp(languageCode(LangRu), "ru") &&
-          !languageCode(8) && !languageCode(-1));
-    CHECK(!strcmp(languageName(LangDe), "Deutsch") && !strcmp(languageName(LangZh), "中文"));
+    CHECK(!strcmp(languageCode(LangRu), "ru"));
+    CHECK(!strcmp(languageCode(LangJa), "ja") && !strcmp(languageCode(LangZhTw), "zh-TW") &&
+          !languageCode(13) && !languageCode(-1));
+    CHECK(!strcmp(languageName(LangDe), "Deutsch") && !strcmp(languageName(LangZh), "简体中文"));
+    CHECK(languageSettingParse("zh-TW", choice) && choice == LangZhTw);
     CHECK(languageSettingParse("auto", choice) && choice == kLanguageAuto);
     CHECK(languageSettingParse("es", choice) && choice == LangEs);
     CHECK(!languageSettingParse("nl", choice) && !languageSettingParse("EN", choice) &&
           !languageSettingParse("", choice) && !languageSettingParse(NULL, choice));
     CHECK(!strcmp(languageSettingCode(kLanguageAuto), "auto") &&
           !strcmp(languageSettingCode(LangFr), "fr"));
-    /* iDrive's numbers (AAIdrive, from vehicle.language on the car). */
+    /* iDrive's numbers (AAIdrive, from vehicle.language on the car; the others from the
+     * table iDrive itself turns them into locales with, NBTevo_Y21432J). */
     const struct {
         unsigned value;
         int language;
-    } cars[] = {{1, LangDe}, {2, LangEn},  {3, LangEn},  {4, LangEs},  {16, LangEs}, {5, LangIt},
-                {6, LangFr}, {15, LangFr}, {10, LangZh}, {11, LangZh}, {13, LangJa}, {0, -1},
-                {7, -1},     {8, -1},      {12, -1},     {14, -1},     {24, -1},     {255, -1}};
+    } cars[] = {{1, LangDe},  {2, LangEn},    {3, LangEn},    {4, LangEs},    {16, LangEs},
+                {5, LangIt},  {6, LangFr},    {15, LangFr},   {10, LangZhTw}, {11, LangZh},
+                {13, LangJa}, {12, LangKo},   {14, LangRu},   {17, LangPt},   {24, LangPt},
+                {18, LangPl}, {25, LangZhTw}, {26, LangZhTw}, {28, LangCs},   {0, -1},
+                {7, -1},      {8, -1},        {9, -1},        {19, -1},       {27, -1},
+                {33, -1},     {255, -1}};
     for (size_t i = 0; i < sizeof(cars) / sizeof(cars[0]); ++i) {
         Language language = LangEn;
         const bool known = languageFromCar(cars[i].value, language);
@@ -92,19 +98,19 @@ static void test_texts(void) {
     using namespace nbt::gui;
     char out[64];
     CHECK(!strcmp(textIn(LangFr, T_SETTINGS), "Réglages") &&
-          !strcmp(textIn(LangRu, T_SETTINGS), "Настройки") &&
-          !strcmp(textIn(LangJa, T_SETTINGS), "設定"));
+          !strcmp(textIn(LangJa, T_SETTINGS), "設定") &&
+          !strcmp(textIn(LangRu, T_SETTINGS), "Настройки"));
     CHECK(!strcmp(textIn(LangEn, static_cast<TextId>(kTextCount)), ""));
     setCurrentLanguage(LangDe);
     CHECK(currentLanguage() == LangDe && !strcmp(text(T_BACK), "Zurück"));
-    volatile int notOne = 9;
+    volatile int notOne = 14;
     setCurrentLanguage(static_cast<Language>(notOne)); // not a language: unchanged
     CHECK(currentLanguage() == LangDe);
     textf(out, sizeof(out), T_INSTALLING_APP, "nav", "v2");
     CHECK(!strcmp(out, "nav v2 wird installiert"));
     setCurrentLanguage(LangJa);
     textf(out, sizeof(out), T_VERSIONS, "v1", "v2");
-    CHECK(!strcmp(out, "インストール済み：v1、新規：v2"));
+    CHECK(!strcmp(out, "インストール済み：v1、新バージョン：v2"));
     textf(out, sizeof(out), T_APP_SETTINGS, NULL); // a missing argument is empty
     CHECK(!strcmp(out, " の設定"));
     /* Cut at a whole character: 3-byte characters into 8 bytes leave 6. */
@@ -252,13 +258,15 @@ static void test_language_screen(void) {
     CHECK(ui.screen == SettingsSections && !strcmp(v.items[0], "Display"));
     PRESS(ui, KeySelect); // Display: Language (no theme in MANAGER_SETTINGS)
     v = view(ui);
-    CHECK(ui.screen == Settings && !strcmp(v.items[0], "Language: Automatic (English)"));
+    CHECK(ui.screen == Settings && !strcmp(v.items[0], "Language") &&
+          !strcmp(v.itemValue[0], "Automatic (English)"));
     /* iDrive in German: Automatic follows it at once, the manager's own
      * settings included; the values sent stay the declared ones. */
     ui.carLanguage = LangDe;
     ui.applyLanguage();
     v = view(ui);
-    CHECK(!strcmp(v.title, "Anzeige") && !strcmp(v.items[0], "Sprache: Automatisch (Deutsch)"));
+    CHECK(!strcmp(v.title, "Anzeige") && !strcmp(v.items[0], "Sprache") &&
+          !strcmp(v.itemValue[0], "Automatisch (Deutsch)"));
     PRESS(ui, KeyBack);
     v = view(ui);
     CHECK(!strcmp(v.title, "Einstellungen") && !strcmp(v.items[3], "Kopplung") &&
@@ -269,11 +277,12 @@ static void test_language_screen(void) {
     PRESS(ui, KeyBack);
     ui.focus = SectionMaintenance;
     PRESS(ui, KeySelect);
-    CHECK(!strcmp(view(ui).items[0], "Debug-Protokoll: aus"));
+    CHECK(!strcmp(view(ui).items[0], "Debug-Protokoll") && !strcmp(view(ui).itemValue[0], "aus"));
     PRESS(ui, KeySelect); // Debug log's choices, translated
     v = view(ui);
     CHECK(ui.screen == Choice && !strcmp(v.title, "Debug-Protokoll") &&
-          !strcmp(v.items[0], "aus  (aktuell)") && !strcmp(v.items[1], "an"));
+          !strcmp(v.items[0], "aus") && !strcmp(v.itemValue[0], "aktuell") &&
+          !strcmp(v.items[1], "an"));
     PRESS(ui, KeyDown);
     PRESS(ui, KeySelect);
     CHECK(answer(ui, "SET manager debug_log on", "OK") == 0);
@@ -285,11 +294,12 @@ static void test_language_screen(void) {
     CHECK(ui.focus == ui.managerEntry(EntryLanguage));
     PRESS(ui, KeySelect);
     v = view(ui);
-    CHECK(ui.screen == LanguagePick && ui.focus == 0 && v.itemCount == 9 &&
-          !strcmp(v.title, "Sprache") && !strcmp(v.items[0], "Automatisch (Deutsch)  (aktuell)") &&
-          !strcmp(v.items[1], "English") && !strcmp(v.items[2], "Français") &&
-          !strcmp(v.items[6], "中文") && !strcmp(v.items[7], "日本語") &&
-          !strcmp(v.items[8], "Русский"));
+    CHECK(ui.screen == LanguagePick && ui.focus == 0 && v.itemCount == 14 &&
+          !strcmp(v.title, "Sprache") && !strcmp(v.items[0], "Automatisch (Deutsch)") &&
+          !strcmp(v.itemValue[0], "aktuell") && !strcmp(v.items[1], "English") &&
+          !strcmp(v.items[2], "Français") && !strcmp(v.items[6], "简体中文") &&
+          !strcmp(v.items[7], "日本語") && !strcmp(v.items[8], "Čeština") &&
+          !strcmp(v.items[11], "Русский") && !strcmp(v.items[13], "繁體中文（台灣）"));
     CHECK(!strcmp(screenName(ui.screen), "language"));
     PRESS(ui, KeyBack);
     CHECK(ui.screen == Settings && ui.focus == ui.managerEntry(EntryLanguage));
@@ -302,19 +312,20 @@ static void test_language_screen(void) {
     CHECK(answer(ui, "SET manager language fr", "OK") == 0);
     CHECK(ui.screen == Settings && ui.focus == ui.managerEntry(EntryLanguage) &&
           ui.languageChoice == LangFr && currentLanguage() == LangFr);
-    CHECK(!strcmp(view(ui).items[0], "Langue : Français"));
+    CHECK(!strcmp(view(ui).items[0], "Langue") && !strcmp(view(ui).itemValue[0], "Français"));
     ui.carLanguage = LangJa;
     ui.applyLanguage();
     CHECK(currentLanguage() == LangFr);
     /* A refused save says so and keeps the language. */
     PRESS(ui, KeySelect);
-    CHECK(ui.focus == 2 && !strcmp(view(ui).items[2], "Français  (actuel)"));
+    CHECK(ui.focus == 2 && !strcmp(view(ui).items[2], "Français") &&
+          !strcmp(view(ui).itemValue[2], "actuel"));
     PRESS(ui, KeyUp);
     PRESS(ui, KeyUp);
     PRESS(ui, KeySelect);
     CHECK(answer(ui, "SET manager language auto", "ERR settings") == 0);
     CHECK(ui.screen == Settings && ui.languageChoice == LangFr &&
-          !strcmp(view(ui).lines[0], "Impossible d'enregistrer le réglage"));
+          !strcmp(view(ui).toast, "Impossible d'enregistrer le réglage"));
     /* Automatic saved: iDrive's Japanese. */
     PRESS(ui, KeySelect);
     PRESS(ui, KeyUp);
@@ -322,12 +333,13 @@ static void test_language_screen(void) {
     PRESS(ui, KeySelect);
     CHECK(answer(ui, "SET manager language auto", "OK") == 0);
     CHECK(ui.languageChoice == kLanguageAuto && currentLanguage() == LangJa &&
-          !strcmp(view(ui).title, "表示") && !strcmp(view(ui).items[0], "言語：自動（日本語）"));
+          !strcmp(view(ui).title, "表示") && !strcmp(view(ui).items[0], "言語") &&
+          !strcmp(view(ui).itemValue[0], "自動（日本語）"));
     /* Dutch in iDrive: Automatic shows English, and says so. */
     ui.carLanguage = -1;
     ui.applyLanguage();
-    CHECK(currentLanguage() == LangEn &&
-          !strcmp(view(ui).items[0], "Language: Automatic (English)"));
+    CHECK(currentLanguage() == LangEn && !strcmp(view(ui).items[0], "Language") &&
+          !strcmp(view(ui).itemValue[0], "Automatic (English)"));
     /* Anything but OK or an error is the worker's protocol error. */
     PRESS(ui, KeySelect);
     PRESS(ui, KeySelect);
@@ -357,8 +369,11 @@ static void test_rendering(void) {
     const struct {
         Language language;
         const char *title;
-    } titles[] = {{LangJa, "設定"},          {LangZh, "设置"},         {LangFr, "Réglages État"},
-                  {LangDe, "Zurück Öffnen"}, {LangZh, "中文 English"}, {LangEn, "日本語"}};
+    } titles[] = {
+        {LangJa, "設定"},          {LangZh, "设置"},         {LangFr, "Réglages État"},
+        {LangDe, "Zurück Öffnen"}, {LangZh, "中文 English"}, {LangEn, "日本語"},
+        {LangCs, "Řízení"},        {LangPl, "Żółć ąę"},      {LangRu, "Настройки"},
+        {LangKo, "설정"},          {LangZhTw, "設定"},       {LangEn, "한국어 繁體 Русский"}};
     for (size_t i = 0; i < sizeof(titles) / sizeof(titles[0]); ++i) {
         UiView v = UiView();
         v.screen = Apps;

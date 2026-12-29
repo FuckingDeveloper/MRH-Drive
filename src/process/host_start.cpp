@@ -26,7 +26,8 @@ int refuse(char *reason, size_t size, int *error, int code, const char *what, co
 }
 
 // What a service never gets: the screen and the input (docs/service-bridge.md).
-const char *const kScreenCaps[] = {"show", "hold", "controller", "gamepad", "status", "touch"};
+const char *const kScreenCaps[] = {"show",   "hold",  "controller", "gamepad",
+                                   "status", "touch", "hud",        "number-keys"};
 
 void without(char *caps, const char *name) {
     char rest[NBT_BRIDGE_CAPS_MAX + 1];
@@ -105,8 +106,7 @@ int prepareHostStart(nbt_fs *fs, const char *app, int lease, HostStart *out, cha
         return refuse(reason, size, error, 0, "bridge grant refused", detail);
     }
     errno = 0;
-    if (nbt_app_environment_build(fs, app, "user", &need, available, &out->environment) ||
-        nbt_monotonic_ms(&out->nowMs)) {
+    if (nbt_app_environment_build(fs, app, "user", &need, available, &out->environment)) {
         const int saved = errno;
         channels.releaseChildren();
         return refuse(reason, size, error, saved, "environment", NULL);

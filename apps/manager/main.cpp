@@ -7,10 +7,13 @@
 #include "nbt/fs.h"
 #include "nbt/gui/car_language.hpp"
 #include "nbt/gui/gui_session.hpp"
+#include "nbt/gui/gui_stage.hpp"
 #include "nbt/gui/hmi_hold.hpp"
+#include "nbt/gui/update_lease.hpp"
 #include "nbt/log.h"
 #include "nbt/manager_supervisor.h"
 #include "nbt/most_input.h"
+#include "nbt/platform/unit.hpp"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -20,21 +23,21 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/select.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 #define MANAGER_ROOT "/var/opt/nbt-manager"
 #ifndef NBT_MANAGER_VERSION
 #define NBT_MANAGER_VERSION "dev"
 #endif
-// The car's Wi-Fi Direct group: the car starts it at boot (Miracast coded), unlike
-// the CarPlay hotspot uap0, which a phone joins only through CarPlay or Android Auto.
-#define SESSION_INTERFACE "wfd0"
+// The car's Wi-Fi a phone joins for the manager (platform::Unit::phoneWifi): NBT Evo's
+// Wi-Fi Direct group, which the car starts at boot (Miracast coded), unlike the CarPlay
+// hotspot uap0, which a phone joins only through CarPlay or Android Auto; the original
+// NBT's WLAN access point.
 #define SESSION_PORT 8080u
 
 static volatile sig_atomic_t stopping;
-static void on_signal(int number) {
-    (void)number;
+static void on_signal(int) {
+    nbt::gui::guiStopped();
     stopping = 1;
 }
 
@@ -109,26 +112,14 @@ static int install_signals() {
     return sigaction(SIGPIPE, &action, NULL) ? -1 : 0;
 }
 
-static int acquire_update_lease(int readyFd, int leaseFd) {
-    if (readyFd < 0) {
-        return 0;
-    }
-    struct stat st;
-    struct flock lock;
-    memset(&lock, 0, sizeof(lock));
-    lock.l_type = F_RDLCK;
-    lock.l_whence = SEEK_SET;
-    if (fstat(leaseFd, &st) || !S_ISREG(st.st_mode) || st.st_nlink != 1 ||
-        fcntl(leaseFd, F_SETLK, &lock) || fcntl(leaseFd, F_SETFD, FD_CLOEXEC) ||
-        fcntl(readyFd, F_SETFD, FD_CLOEXEC)) {
-        return -1;
-    }
-    return 0;
-}
-
 int main(int argc, char **argv) {
     const char *root = NULL, *testWorker = NULL;
     int readyFd = -1, leaseFd = -1, slot = -1, workerFd = -1;
+#ifdef NBT_TESTING
+    if (!nbt::platform::selectUnitFromEnvironment()) {
+        return 2;
+    }
+#endif
     if (parse_args(argc, argv, &root, &testWorker, &slot, &readyFd, &leaseFd, &workerFd)) {
         fprintf(stderr, "nbt-manager-gui: invalid arguments\n");
         return 2;
@@ -148,7 +139,7 @@ int main(int argc, char **argv) {
 
     nbt::gui::GuiSessionConfig config = {root,
                                          NBT_MANAGER_VERSION,
-                                         SESSION_INTERFACE,
+                                         nbt::platform::unit().phoneWifi,
                                          SESSION_PORT,
                                          slot,
                                          readyFd,
@@ -209,11 +200,15 @@ int main(int argc, char **argv) {
         }
     }
 
+    // Each status-1 exit from here names its step in the last stage
+    // (GuiSession::noteFailure): the session's end writes it.
     nbt::gui::GuiSession session;
     if (!nbt::core::childReapingInit().ok() || install_signals()) {
+        session.noteFailure("main.setup");
         return early_failure("process setup");
     }
     if (session.init(config)) {
+        session.noteFailure("main.init");
         return early_failure("GUI setup");
     }
 
@@ -227,12 +222,14 @@ int main(int argc, char **argv) {
     nbt_ccs_config controller;
     int configStatus = 0;
 
-    if (acquire_update_lease(readyFd, leaseFd)) {
+    if (nbt::gui::acquireUpdateLease(readyFd, leaseFd)) {
         early_failure("launcher lease");
+        session.noteFailure("main.lease");
         goto done;
     }
     if (nbt_fs_init(&fs, root, error, sizeof(error))) {
         fprintf(stderr, "nbt-manager-gui: manager root: %s\n", error);
+        session.noteFailure("main.root");
         goto done;
     }
     if (nbt_log_open(&fs, "gui") > 0) {
@@ -244,6 +241,7 @@ int main(int argc, char **argv) {
     lockfd = nbt_fs_open(&fs, NBT_FS_MANAGER_LOCK, "manager", NULL, NBT_FS_OPEN_LOCK);
     if (lockfd < 0) {
         nbt_logf("manager lock: errno %d", errno);
+        session.noteFailure("main.lock");
         goto done;
     }
     memset(&lock, 0, sizeof(lock));
@@ -254,6 +252,8 @@ int main(int argc, char **argv) {
         if (errno == EACCES || errno == EAGAIN) {
             result = 0;
             overrideReason = "already running";
+        } else {
+            session.noteFailure("main.lock");
         }
         goto done;
     }

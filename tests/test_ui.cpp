@@ -11,7 +11,10 @@
 #include "nbt/gui/ui_controller.hpp"
 #include "nbt/gui/ui_renderer.hpp"
 #include "nbt/install_progress.h"
+#include "nbt/platform/unit.hpp"
 #include "nbt/ui/art.hpp"
+#include "nbt/ui/draw.hpp"
+#include "nbt/ui/fonts.hpp"
 
 using nbt::gui::Frame;
 using nbt::gui::Key;
@@ -133,6 +136,7 @@ static int encodeQr(QrCode &qr, const unsigned char *data, size_t size, int mask
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <string>
 #include <unistd.h>
 
 #define CHECK(condition)                                                                           \
@@ -150,6 +154,9 @@ static int encodeQr(QrCode &qr, const unsigned char *data, size_t size, int mask
 static uint64_t now = 1000;
 /* What SERVICES answers in the background (exchange). */
 static const char *services = "SERVICES\t0";
+/* What HIDDEN, after a full list, answers there, and how often it was asked. */
+static const char *hidden = "HIDDEN\t0";
+static int hiddenAsked = 0;
 /* What PROGRESS (the install screen's bars) and the main menu's STATUS answer there. */
 static const char *progress = "PROGRESS\t0\t0";
 static const char *menuStatus = "STATUS\t0\t-\t-\t-\t0\t-\tIdle";
@@ -171,15 +178,26 @@ static void exchange(UiController *ui, const char *expected, const char *reply) 
     CHECK(timeout >= 5000);
     CHECK(replyUi(ui, reply, now) == 0);
     while (ui->queued == nbt::gui::R_PHONE_STATUS || ui->queued == nbt::gui::R_SERVICES ||
-           ui->queued == nbt::gui::R_PROGRESS ||
+           ui->queued == nbt::gui::R_PROGRESS || ui->queued == nbt::gui::R_HIDDEN ||
            (ui->queued == nbt::gui::R_STATUS && ui->screen == nbt::gui::Apps)) {
         Request background;
         CHECK(ui->nextRequest(now, background) == 1);
+        hiddenAsked += !strcmp(background.command, "HIDDEN");
         CHECK(ui->reply(!strcmp(background.command, "PHONE STATUS") ? "PHONE\tnone"
                         : !strcmp(background.command, "SERVICES")   ? services
+                        : !strcmp(background.command, "HIDDEN")     ? hidden
                         : !strcmp(background.command, "PROGRESS")   ? progress
                                                                     : menuStatus,
                         now) == 0);
+    }
+}
+
+static void exchange_reply(UiController *ui, const char *reply) {
+    CHECK(replyUi(ui, reply, now) == 0);
+    while (ui->queued == nbt::gui::R_PHONE_STATUS) {
+        Request background;
+        CHECK(ui->nextRequest(now, background) == 1);
+        CHECK(ui->reply("PHONE\tnone", now) == 0);
     }
 }
 
@@ -306,7 +324,7 @@ static void open_entry(UiController *ui, nbt::gui::ManagerEntry entry) {
 static void pair_from_settings(UiController *ui, const char *session_reply) {
     manager_settings(ui);
     open_entry(ui, nbt::gui::EntryPair);
-    CHECK(!strcmp(view(ui).items[view(ui).focus], "Add Phone"));
+    CHECK(!strcmp(view(ui).items[view(ui).focus], "Add phone"));
     press(ui, nbt::gui::KeySelect, 1);
     CHECK(ui->screen == nbt::gui::PairMethod);
     ui->focus = 1; // Wi-Fi
@@ -337,10 +355,10 @@ static void test_main_menu_and_banner(void) {
     UiView v;
     CHECK(initUi(&ui, "lo", 0) == 0);
     v = view(&ui);
-    CHECK(v.busy && !strcmp(v.title, "NBT App Manager dev") && view_contains(&ui, "Loading") &&
-          v.progress == -1);
+    CHECK(v.spinner && !v.busy && !strcmp(v.title, "NBT App Manager") &&
+          view_contains(&ui, "Loading") && v.progress == -1);
     setVersion(&ui, "v1.2");
-    CHECK(!strcmp(view(&ui).title, "NBT App Manager v1.2"));
+    CHECK(!strcmp(ui.version, "v1.2"));
     setVersion(&ui, "bad version");
     CHECK(!strcmp(ui.version, "dev"));
     setVersion(&ui, "abcdefghijklmnopqrstuvwx");
@@ -369,17 +387,17 @@ static void test_main_menu_and_banner(void) {
           v.itemCount == 6 && !strcmp(v.items[0], "Display") && !strcmp(v.items[1], "Controller") &&
           !strcmp(v.items[2], "Sound") && !strcmp(v.items[3], "Pairing") &&
           !strcmp(v.items[4], "App shortcuts") && !strcmp(v.items[5], "Maintenance") &&
-          v.itemStyle[0] == nbt::gui::ItemAction && !view_contains(&ui, "Stop"));
+          v.itemStyle[0] == nbt::gui::ItemEntry && !view_contains(&ui, "Stop"));
     press(&ui, nbt::gui::KeySelect, 1); /* Display: Language */
     v = view(&ui);
-    CHECK(!strcmp(v.title, "Display") && !strcmp(v.items[0], "Language: Automatic (English)") &&
-          v.itemStyle[0] == nbt::gui::ItemEntry);
+    CHECK(!strcmp(v.title, "Display") && !strcmp(v.items[0], "Language") &&
+          !strcmp(v.itemValue[0], "Automatic (English)") && v.itemStyle[0] == nbt::gui::ItemEntry);
     press(&ui, nbt::gui::KeyBack, 1);
     ui.focus = nbt::gui::SectionPhone;
     press(&ui, nbt::gui::KeySelect, 1);
     v = view(&ui);
-    CHECK(!strcmp(v.items[0], "Add Phone") && !strcmp(v.items[1], "Paired phones") &&
-          v.itemStyle[0] == nbt::gui::ItemAction);
+    CHECK(!strcmp(v.items[0], "Add phone") && !strcmp(v.items[1], "Paired phones") &&
+          v.itemStyle[0] == nbt::gui::ItemEntry);
     press(&ui, nbt::gui::KeyBack, 1);
     press(&ui, nbt::gui::KeyBack, 1);
     CHECK(ui.screen == nbt::gui::Apps && ui.focus == 3);
@@ -422,9 +440,9 @@ static void test_status_page(void) {
     press(&ui, nbt::gui::KeySelect, 1);
     v = view(&ui);
     CHECK(ui.screen == nbt::gui::GamepadTest && !strcmp(v.title, "Gamepad test") &&
-          v.itemCount == 0 && v.lineCount == 4);
+          v.itemCount == 0 && v.lineCount == 3);
     CHECK(!strcmp(v.lines[2], "Plug a pad into the car's USB port") &&
-          !strcmp(v.lines[3], "BACK on the iDrive controller leaves"));
+          !strcmp(v.hint, "BACK on the iDrive controller leaves") && !v.padConnected);
     /* A pad: Sony's names for a DualShock 4, sticks and triggers in percent. */
     strcpy(f.pad, "Gamepad: DualShock 4 (054c:09cc)");
     f.padDetail[0] = 0;
@@ -435,11 +453,13 @@ static void test_status_page(void) {
     f.padState.ly = 16384;
     f.padState.rt = 65535;
     v = view(&ui);
-    CHECK(v.lineCount == 6 && !strcmp(v.lines[0], "Gamepad: DualShock 4 (054c:09cc)"));
+    CHECK(v.lineCount == 5 && !strcmp(v.lines[0], "Gamepad: DualShock 4 (054c:09cc)"));
     CHECK(!strcmp(v.lines[1], "Pressed: Cross L1 Share Up"));
     CHECK(!strcmp(v.lines[2], "Left stick: x -100, y 50") &&
           !strcmp(v.lines[3], "Right stick: x 0, y 0") &&
           !strcmp(v.lines[4], "Triggers: left 0, right 100"));
+    CHECK(v.padConnected && v.padLx == -100 && v.padLy == 50 && v.padRt == 100 &&
+          v.padButtons == (NBT_GAMEPAD_SOUTH | NBT_GAMEPAD_LB | NBT_GAMEPAD_VIEW | NBT_GAMEPAD_UP));
     /* PUSH and the arrows do nothing here; BACK returns to Status, then to
      * Settings on its own entry. */
     press(&ui, nbt::gui::KeySelect, 1);
@@ -463,6 +483,14 @@ static void test_status_page(void) {
     nbt::gui::gatherStatus(ui, capture, gamepad, true);
     CHECK(view_contains(&ui, "Last error: Cannot list applications") &&
           view_contains(&ui, "iDrive controller: read over MOST"));
+    /* The NBT has no capture shim: no Keys line, nothing to note (docs/original-nbt.md). */
+    nbt::platform::selectUnit(nbt::platform::kOriginalNbt);
+    nbt::gui::gatherStatus(ui, capture, gamepad, true);
+    CHECK(!f.keys[0] && !ui.captureNote[0] && !view_contains(&ui, "Keys:") &&
+          !strcmp(view(&ui).lines[0], "iDrive controller: read over MOST"));
+    nbt::platform::selectUnit(nbt::platform::kEvo);
+    nbt::gui::gatherStatus(ui, capture, gamepad, true);
+    CHECK(!strcmp(view(&ui).lines[0], "Keys: unknown"));
     /* The pad lines from the service's report, most telling cause first. */
     nbt::gamepad::Service::Report r;
     memset(&r, 0, sizeof(r));
@@ -553,7 +581,9 @@ static void test_application_needing_an_update(void) {
         CHECK(initUi(&other, "lo", 0) == 0);
         Request request;
         CHECK(other.nextRequest(now, request) == 1 && !strcmp(request.command, "LIST"));
-        CHECK(other.reply(bad[i], now) == -1);
+        /* ... the worker's, not the driver's: said, with Retry, and the worker stays. */
+        CHECK(other.reply(bad[i], now) == 1 && !other.fatal && other.screen == nbt::gui::Error &&
+              view_contains(&other, "Cannot list applications"));
     }
 }
 
@@ -568,7 +598,14 @@ static void test_push_starts(void) {
     CHECK(releaseUi(&ui, nbt::gui::KeySelect) == 0);
     /* Its row says it starts; no line above the list moves it. */
     CHECK(!strcmp(view(&ui).items[1], "test  (starting)") && view(&ui).lineCount == 1);
+    /* A start that takes a moment shows its wait in place of the list. */
+    CHECK(!strcmp(ui.launching, "test") && !view(&ui).spinner);
+    now += nbt::gui::kLaunchShowMs;
+    nbt::gui::shortcutStartPoll(ui, now, "/nonexistent");
+    CHECK(view(&ui).spinner && view(&ui).depth == 1 && view_contains(&ui, "Starting Test..."));
+    press(&ui, nbt::gui::KeyDown, 0);
     exchange(&ui, "START test", "OK");
+    CHECK(!ui.launching[0] && !view(&ui).spinner);
     /* Started without the screen (in the background): the manager stays on its
      * list, its row showing it running once read, nothing else. */
     CHECK(!wantsExit(&ui) && ui.screen == nbt::gui::Apps && !view(&ui).modal.shown);
@@ -620,7 +657,8 @@ static void test_service_rows(void) {
     exchange(&ui, "RUNNING status", "RUNNING\t0");
     CHECK(!strcmp(view(&ui).items[0], "demo") &&
           !strcmp(view(&ui).items[1], "test  (service running)"));
-    CHECK(nbt::gui::ReplyParser::parseServices(ui, "SERVICES\t1\tother") == -1);
+    /* One the last LIST lacks (installed since) is left out, the others kept. */
+    CHECK(nbt::gui::ReplyParser::parseServices(ui, "SERVICES\t2\tother\ttest") == 0);
     CHECK(nbt::gui::ReplyParser::parseServices(ui, "SERVICES\t1\ttest|x") == -1);
     CHECK(nbt::gui::ReplyParser::parseServices(ui, "SERVICES\t2\ttest\ttest") == -1);
     CHECK(ui.service[1] && !ui.service[0]);
@@ -633,6 +671,57 @@ static void test_service_rows(void) {
     CHECK(!strcmp(view(&ui).items[1], "test  (stopping)"));
     CHECK(releaseUi(&ui, nbt::gui::KeySelect) == 0 && !ui.queued);
     services = "SERVICES\t0";
+}
+
+/* More installed than the list holds: said once, with the way out; not after each one
+ * uninstalled, and never asked while everything fits. */
+static void test_hidden_applications(void) {
+    char list[4096];
+    size_t used = static_cast<size_t>(snprintf(list, sizeof(list), "APPS\t%u", 64u));
+    for (unsigned i = 0; i < 64; ++i) {
+        used += static_cast<size_t>(snprintf(list + used, sizeof(list) - used, "\tapp-%02u", i));
+    }
+    UiController ui;
+    hidden = "HIDDEN\t6";
+    hiddenAsked = 0;
+    loaded(&ui, list, "RUNNING\t0");
+    now += nbt::gui::kPollMs;
+    exchange(&ui, "RUNNING status", "RUNNING\t0");
+    CHECK(hiddenAsked == 1 && view(&ui).modal.shown);
+    CHECK(!strcmp(view(&ui).modal.text,
+                  "Hidden apps: 6. The list shows 64 at most: uninstall one to see the next."));
+    press(&ui, nbt::gui::KeySelect, 1);
+    releaseUi(&ui, nbt::gui::KeySelect);
+    CHECK(!view(&ui).modal.shown && !ui.queued);
+    now += nbt::gui::kPollMs;
+    exchange(&ui, "RUNNING status", "RUNNING\t0");
+    CHECK(hiddenAsked == 1); // one LIST, one question
+    hidden = "HIDDEN\t5";
+    for (int i = 0; i < 2; ++i) { // fewer, then more
+        ui.queued = nbt::gui::R_LIST;
+        exchange(&ui, "LIST", list);
+        exchange(&ui, "RUNNING status", "RUNNING\t0");
+        CHECK(hiddenAsked == 2 + i && view(&ui).modal.shown == i);
+        hidden = "HIDDEN\t7";
+    }
+    unsigned count = 0;
+    CHECK(nbt::gui::ReplyParser::parseHidden("HIDDEN\t", count) == -1);
+    CHECK(nbt::gui::ReplyParser::parseHidden("HIDDEN\t1\t2", count) == -1);
+    CHECK(nbt::gui::ReplyParser::parseHidden("HIDDEN\t123456", count) == -1);
+
+    // A worker that does not answer it, and a list that fits: no notice.
+    UiController old;
+    hidden = "ERR invalid-command";
+    loaded(&old, list, "RUNNING\t0");
+    now += nbt::gui::kPollMs;
+    exchange(&old, "RUNNING status", "RUNNING\t0");
+    CHECK(!view(&old).modal.shown);
+    UiController few;
+    hiddenAsked = 0;
+    loaded(&few, "APPS\t2\tdemo\ttest", "RUNNING\t0");
+    now += nbt::gui::kPollMs;
+    exchange(&few, "RUNNING status", "RUNNING\t0");
+    CHECK(!hiddenAsked && !view(&few).modal.shown);
 }
 
 static void test_hold_stops_and_option_opens_settings(void) {
@@ -688,9 +777,9 @@ static void test_hold_stops_and_option_opens_settings(void) {
      * stopping and uninstalling it (App shortcuts: Settings > App shortcuts). */
     CHECK(ui.screen == nbt::gui::Settings && !v.modal.shown && !strcmp(v.title, "test settings") &&
           v.itemCount == 4);
-    CHECK(!strcmp(v.items[0], "Background color: blue") &&
-          !strcmp(v.items[1], "Start with the car: off") && !strcmp(v.items[2], "Stop test") &&
-          !strcmp(v.items[3], "Uninstall test"));
+    CHECK(!strcmp(v.items[0], "Background color") && !strcmp(v.itemValue[0], "blue") &&
+          !strcmp(v.items[1], "Start with the car") && !strcmp(v.itemValue[1], "off") &&
+          !strcmp(v.items[2], "Stop test") && !strcmp(v.items[3], "Uninstall test"));
     CHECK(v.itemStyle[0] == nbt::gui::ItemEntry && v.itemStyle[1] == nbt::gui::ItemEntry &&
           v.itemStyle[2] == nbt::gui::ItemAction && v.itemStyle[3] == nbt::gui::ItemAction &&
           v.focus == 0);
@@ -716,11 +805,11 @@ static void test_hold_stops_and_option_opens_settings(void) {
     press(&ui, nbt::gui::KeyBack, 0);
     exchange(&ui, "STATUS", "STATUS\t0\ttest\tv1\t-\t0\t-\tStopping application");
     poll_status(&ui, "STATUS\t0\ttest\tv1\t-\t0\t-\tApplication stopped");
-    CHECK(ui.screen == nbt::gui::Settings && view_contains(&ui, "test stopped"));
+    CHECK(ui.screen == nbt::gui::Settings && !strcmp(view(&ui).toast, "test stopped"));
     exchange(&ui, "RUNNING status", "RUNNING\t0");
     v = view(&ui);
     /* Focus stays on the third item, now Uninstall (which asks first). */
-    CHECK(v.itemCount == 3 && !strcmp(v.items[0], "Background color: blue") && v.focus == 2 &&
+    CHECK(v.itemCount == 3 && !strcmp(v.items[0], "Background color") && v.focus == 2 &&
           !strcmp(v.items[2], "Uninstall test") && !v.busy);
     idle(&ui);
     press(&ui, nbt::gui::KeyBack, 1);
@@ -733,7 +822,7 @@ static void test_hold_stops_and_option_opens_settings(void) {
     v = view(&ui);
     CHECK(!strcmp(v.title, "demo settings") && view_contains(&ui, "demo has no settings") &&
           view_contains(&ui, "Version 1.2.3-beta"));
-    CHECK(v.itemCount == 2 && !strcmp(v.items[0], "Start with the car: off") &&
+    CHECK(v.itemCount == 2 && !strcmp(v.items[0], "Start with the car") &&
           !strcmp(v.items[1], "Uninstall demo") && v.itemStyle[1] == nbt::gui::ItemAction);
     press(&ui, nbt::gui::KeyBack, 1);
     CHECK(ui.screen == nbt::gui::Apps && ui.focus == 0);
@@ -762,6 +851,104 @@ static void test_application_on_the_panel_ends(void) {
     now += nbt::gui::kPollMs;
     exchange(&ui, "RUNNING status", "RUNNING\t0");
     CHECK(!ui.takeAppEnded());
+}
+
+/* Install pressed while the second's STATUS poll was under way: the press was
+ * dropped (inputBusy), so a car owner's first push only redrew the question.
+ * It is pressed again once the poll is answered, unless the question changed. */
+static void test_press_during_poll(void) {
+    const char *verified =
+        "STATUS\t2\tfresh\t-\tv1\t1\t" DIGEST_A "\tPackage verified; approve in iDrive";
+    UiController ui;
+    loaded(&ui, "APPS\t1\tother", "RUNNING\t0");
+    open_session(&ui, "SESSION lo 0", "SESSION\t127.0.0.1:4567");
+    exchange(&ui, "STATUS", "STATUS\t1\t-\t-\t-\t0\t-\tReady for upload");
+    poll_status(&ui, verified);
+    CHECK(ui.screen == nbt::gui::Review);
+    press(&ui, nbt::gui::KeyUp, 1);
+    now += nbt::gui::kPollMs;
+    Request poll;
+    CHECK(ui.nextRequest(now, poll) == 1 && !strcmp(poll.command, "STATUS"));
+    press(&ui, nbt::gui::KeySelect, 0); // the poll is under way
+    CHECK(ui.screen == nbt::gui::Review && ui.queued == nbt::gui::R_NONE);
+    exchange_reply(&ui, verified);
+    exchange(&ui, "APPROVE " DIGEST_A " normal", "OK installing");
+    CHECK(ui.screen == nbt::gui::Progress);
+
+    // The question changed while the poll was answered: the press is not carried over.
+    UiController other;
+    loaded(&other, "APPS\t1\tother", "RUNNING\t0");
+    open_session(&other, "SESSION lo 0", "SESSION\t127.0.0.1:4567");
+    exchange(&other, "STATUS", "STATUS\t1\t-\t-\t-\t0\t-\tReady for upload");
+    poll_status(&other, verified);
+    press(&other, nbt::gui::KeyUp, 1);
+    now += nbt::gui::kPollMs;
+    CHECK(other.nextRequest(now, poll) == 1 && !strcmp(poll.command, "STATUS"));
+    press(&other, nbt::gui::KeySelect, 0);
+    exchange_reply(&other,
+                   "STATUS\t2\tfresh\t-\tv2\t2\t" DIGEST_B "\tPackage verified; approve in iDrive");
+    CHECK(other.screen == nbt::gui::Review && !strcmp(other.review.proposed, "v2"));
+    idle(&other);
+    CHECK(other.screen == nbt::gui::Review && other.queued == nbt::gui::R_NONE);
+}
+
+/* crash-intake #36: Open on an install's result started the new application
+ * before the list had it. The next RUNNING named it, the GUI took that for a
+ * protocol error, stopped its worker channel and ended (status 1, stage
+ * closing.done (run.worker)). Open now reads the list first, as OK does, and a
+ * RUNNING naming an application the last LIST lacks reads it again. */
+static void test_open_after_install(void) {
+    UiController ui;
+    loaded(&ui, "APPS\t1\tother", "RUNNING\t0");
+    open_session(&ui, "SESSION lo 0", "SESSION\t127.0.0.1:4567");
+    exchange(&ui, "STATUS", "STATUS\t1\t-\t-\t-\t0\t-\tReady for upload");
+    poll_status(&ui,
+                "STATUS\t2\tfresh\t-\tv1\t1\t" DIGEST_A "\tPackage verified; approve in iDrive");
+    press(&ui, nbt::gui::KeyUp, 1);
+    press(&ui, nbt::gui::KeySelect, 1);
+    exchange(&ui, "APPROVE " DIGEST_A " normal", "OK installing");
+    poll_status(&ui, "STATUS\t4\tfresh\tv1\t-\t0\t-\tApplication installed");
+    CHECK(ui.screen == nbt::gui::Result && ui.resultCanLaunch());
+    press(&ui, nbt::gui::KeyUp, 1);
+    press(&ui, nbt::gui::KeySelect, 1); // Open
+    CHECK(ui.screen == nbt::gui::Apps && !strcmp(ui.launching, "fresh"));
+    exchange(&ui, "LIST", "APPS\t2\tother\tfresh");
+    CHECK(ui.queued == nbt::gui::R_START && !strcmp(ui.launching, "fresh") &&
+          !strcmp(ui.apps[ui.appMenu.appAt(ui.focus, ui.appCount)], "fresh"));
+    exchange(&ui, "START fresh", "OK screen");
+    CHECK(ui.takeHandover());
+    now += nbt::gui::kPollMs;
+    exchange(&ui, "RUNNING status", "RUNNING\t1\tfresh");
+    CHECK(!ui.fatal && ui.screen == nbt::gui::Apps && ui.running[1] && !ui.listStale);
+
+    /* The car's sequence before the fix: started from the result, the list
+     * without it. RUNNING naming it is no error: the list is read again, at
+     * most once in kStaleListMs while it stays unlisted. */
+    UiController car;
+    loaded(&car, "APPS\t1\tother", "RUNNING\t0");
+    car.queued = nbt::gui::R_START;
+    strcpy(car.target, "fresh");
+    exchange(&car, "START fresh", "OK screen");
+    CHECK(car.takeHandover());
+    now += nbt::gui::kPollMs;
+    exchange(&car, "RUNNING status", "RUNNING\t1\tfresh");
+    CHECK(!car.fatal && car.screen == nbt::gui::Apps && car.listStale && car.targetRunning &&
+          car.queued == nbt::gui::R_LIST);
+    exchange(&car, "LIST", "APPS\t1\tother"); // still without it
+    exchange(&car, "RUNNING status", "RUNNING\t2\tfresh\tother");
+    CHECK(!car.fatal && car.listStale && car.running[0] && car.queued != nbt::gui::R_LIST);
+    now += nbt::gui::kStaleListMs;
+    exchange(&car, "RUNNING status", "RUNNING\t1\tfresh");
+    CHECK(!car.fatal && car.queued == nbt::gui::R_LIST);
+    exchange(&car, "LIST", "APPS\t2\tother\tfresh");
+    exchange(&car, "RUNNING status", "RUNNING\t1\tfresh");
+    CHECK(!car.fatal && !car.listStale && car.running[1] && car.queued != nbt::gui::R_LIST);
+    /* Malformed is still an error, with Retry: a listed application twice, a bad name. */
+    now += nbt::gui::kPollMs;
+    Request request;
+    CHECK(car.nextRequest(now, request) == 1 && !strcmp(request.command, "RUNNING status"));
+    CHECK(car.reply("RUNNING\t3\tfresh\tnew\tfresh", now) == 1 && !car.fatal &&
+          car.screen == nbt::gui::Error);
 }
 
 /* An App shortcut's application starting (shortcut_ui.hpp): "Starting
@@ -808,10 +995,15 @@ static void test_shortcut_launch_screen(void) {
         nbt::gui::shortcutStartPoll(ui, now, path); // at once once the list is there
         CHECK(nbt::gui::shortcutRecordRead(path, read) && read.word == nbt::gui::ShortcutTaken);
         exchange(&ui, "START test", "OK screen");
+        CHECK(launching(ui, "test") && view(&ui).depth == 1);
+        // Handed the panel: its wait goes on until its picture shows (the session).
+        CHECK(ui.takeHandover() && launching(ui, "test"));
+        now += 400;
+        nbt::gui::shortcutStartPoll(ui, now, path);
         CHECK(launching(ui, "test"));
-        CHECK(ui.takeHandover() && !ui.launching[0]);
+        ui.launching[0] = 0;
         UiView v = view(&ui);
-        CHECK(!v.spinner && v.itemCount == 3); // the list, when the manager shows again
+        CHECK(!v.spinner && v.itemCount == 3 && !v.depth); // the list, when the manager shows again
     }
     {
         /* A start that fails: the list says why. */
@@ -863,7 +1055,8 @@ static void test_shortcut_launch_screen(void) {
         now += 1000;
         shortcut_record(path, "open", "");
         nbt::gui::shortcutStartPoll(open, now, path);
-        CHECK(!open.launching[0] && !view(&open).spinner);
+        CHECK(!open.launching[0] && view(&open).screen == nbt::gui::Loading &&
+              !view(&open).waitIcon);
         /* A list that never comes: not stuck on it past the record's life. */
         UiController slow;
         CHECK(initUi(&slow, "lo", 0) == 0);
@@ -876,7 +1069,8 @@ static void test_shortcut_launch_screen(void) {
         CHECK(launching(slow, "test"));
         now += 1;
         nbt::gui::shortcutStartPoll(slow, now, path);
-        CHECK(!slow.launching[0] && !view(&slow).spinner);
+        CHECK(!slow.launching[0] && view(&slow).screen == nbt::gui::Loading &&
+              !view(&slow).waitIcon);
     }
     {
         /* Drawn: the centred line and the spinner, its turn redrawn alone. */
@@ -924,8 +1118,13 @@ static void test_new_application(void) {
     exchange(&ui, approve, "OK installing");
     poll_status(&ui, "STATUS\t4\ttest\tv2\t-\t0\t-\tApplication installed");
     CHECK(ui.screen == nbt::gui::Result && view_contains(&ui, "v2"));
-    /* Back on the main menu, the list is read again and has it. */
-    press(&ui, nbt::gui::KeySelect, 1);
+    /* It closes by itself after a while, its bar draining meanwhile: back on
+     * the main menu, the list is read again and has it. */
+    CHECK(view(&ui).countdown == 100 && view(&ui).depth == 1);
+    now += 3000; /* looked at for a next package only: nothing of it changes */
+    exchange(&ui, "STATUS", "STATUS\t0\t-\t-\t-\t0\t-\tIdle");
+    CHECK(ui.screen == nbt::gui::Result && view(&ui).countdown == 62);
+    now += nbt::gui::kResultCloseMs - 3000;
     exchange(&ui, "LIST", "APPS\t1\ttest");
     exchange(&ui, "RUNNING status", "RUNNING\t0");
     CHECK(!strcmp(view(&ui).items[0], "test"));
@@ -975,13 +1174,13 @@ static void test_uninstall(void) {
     press(&ui, nbt::gui::KeyDown, 1);
     press(&ui, nbt::gui::KeySelect, 1);
     exchange(&ui, "REMOVE demo", "OK");
-    CHECK(ui.screen == nbt::gui::Apps && ui.focus == 0 && view_contains(&ui, "demo uninstalled"));
+    CHECK(ui.screen == nbt::gui::Apps && ui.focus == 0 &&
+          !strcmp(view(&ui).toast, "demo uninstalled"));
     exchange(&ui, "LIST", "APPS\t1\ttest");
     exchange(&ui, "RUNNING status", "RUNNING\t0");
     v = view(&ui);
-    CHECK(ui.appCount == 1 && !strcmp(v.items[0], "test") &&
-          view_contains(&ui, "demo uninstalled") && v.modal.shown);
-    press(&ui, nbt::gui::KeySelect, 1); /* OK */
+    CHECK(ui.appCount == 1 && !strcmp(v.items[0], "test") && !strcmp(v.toast, "demo uninstalled") &&
+          !v.modal.shown);
     /* The manager's own settings offer no Uninstall. */
     press(&ui, nbt::gui::KeyDown, 1);
     press(&ui, nbt::gui::KeySelect, 1);
@@ -1036,7 +1235,7 @@ static void test_install_flow(void) {
     CHECK(pairingLink(&ui, link, sizeof(link)) == -1);
     CHECK(!strcmp(view(&ui).title, "Review update"));
     /* What the driver can act on, and nothing internal (no hash, no sequence). */
-    CHECK(view_contains(&ui, "Installed: v1, new: v2") && !view_contains(&ui, "01234567") &&
+    CHECK(view_contains(&ui, "v1 \xE2\x80\x93 v2") && !view_contains(&ui, "01234567") &&
           !view_contains(&ui, "sequence") && view(&ui).itemCount == 2);
     /* An update lists only the permissions it adds; driving says how far control goes. */
     CHECK(!view_contains(&ui, "Uses:") && !view_contains(&ui, "can:"));
@@ -1079,6 +1278,11 @@ static void test_install_flow(void) {
     poll_status(&ui, "STATUS\t4\ttest\tv2\t-\t0\t-\tUpdate installed");
     CHECK(ui.screen == nbt::gui::Result && view_contains(&ui, "Update installed") &&
           view_contains(&ui, "v2") && !ui.restart.dueMs);
+    /* A turn of the knob keeps it open: read at leisure. */
+    (void)pressUi(&ui, nbt::gui::KeyDown);
+    now += nbt::gui::kResultCloseMs;
+    exchange(&ui, "STATUS", "STATUS\t4\ttest\tv2\t-\t0\t-\tUpdate installed");
+    CHECK(ui.screen == nbt::gui::Result && view(&ui).countdown == -1);
     press(&ui, nbt::gui::KeySelect, 1);
     CHECK(ui.screen == nbt::gui::Apps && ui.focus == 1 && !installing(&ui) && !ui.app[0] &&
           !ui.updating());
@@ -1149,11 +1353,9 @@ static void test_update_run(void) {
     progress = "PROGRESS\t0\t0";
     poll_status(&ui, "STATUS\t4\tother\tv2\t-\t0\t-\tUpdate installed");
     CHECK(ui.screen == nbt::gui::Result && view_contains(&ui, "Update installed"));
-    /* The run's last: nothing more is polled for. */
-    char command[nbt::gui::kCommandMax];
-    unsigned timeout = 0;
-    now += nbt::gui::kPollMs;
-    CHECK(nextRequest(&ui, now, command, sizeof(command), &timeout) == 0);
+    /* The run's last: the result stays, whatever the worker says next. */
+    poll_status(&ui, "STATUS\t0\t-\t-\t-\t0\t-\tIdle");
+    CHECK(ui.screen == nbt::gui::Result && view_contains(&ui, "Update installed"));
     /* A malformed run field is a protocol error. */
     nbt::gui::WorkerStatus parsed;
     CHECK(nbt::gui::ReplyParser::parseStatus(
@@ -1204,16 +1406,17 @@ static void test_update_batch(void) {
              "BATCH\t3\ttest|v1|v2|0|-|kept\tother|v1|v2|4|-|kept"
              "\tgauges|-|-|0|-|left:signature invalid");
     v = view(&ui);
-    CHECK(!strcmp(v.title, "Update all: 2 updates") && v.itemCount == 4 && v.focus == 2 &&
-          !strcmp(v.items[0], "test: v1 to v2") && !strcmp(v.items[1], "other: v1 to v2") &&
-          !strcmp(v.items[2], "Cancel") && !strcmp(v.items[3], "Install all 2") &&
+    CHECK(!strcmp(v.title, "Update all: 2 updates") && v.itemCount == 4 && v.focus == 0 &&
+          !strcmp(v.items[0], "Cancel") && !strcmp(v.items[1], "Install all 2") &&
+          !strcmp(v.items[2], "test") && !strcmp(v.itemValue[2], "v1 \xE2\x80\x93 v2") &&
+          !strcmp(v.items[3], "other") && !strcmp(v.itemValue[3], "v1 \xE2\x80\x93 v2") &&
           lines_contain(&ui, "gauges not checked: signature invalid") &&
           lines_contain(&ui, "other: new permissions"));
-    press(&ui, nbt::gui::KeyUp, 1); /* a package's row does nothing */
+    press(&ui, nbt::gui::KeyDown, 1);
+    press(&ui, nbt::gui::KeyDown, 1); /* a package's row does nothing */
     press(&ui, nbt::gui::KeySelect, 1);
     CHECK(ui.screen == nbt::gui::Review && !ui.queued);
-    press(&ui, nbt::gui::KeyDown, 1);
-    press(&ui, nbt::gui::KeyDown, 1);
+    press(&ui, nbt::gui::KeyUp, 1); /* Install all 2 */
     press(&ui, nbt::gui::KeySelect, 1);
     CHECK(ui.screen == nbt::gui::Progress);
     exchange(&ui, "APPROVE " DIGEST_A " normal", "OK installing");
@@ -1249,7 +1452,8 @@ static void test_update_batch(void) {
     menuStatus = "STATUS\t0\t-\t-\t-\t0\t-\tIdle";
     CHECK(ui.screen == nbt::gui::Review && ui.inBatch());
     exchange(&ui, "BATCH", "BATCH\t1\tmanager|v1|v2|0|-|kept");
-    CHECK(view_contains(&ui, "NBT Manager: v1 to v2") && view(&ui).focus == 1);
+    CHECK(view_contains(&ui, "NBT Manager") &&
+          !strcmp(view(&ui).itemValue[2], "v1 \xE2\x80\x93 v2") && view(&ui).focus == 0);
     press(&ui, nbt::gui::KeyBack, 1);
     exchange(&ui, "CANCEL", "OK");
     CHECK(ui.screen == nbt::gui::Apps && view_contains(&ui, "Update rejected"));
@@ -1299,7 +1503,7 @@ static void test_upload_progress(void) {
     poll_status(&ui, "STATUS\t7\ttest\tv1\tv2\t0\t-\tReceiving the package");
     v = view(&ui);
     CHECK(v.installCard && !strcmp(v.installName, "test") && !strcmp(v.title, "Installing") &&
-          !strcmp(v.installVersion, "Installed: v1, new: v2") && v.installCount == 3);
+          !strcmp(v.installVersion, "v1 \xE2\x80\x93 v2") && v.installCount == 3);
     progress = "PROGRESS\t1\t100";
     poll_status(&ui, "STATUS\t1\t-\t-\t-\t0\t-\tChecking the package");
     CHECK(view_contains(&ui, "Checking the package") && view(&ui).stepProgress == 100 &&
@@ -1334,7 +1538,9 @@ static void test_upload_progress(void) {
                      "NBT Manager: update NBT Manager first");
     CHECK(ui.screen == nbt::gui::Result && view_contains(&ui, "Upload rejected") &&
           lines_contain(&ui, "needs a newer NBT Manager"));
-    exchange(&ui, "CANCEL", "OK");
+    idle(&ui); /* no CANCEL: it would stop the phone's next package */
+    poll_status(&ui, "STATUS\t5\t-\t-\t-\t0\t-\tupload incomplete");
+    CHECK(lines_contain(&ui, "needs a newer NBT Manager")); /* a result keeps its text */
     press(&ui, nbt::gui::KeySelect, 1);
     exchange(&ui, "LIST", "APPS\t2\tfresh\ttest");
     exchange(&ui, "RUNNING status", "RUNNING\t0");
@@ -1372,7 +1578,7 @@ static void test_older_and_reject(void) {
     snprintf(reply, sizeof(reply),
              "STATUS\t2\ttest\tv3\tv2\t2\t%s\tPackage verified; approve in iDrive", DIGEST_A);
     poll_status(&ui, reply);
-    CHECK(ui.screen == nbt::gui::Review && view_contains(&ui, "Installed: v3, new: v2"));
+    CHECK(ui.screen == nbt::gui::Review && view_contains(&ui, "v3 \xE2\x80\x93 v2"));
     CHECK(view(&ui).itemCount == 2 && ui.itemCount() == 2 &&
           !strcmp(view(&ui).items[0], "Cancel") && !strcmp(view(&ui).items[1], "Install"));
     press(&ui, nbt::gui::KeyUp, 1);
@@ -1404,7 +1610,7 @@ static void test_package_change_requires_new_review(void) {
     poll_status(&ui,
                 "STATUS\t2\ttest\tv1\tv3\t3\t" DIGEST_B "\tPackage verified; approve in iDrive");
     CHECK(ui.screen == nbt::gui::Review && ui.focus == 0 && !strcmp(ui.review.digest, DIGEST_B));
-    CHECK(view_contains(&ui, "new: v3")); /* the review shows the new package */
+    CHECK(view_contains(&ui, "v1 \xE2\x80\x93 v3")); /* the review shows the new package */
     /* Another application's package ends the review. */
     poll_status(&ui,
                 "STATUS\t2\tdemo\tv1\tv3\t3\t" DIGEST_B "\tPackage verified; approve in iDrive");
@@ -1492,6 +1698,72 @@ static void test_pairing_wifi(void) {
     exchange(&ui, "CANCEL", "OK");
 }
 
+/* Connection Wi-Fi only / USB only / Off: Add Phone hides the forbidden
+ * method (and Release USB without USB) and says which mode is set; a worker
+ * refusal names the mode instead of "USB busy" / "Wi-Fi unavailable". */
+static void test_pairing_connection_mode(void) {
+    const struct {
+        const char *value;
+        const char *items[4];
+        size_t count;
+        const char *line;
+    } modes[] = {{"wifi", {"Wi-Fi"}, 1, "Connection is set to Wi-Fi only"},
+                 {"usb", {"USB", "Release USB"}, 2, "Connection is set to USB only"},
+                 {"off", {"Back"}, 1, "Connection is set to off"}};
+    for (size_t m = 0; m < sizeof(modes) / sizeof(modes[0]); ++m) {
+        UiController ui;
+        loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
+        while (ui.focus < ui.appCount) {
+            press(&ui, nbt::gui::KeyDown, 1);
+        }
+        press(&ui, nbt::gui::KeySelect, 1);
+        char reply[256];
+        snprintf(reply, sizeof(reply),
+                 "SETTINGS\t1\trestart\tconnection|Connection|%s|auto,wifi,usb,off",
+                 modes[m].value);
+        exchange(&ui, "SETTINGS manager live", reply);
+        open_entry(&ui, nbt::gui::EntryPair);
+        press(&ui, nbt::gui::KeySelect, 1);
+        CHECK(ui.screen == nbt::gui::PairMethod);
+        UiView v = view(&ui);
+        CHECK(v.itemCount == modes[m].count);
+        for (size_t i = 0; i < modes[m].count; ++i) {
+            CHECK(!strcmp(v.items[i], modes[m].items[i]));
+        }
+        CHECK(view_contains(&ui, modes[m].line));
+    }
+    /* A unit whose USB the manager does not reach offers Wi-Fi alone. */
+    nbt::platform::selectUnit(nbt::platform::kEntryNav2);
+    {
+        UiController ui;
+        loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
+        manager_settings(&ui);
+        open_entry(&ui, nbt::gui::EntryPair);
+        press(&ui, nbt::gui::KeySelect, 1);
+        const UiView v = view(&ui);
+        CHECK(ui.screen == nbt::gui::PairMethod && v.itemCount == 1);
+        CHECK(!strcmp(v.items[0], "Wi-Fi"));
+        /* ...and says why there is no USB row. */
+        CHECK(view_contains(&ui, "USB pairing is not available on this head unit"));
+        press(&ui, nbt::gui::KeySelect, 1);
+        CHECK(!ui.phoneUsb);
+    }
+    nbt::platform::selectUnit(nbt::platform::kEvo);
+    {
+        UiController ui;
+        loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
+        manager_settings(&ui);
+        open_entry(&ui, nbt::gui::EntryPair);
+        press(&ui, nbt::gui::KeySelect, 1);
+        CHECK(ui.screen == nbt::gui::PairMethod && !view_contains(&ui, "USB pairing is not"));
+    }
+    /* The worker's refusal, when the mode changed under the GUI. */
+    UiController ui;
+    loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
+    pair_from_settings(&ui, "ERR connection-usb");
+    CHECK(ui.screen == nbt::gui::Result && view_contains(&ui, "Connection is set to USB only"));
+}
+
 /* SETUP once the list shows; a replaced plugin asks to restart iDrive, Later focused. */
 static void test_setup_and_idrive_restart(void) {
     UiController ui;
@@ -1560,8 +1832,9 @@ static void test_setup_and_idrive_restart(void) {
     CHECK(ui.nextRequest(now + nbt::gui::kRestartGiveUpMs - 1, request) == 0 &&
           ui.screen == nbt::gui::Restarting);
     /* It did not go down within a minute: switch the car off and on. */
-    CHECK(ui.nextRequest(now + nbt::gui::kRestartGiveUpMs, request) == 0 &&
-          ui.screen == nbt::gui::Result && view_contains(&ui, "Cannot restart") &&
+    CHECK(ui.nextRequest(now + nbt::gui::kRestartGiveUpMs, request) == 1 &&
+          !strcmp(request.command, "STATUS") && ui.screen == nbt::gui::Result &&
+          view_contains(&ui, "Cannot restart") &&
           view_contains(&ui, "Switch the car off and on instead"));
     CHECK(!strcmp(view(&ui).title, "Install or update")); /* not Tools (tools_ui.hpp) */
     /* Checked once per opening, apart from the retries during a trial. */
@@ -1663,7 +1936,7 @@ static void test_self_test(void) {
     press(&run, nbt::gui::KeySelect, 1);
     exchange(&run, "SELFTEST LAST", "SELFTEST\tnone");
     press(&run, nbt::gui::KeySelect, 1);
-    CHECK(run.screen == nbt::gui::SelfTestRun && view(&run).busy &&
+    CHECK(run.screen == nbt::gui::SelfTestRun && view(&run).spinner && !view(&run).busy &&
           view_contains(&run, "Preparing the test applications..."));
     exchange(&run, "SELFTEST PREPARE",
              "SELFTEST\tready\tmanager-selftest-native,manager-selftest-guest,manager-selftest");
@@ -1712,11 +1985,12 @@ static void test_self_test(void) {
              "\tmodule.diag|s|no gateway\tmodule.touch|s|no touch in 15 s");
     v = view(&run);
     CHECK(run.screen == nbt::gui::SelfTestResults && v.itemCount == 5 &&
-          !strcmp(v.items[0], "Failed: your answer, sound (no)") &&
-          !strcmp(v.items[1], "Failed: guest, start (no report)") &&
-          !strcmp(v.items[2], "Skipped: module, diagnostics (no gateway)") &&
-          !strcmp(v.items[3], "Skipped: module, touch screen (no touch in 15 s)") &&
-          !strcmp(v.items[4], "OK"));
+          !strcmp(v.items[0], "your answer, sound") && !strcmp(v.itemValue[0], "failed: no") &&
+          !strcmp(v.items[1], "guest, start") && !strcmp(v.itemValue[1], "failed: no report") &&
+          !strcmp(v.items[2], "module, diagnostics") &&
+          !strcmp(v.itemValue[2], "skipped: no gateway") &&
+          !strcmp(v.items[3], "module, touch screen") &&
+          !strcmp(v.itemValue[3], "skipped: no touch in 15 s") && !strcmp(v.items[4], "OK"));
     CHECK(view_contains(&run, "20 passed, 2 failed") &&
           view_contains(&run, "2 skipped: the car or the answer did not allow them"));
     CHECK(!strcmp(nbt::gui::screenName(run.screen), "self-test-results"));
@@ -1846,12 +2120,83 @@ static void test_manager_update_review(void) {
     ui.go(nbt::gui::Review);
     UiView v = view(&ui);
     CHECK(!strcmp(v.title, "Review update") && view_contains(&ui, "NBT Manager") &&
-          view_contains(&ui, "Installed: v2, new: v3"));
+          view_contains(&ui, "v2 \xE2\x80\x93 v3"));
     CHECK(v.itemCount == 2 && ui.itemCount() == 2 && !strcmp(v.items[0], "Cancel") &&
           !strcmp(v.items[1], "Install") && v.focus == 0);
 }
 
-/* An approved manager update shows 3 s in a dialog that takes no input, then
+/* The wait before an approved manager update ends once its phone knows. */
+static void test_manager_update_waits_for_its_phone_only(void) {
+    const uint64_t most = nbt::gui::kManagerRestartMs, read = nbt::gui::kManagerRestartReadMs,
+                   leave = nbt::gui::kManagerRestartToldMs;
+    const struct {
+        uint64_t toldAt, dueAt;
+    } cases[] = {{0, read}, {300, read}, {read, read + leave}, {1700, 1700 + leave}, {most, most}};
+    CHECK(read + leave < most);
+    for (const auto &c : cases) {
+        UiController ui;
+        loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
+        nbt::gui::restartTold(ui, now); /* no update under way: nothing */
+        CHECK(!ui.restart.dueMs && ui.screen == nbt::gui::Apps);
+        nbt::gui::restartForUpdate(ui, "NBT Manager v3 starts in a moment");
+        const uint64_t since = ui.restart.sinceMs;
+        CHECK(ui.restart.dueMs == since + most);
+        nbt::gui::restartTold(ui, since + c.toldAt);
+        CHECK(ui.restart.dueMs == since + c.dueAt);
+        CHECK(!ui.managerRestartDue(since + c.dueAt - 1) && ui.managerRestartDue(since + c.dueAt));
+        nbt::gui::restartTold(ui, since + most); /* said again: never later */
+        CHECK(ui.restart.dueMs == since + c.dueAt);
+    }
+    /* A head unit restart waits for no phone. */
+    UiController unit;
+    loaded(&unit, "APPS\t1\ttest", "RUNNING\t0");
+    nbt::gui::restartHeadUnit(unit, 0);
+    nbt::gui::restartTold(unit, now);
+    CHECK(!unit.restart.dueMs && !unit.managerRestartDue(now + most));
+}
+
+/* The check of an update on trial is asked about as it ends, not at the next poll. */
+static void test_trial_dialog_closes_as_the_check_ends(void) {
+    UiController ui;
+    Request request;
+    loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
+    ui.setupDue = 1;
+    ui.queued = nbt::gui::R_SETUP;
+    CHECK(ui.nextRequest(now, request) == 1 && !strcmp(request.command, "SETUP"));
+    CHECK(ui.reply("SETUP\ttrial", now) == 0 && ui.trialSinceMs == now);
+    const uint64_t since = now, end = since + nbt::gui::kTrialCheckMs;
+    CHECK(nbt::gui::kTrialCheckMs > NBT_MANAGER_CHECK_MS && NBT_MANAGER_CHECK_MS == 5000u);
+    unsigned asked = 0;
+    uint64_t last = 0;
+    for (; now <= end; now += 20) {
+        while (ui.nextRequest(now, request) == 1) {
+            const bool setup = !strcmp(request.command, "SETUP");
+            asked += setup;
+            last = setup ? now : last;
+            CHECK(ui.reply(setup                                        ? "SETUP\ttrial"
+                           : !strcmp(request.command, "RUNNING status") ? "RUNNING\t0"
+                           : !strcmp(request.command, "PHONE STATUS")   ? "PHONE\tnone"
+                           : !strcmp(request.command, "SERVICES")
+                               ? "SERVICES\t0"
+                               : "STATUS\t0\t-\t-\t-\t0\t-\tIdle",
+                           now) == 0);
+        }
+    }
+    CHECK(last >= end - 20 && last <= end && asked >= 3 && asked <= 6 && ui.trialSinceMs == since);
+    /* Not over yet (a slow disk): asked again in a moment, then the dialog closes. */
+    now = last + nbt::gui::kTrialLateMs;
+    while (ui.nextRequest(now, request) == 1 && strcmp(request.command, "SETUP")) {
+        CHECK(ui.reply(!strcmp(request.command, "RUNNING status") ? "RUNNING\t0"
+                       : !strcmp(request.command, "PHONE STATUS") ? "PHONE\tnone"
+                       : !strcmp(request.command, "SERVICES")     ? "SERVICES\t0"
+                                                              : "STATUS\t0\t-\t-\t-\t0\t-\tIdle",
+                       now) == 0);
+    }
+    CHECK(!strcmp(request.command, "SETUP") && ui.reply("SETUP\tlauncher", now) == 0);
+    CHECK(!ui.trialSinceMs && view_contains(&ui, "is ready"));
+}
+
+/* An approved manager update shows 3 s at most in a dialog that takes no input, then
  * the GUI ends for the launcher to start it (NBT_MANAGER_GUI_EXIT_UPDATE). */
 static void test_manager_update_restarts(void) {
     UiController ui;
@@ -1898,6 +2243,11 @@ static void test_manager_update_restarts(void) {
     CHECK(ui.nextRequest(now, request) == 0 && ui.screen == nbt::gui::Result &&
           view_contains(&ui, "Update ready") &&
           view_contains(&ui, "NBT Manager v3 starts in a moment") && ui.managerRestartDue(now));
+    /* It stays until read: no installation's result, nothing closes it. */
+    CHECK(view(&ui).countdown == -1 && !view(&ui).hint[0]);
+    now += nbt::gui::kResultCloseMs;
+    CHECK(ui.nextRequest(now, request) == 0 && ui.screen == nbt::gui::Result &&
+          view_contains(&ui, "Update ready"));
 }
 
 /* After an App shortcut change the list asks "Restart head unit?": Restart
@@ -1933,6 +2283,25 @@ static void test_shortcut_names_question(void) {
     CHECK(ui.reply("SETUP\tplugin", now) == 0 && ui.queued == nbt::gui::R_IDRIVE_RESTART);
     exchange(&ui, "IDRIVE RESTART", "OK");
     CHECK(ui.screen == nbt::gui::Restarting && view_contains(&ui, "Restarting the head unit"));
+    /* An App shortcut starts its application meanwhile (Later chosen before): not in its place. */
+    UiController starting;
+    loaded(&starting, "APPS\t1\tdemo", "RUNNING\t0");
+    starting.setupDue = 1;
+    snprintf(starting.launching, sizeof(starting.launching), "demo");
+    now += nbt::gui::kPollMs;
+    CHECK(starting.nextRequest(now, request) == 1 && !strcmp(request.command, "SETUP"));
+    CHECK(starting.reply("SETUP\tcurrent\tnames", now) == 0);
+    CHECK(starting.screen == nbt::gui::Apps && starting.renameDue);
+    now += nbt::gui::kPollMs;
+    CHECK(starting.nextRequest(now, request) == 1 && starting.screen == nbt::gui::Apps);
+    CHECK(starting.reply("RUNNING\t0", now) == 0);
+    starting.launching[0] = 0;
+    starting.queued = nbt::gui::R_NONE; /* a request of its own */
+    starting.appRun = 2;                /* it still runs */
+    CHECK(!nbt::gui::renameQuestionDue(starting, now));
+    starting.appRun = 0;
+    now += nbt::gui::kPollMs;
+    CHECK(starting.nextRequest(now, request) == 0 && starting.screen == nbt::gui::RestartIdrive);
     /* Nothing to write (the names were already in): the restart chosen all the same. */
     UiController same;
     loaded(&same, "APPS\t1\tdemo", "RUNNING\t0");
@@ -1977,32 +2346,36 @@ static void test_shortcuts_section(void) {
     exchange(&ui, "SHORTCUTS", "SHORTCUTS\tdoom\t\t");
     v = view(&ui);
     CHECK(ui.screen == nbt::gui::Shortcuts && !strcmp(v.title, "App shortcuts") &&
-          v.itemCount == 3 && !strcmp(v.items[0], "App shortcut 1: Doom") &&
-          !strcmp(v.items[1], "App shortcut 2: none") && view_contains(&ui, "favourite"));
+          v.itemCount == 3 && !strcmp(v.items[0], "Shortcut 1") &&
+          !strcmp(v.itemValue[0], "Doom") && !strcmp(v.items[1], "Shortcut 2") &&
+          !strcmp(v.itemValue[1], "none") && view_contains(&ui, "favourite"));
     /* Entry 2: Android Auto, from the list; Doom says where it is. */
     press(&ui, nbt::gui::KeyDown, 1);
     press(&ui, nbt::gui::KeySelect, 1);
     v = view(&ui);
     CHECK(ui.screen == nbt::gui::ShortcutPick && !strcmp(v.title, "App shortcut 2") &&
           v.itemCount == 3 && v.focus == 0 && !strcmp(v.items[0], "No application") &&
-          !strcmp(v.items[1], "Android Auto") && !strcmp(v.items[2], "Doom (now App shortcut 1)"));
+          !strcmp(v.items[1], "Android Auto") && !strcmp(v.items[2], "Doom") &&
+          !strcmp(v.itemValue[2], "slot 1"));
     press(&ui, nbt::gui::KeyDown, 1);
     press(&ui, nbt::gui::KeySelect, 1);
     exchange(&ui, "SHORTCUTS SET doom android-auto -", "OK");
     v = view(&ui);
-    CHECK(ui.screen == nbt::gui::Shortcuts && ui.focus == 1 &&
-          !strcmp(v.items[1], "App shortcut 2: Android Auto") && ui.shortcutsChanged);
+    CHECK(ui.screen == nbt::gui::Shortcuts && ui.focus == 1 && !strcmp(v.items[1], "Shortcut 2") &&
+          !strcmp(v.itemValue[1], "Android Auto") && ui.shortcutsChanged);
     /* Its page now offers Move up and Move down; Move up swaps it with 1. */
     press(&ui, nbt::gui::KeySelect, 1);
     v = view(&ui);
-    CHECK(v.itemCount == 5 && v.focus == 1 && !strcmp(v.items[1], "Android Auto  (current)") &&
-          !strcmp(v.items[3], "Move up") && !strcmp(v.items[4], "Move down"));
+    CHECK(v.itemCount == 5 && v.focus == 1 && !strcmp(v.items[1], "Android Auto") &&
+          !strcmp(v.itemValue[1], "current") && !strcmp(v.items[3], "Move up") &&
+          !strcmp(v.items[4], "Move down"));
     press(&ui, nbt::gui::KeyDown, 1);
     press(&ui, nbt::gui::KeyDown, 1);
     press(&ui, nbt::gui::KeySelect, 1);
     exchange(&ui, "SHORTCUTS SET android-auto doom -", "OK");
     CHECK(ui.screen == nbt::gui::Shortcuts && ui.focus == 0 &&
-          !strcmp(view(&ui).items[0], "App shortcut 1: Android Auto"));
+          !strcmp(view(&ui).items[0], "Shortcut 1") &&
+          !strcmp(view(&ui).itemValue[0], "Android Auto"));
     /* Choosing Doom on entry 3 swaps it with entry 2. */
     press(&ui, nbt::gui::KeyDown, 1);
     press(&ui, nbt::gui::KeyDown, 1);
@@ -2017,7 +2390,8 @@ static void test_shortcuts_section(void) {
     press(&ui, nbt::gui::KeyUp, 1);
     press(&ui, nbt::gui::KeySelect, 1);
     exchange(&ui, "SHORTCUTS SET android-auto - -", "ERR settings");
-    CHECK(view_contains(&ui, "Cannot save") && !strcmp(view(&ui).items[2], "App shortcut 3: Doom"));
+    CHECK(!strcmp(view(&ui).toast, "Cannot save the setting") &&
+          !strcmp(view(&ui).items[2], "Shortcut 3") && !strcmp(view(&ui).itemValue[2], "Doom"));
     /* Leaving after a change: Restart head unit? at once; Later goes back. */
     press(&ui, nbt::gui::KeyBack, 1);
     v = view(&ui);
@@ -2059,6 +2433,26 @@ static void test_settings_sections(void) {
     UiController ui;
     loaded(&ui, "APPS\t1\tdemo", "RUNNING\t0");
     manager_settings(&ui);
+    /* Each section says what it holds, at its row's right end. */
+    UiView sections = view(&ui);
+    CHECK(sections.depth == 1 && !strcmp(sections.itemValue[nbt::gui::SectionDisplay], "English") &&
+          !strcmp(sections.itemValue[nbt::gui::SectionController], "Default") &&
+          !strcmp(sections.itemValue[nbt::gui::SectionPhone], "Default") &&
+          !strcmp(sections.itemValue[nbt::gui::SectionShortcuts], "Default") &&
+          !strcmp(sections.itemValue[nbt::gui::SectionMaintenance], "dev"));
+    {
+        UiController on;
+        loaded(&on, "APPS\t1\tdemo", "RUNNING\t0");
+        press(&on, nbt::gui::KeyDown, 1);
+        press(&on, nbt::gui::KeySelect, 1);
+        exchange(&on, "SETTINGS manager live",
+                 "SETTINGS\t3\trestart\tdebug_log|Debug log|on|off,on\tinvert|Invert knob|on|off,on"
+                 "\trelease|Hand back controller|on|off,on");
+        sections = view(&on);
+        CHECK(!strcmp(sections.itemValue[nbt::gui::SectionController],
+                      "Invert knob · Hand back controller") &&
+              !strcmp(sections.itemValue[nbt::gui::SectionMaintenance], "dev · Debug log"));
+    }
     const char *const kTitles[] = {"Display", "Controller", "Sound", "Pairing"};
     const size_t kRows[] = {1, 2, 0, 2}; // MANAGER_SETTINGS: no theme, audio or phone_open
     for (size_t i = 0; i < 4; ++i) {
@@ -2066,16 +2460,16 @@ static void test_settings_sections(void) {
         press(&ui, nbt::gui::KeySelect, 1);
         UiView v = view(&ui);
         CHECK(ui.screen == nbt::gui::Settings && !strcmp(v.title, kTitles[i]));
-        CHECK(v.itemCount == kRows[i]);
+        CHECK(v.itemCount == kRows[i] && v.depth == 2);
         press(&ui, nbt::gui::KeyBack, 1);
         CHECK(ui.screen == nbt::gui::SettingsSections && ui.focus == i);
     }
     ui.focus = nbt::gui::SectionMaintenance;
     press(&ui, nbt::gui::KeySelect, 1);
     UiView v = view(&ui);
-    CHECK(!strcmp(v.title, "Maintenance") && !strcmp(v.items[0], "Debug log: off") &&
-          !strcmp(v.items[1], "Status") && !strcmp(v.items[2], "Self test") &&
-          !strcmp(v.items[3], "Tools") && v.focus == 0);
+    CHECK(!strcmp(v.title, "Maintenance") && !strcmp(v.items[0], "Debug log") &&
+          !strcmp(v.itemValue[0], "off") && !strcmp(v.items[1], "Status") &&
+          !strcmp(v.items[2], "Self test") && !strcmp(v.items[3], "Tools") && v.focus == 0);
     press(&ui, nbt::gui::KeyUp, 1); /* the first row stays */
     CHECK(view(&ui).focus == 0);
     press(&ui, nbt::gui::KeyDown, 1);
@@ -2195,6 +2589,22 @@ static void test_usb_pairing(void) {
     press(&ui, nbt::gui::KeySelect, 1);
     exchange(&ui, "PHONE YES 0123456789abcdef0123456789abcdef", "OK paired");
     CHECK(ui.screen == nbt::gui::Result && view_contains(&ui, "Phone paired"));
+    exchange(&ui, "CANCEL", "OK");
+    poll_status(&ui, "STATUS\t0\t-\t-\t-\t0\t-\tSession closed");
+    CHECK(ui.screen == nbt::gui::Result && !view_contains(&ui, "Session"));
+
+    /* The phone installs at once: its question takes over from the result. */
+    poll_status(&ui, "STATUS\t2\ttest\tv3\tv2\t3\t" DIGEST_A "\tPackage verified");
+    CHECK(ui.screen == nbt::gui::Review);
+    press(&ui, nbt::gui::KeyUp, 1);
+    press(&ui, nbt::gui::KeySelect, 1);
+    exchange(&ui, "APPROVE " DIGEST_A " normal", "ERR busy");
+    CHECK(ui.screen == nbt::gui::Result);
+    exchange(&ui, "STATUS", "STATUS\t2\ttest\tv3\tv2\t3\t" DIGEST_A "\tPackage verified");
+    poll_status(&ui, "STATUS\t2\ttest\tv3\tv2\t3\t" DIGEST_A "\tPackage verified");
+    CHECK(ui.screen == nbt::gui::Result && view_contains(&ui, "Installation failed"));
+    poll_status(&ui, "STATUS\t7\ttest\t-\t-\t0\t-\tReceiving the package");
+    CHECK(ui.screen == nbt::gui::Progress && ui.receiving);
 }
 
 static void test_pairing_timeout(void) {
@@ -2203,6 +2613,7 @@ static void test_pairing_timeout(void) {
     pair_from_settings(&ui, "SESSION\t172.16.222.1:8080\tDIRECT-03-BMW\tpassphrase");
     exchange(&ui, "PHONE OPEN", "OK");
     CHECK(view_contains(&ui, "Closes in 60 s"));
+    CHECK(view(&ui).countdown == 98 && view(&ui).depth == 4); // its bar, draining
     /* The once-a-second polls do not show the busy dots (seen in the car, dev43). */
     Request request;
     now += nbt::gui::kPollMs;
@@ -2223,6 +2634,9 @@ static void test_pairing_timeout(void) {
     exchange(&none, "CANCEL", "OK");
 }
 
+/* A reply the GUI cannot read. To the driver's request (SESSION) it is fatal. To what the
+ * GUI asks by itself the worker answered, so it stays (NBTFoundry/manager#18): the lists say
+ * so with Retry, a STATUS is left out and asked again. */
 static void expect_fatal(const char *list_reply, const char *running_reply,
                          const char *session_reply, const char *status_reply) {
     UiController ui;
@@ -2230,16 +2644,22 @@ static void expect_fatal(const char *list_reply, const char *running_reply,
     unsigned timeout;
     CHECK(initUi(&ui, "lo", 0) == 0);
     CHECK(nextRequest(&ui, now, command, sizeof(command), &timeout) == 1);
-    if (list_reply) {
-        CHECK(replyUi(&ui, list_reply, now) == -1);
-        goto fatal;
+    if (list_reply || running_reply) {
+        if (running_reply) {
+            CHECK(replyUi(&ui, "APPS\t2\tdemo\ttest", now) == 0);
+            CHECK(nextRequest(&ui, now, command, sizeof(command), &timeout) == 1);
+        }
+        CHECK(replyUi(&ui, list_reply ? list_reply : running_reply, now) == 1);
+        CHECK(ui.screen == nbt::gui::Error && !ui.fatal && view_contains(&ui, "Retry") &&
+              view_contains(&ui, "Cannot list applications"));
+        press(&ui, nbt::gui::KeySelect, 1);
+        exchange(&ui, "LIST", "APPS\t0");
+        exchange(&ui, "RUNNING status", "RUNNING\t0");
+        CHECK(ui.screen == nbt::gui::Apps);
+        return;
     }
     CHECK(replyUi(&ui, "APPS\t2\tdemo\ttest", now) == 0);
     CHECK(nextRequest(&ui, now, command, sizeof(command), &timeout) == 1);
-    if (running_reply) {
-        CHECK(replyUi(&ui, running_reply, now) == -1);
-        goto fatal;
-    }
     CHECK(replyUi(&ui, "RUNNING\t0", now) == 0);
     ui.queued = nbt::gui::R_SESSION; /* as open_session */
     CHECK(nextRequest(&ui, now, command, sizeof(command), &timeout) == 1);
@@ -2249,7 +2669,12 @@ static void expect_fatal(const char *list_reply, const char *running_reply,
     }
     CHECK(replyUi(&ui, "SESSION\t127.0.0.1:1", now) == 0);
     CHECK(nextRequest(&ui, now, command, sizeof(command), &timeout) == 1);
-    CHECK(replyUi(&ui, status_reply, now) == -1);
+    {
+        const nbt::gui::Screen before = ui.screen;
+        CHECK(!strcmp(command, "STATUS") && replyUi(&ui, status_reply, now) == 1);
+        CHECK(ui.screen == before && before != nbt::gui::Error && !ui.fatal && !ui.outstanding);
+    }
+    return;
 fatal:
     CHECK(ui.screen == nbt::gui::Error && ui.fatal && view_contains(&ui, "protocol"));
     CHECK(!ui.hasWifi());
@@ -2275,12 +2700,12 @@ static void test_malformed_replies(void) {
                                   "ERR Bad",
                                   "APPS\t99999999999999999999",
                                   "APPS\t1\ttest\t"};
-    static const char *runnings[] = {"RUNNING\t1\tother",
-                                     "RUNNING\t2\ttest\ttest",
+    // An application the last LIST lacks is no error (test_open_after_install).
+    static const char *runnings[] = {"RUNNING\t2\ttest\ttest",
                                      "RUNNING\t1",
                                      "RUNNING\t0\ttest",
                                      "RUNNING",
-                                     "RUNNING\t3\tdemo\ttest\tx",
+                                     "RUNNING\t3\tdemo\ttest\tdemo",
                                      "RUNNING\t1\tTest",
                                      "APPS\t0",
                                      "OK",
@@ -2334,6 +2759,241 @@ static void test_malformed_replies(void) {
     for (i = 0; i < sizeof(statuses) / sizeof(statuses[0]); ++i) {
         expect_fatal(NULL, NULL, NULL, statuses[i]);
     }
+}
+
+/* Settings > Add phone, from the main menu. */
+static void add_phone(UiController *ui) {
+    manager_settings(ui);
+    open_entry(ui, nbt::gui::EntryPair);
+    press(ui, nbt::gui::KeySelect, 1);
+    CHECK(ui->screen == nbt::gui::PairMethod);
+}
+
+/* Add phone > Wi-Fi when the car's Wi-Fi does not come up: "Opening pairing"
+ * while the worker tries (up to ten seconds), then why and what to do, under
+ * Add phone's title. From 0.29.0 to 0.57.1 the screen was the same before and
+ * after: "the Wi-Fi option does nothing". */
+static void test_wifi_pairing_failure_is_said(void) {
+    const struct {
+        const nbt::platform::Unit *unit;
+        const char *settings;
+        size_t wifiRow;
+        const char *reply;
+        const char *why;
+    } cases[] = {
+        {&nbt::platform::kEvo, MANAGER_SETTINGS, 1, "ERR network-unavailable",
+         "The car's Wi-Fi did not start. Turn it on in iDrive, or pair with USB"},
+        {&nbt::platform::kEvo, MANAGER_SETTINGS, 1, "ERR session",
+         "NBT Manager is busy; try again in a moment"},
+        {&nbt::platform::kEvo, MANAGER_SETTINGS, 1, "ERR invalid-command", "Cannot open session"},
+        /* No USB to send the driver to: Connection Wi-Fi only, a unit without it. */
+        {&nbt::platform::kEvo, "SETTINGS\t1\trestart\tconnection|Connection|wifi|auto,wifi,usb,off",
+         0, "ERR network-unavailable",
+         "The car's Wi-Fi did not start. Turn it on in iDrive's settings"},
+        {&nbt::platform::kEntryNav2, MANAGER_SETTINGS, 0, "ERR network-unavailable",
+         "The car's Wi-Fi did not start. Turn it on in iDrive's settings"}};
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        nbt::platform::selectUnit(*cases[i].unit);
+        UiController ui;
+        loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
+        while (ui.focus < ui.appCount) {
+            press(&ui, nbt::gui::KeyDown, 1);
+        }
+        press(&ui, nbt::gui::KeySelect, 1);
+        exchange(&ui, "SETTINGS manager live", cases[i].settings);
+        open_entry(&ui, nbt::gui::EntryPair);
+        press(&ui, nbt::gui::KeySelect, 1);
+        CHECK(ui.screen == nbt::gui::PairMethod && !view_contains(&ui, "Opening pairing"));
+        ui.focus = cases[i].wifiRow;
+        CHECK(!strcmp(view(&ui).items[view(&ui).focus], "Wi-Fi"));
+        press(&ui, nbt::gui::KeySelect, 1);
+        /* Asked and not answered yet: said, and no second push meanwhile. */
+        CHECK(view_contains(&ui, "Opening pairing") && view(&ui).busy);
+        Request request;
+        CHECK(ui.nextRequest(now, request) == 1 && !strcmp(request.command, "SESSION lo 0"));
+        CHECK(ui.screen == nbt::gui::PairMethod && view_contains(&ui, "Opening pairing") &&
+              view(&ui).busy);
+        press(&ui, nbt::gui::KeySelect, 0);
+        CHECK(ui.reply(cases[i].reply, now) == 0);
+        UiView v = view(&ui);
+        CHECK(ui.screen == nbt::gui::Result && !strcmp(v.title, "Add phone") &&
+              !strcmp(v.lines[0], "Cannot pair a phone") && lines_contain(&ui, cases[i].why));
+        CHECK(v.itemCount == 1 && !strcmp(v.items[0], "OK") && !v.hint[0] && v.countdown == -1);
+        /* It stays until read; OK goes back to Add phone, the other way a turn away. */
+        now += nbt::gui::kResultCloseMs;
+        idle(&ui);
+        CHECK(ui.screen == nbt::gui::Result && lines_contain(&ui, cases[i].why));
+        press(&ui, nbt::gui::KeySelect, 1);
+        CHECK(ui.screen == nbt::gui::PairMethod && !view_contains(&ui, "Opening pairing") &&
+              !view(&ui).busy && !ui.queued);
+    }
+    nbt::platform::selectUnit(nbt::platform::kEvo);
+    /* In every language both lines of the reason hold all of it. */
+    const nbt::gui::TextId reasons[] = {nbt::gui::T_PAIR_WIFI_OFF_USB, nbt::gui::T_PAIR_WIFI_OFF};
+    for (unsigned language = 0; language < nbt::model::kLanguageCount; ++language) {
+        nbt::gui::setCurrentLanguage(static_cast<nbt::model::Language>(language));
+        for (size_t r = 0; r < sizeof(reasons) / sizeof(reasons[0]); ++r) {
+            UiController ui;
+            CHECK(initUi(&ui, "lo", 0) == 0);
+            ui.showResult(nbt::gui::text(nbt::gui::T_CANNOT_PAIR), nbt::gui::text(reasons[r]),
+                          nbt::gui::R_SESSION);
+            const UiView v = view(&ui);
+            const size_t shown = strlen(v.lines[1]) + (v.lineCount > 2 ? strlen(v.lines[2]) : 0);
+            const size_t whole = strlen(nbt::gui::text(reasons[r]));
+            CHECK(v.lineCount >= 2 && v.lineCount <= 3 && (shown == whole || shown + 1 == whole));
+        }
+    }
+    nbt::gui::setCurrentLanguage(nbt::model::LangEn);
+}
+
+/* Whatever the worker refuses on Add phone, the screen changes: a refusal
+ * that leaves it as it was reads as a row that does nothing. */
+static void test_add_phone_refusals_change_the_screen(void) {
+    static const char *const errors[] = {
+        "ERR network-unavailable", "ERR session",  "ERR connection-usb", "ERR connection-wifi",
+        "ERR connection-off",      "ERR usb-busy", "ERR busy",           "ERR invalid-command",
+        "ERR something-new"};
+    for (size_t row = 0; row < 3; ++row) { /* USB, Wi-Fi, Release USB */
+        for (size_t e = 0; e < sizeof(errors) / sizeof(errors[0]); ++e) {
+            UiController ui;
+            loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
+            add_phone(&ui);
+            CHECK(view(&ui).itemCount == 3);
+            const UiView before = view(&ui);
+            ui.focus = row;
+            press(&ui, nbt::gui::KeySelect, 1);
+            Request request;
+            CHECK(ui.nextRequest(now, request) == 1);
+            CHECK(ui.reply(errors[e], now) == 0 && !ui.fatal);
+            UiView after = view(&ui);
+            after.focus = before.focus; /* the row pushed is no change */
+            if (after == before) {
+                fprintf(stderr, "Add phone row %zu: '%s' changes nothing\n", row, errors[e]);
+            }
+            CHECK(!(after == before));
+        }
+    }
+}
+
+/* An error shown after an install in the same run stays until read. The
+ * worker says Installed until the next session, and from 0.44.0 to 0.57.1 any
+ * later result took that for its own: the hint, the bar, closed after 8 s. */
+static void test_error_result_after_an_install_stays(void) {
+    UiController ui;
+    loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
+    open_session(&ui, "SESSION lo 0", "SESSION\t127.0.0.1:4567");
+    poll_status(&ui,
+                "STATUS\t2\ttest\tv1\tv2\t2\t" DIGEST_A "\tPackage verified; approve in iDrive");
+    press(&ui, nbt::gui::KeyUp, 1);
+    press(&ui, nbt::gui::KeySelect, 1);
+    exchange(&ui, "APPROVE " DIGEST_A " normal", "OK installing");
+    poll_status(&ui, "STATUS\t4\ttest\tv2\t-\t0\t-\tUpdate installed");
+    UiView v = view(&ui);
+    /* The install's own result: it closes by itself and offers Open. */
+    CHECK(ui.screen == nbt::gui::Result && v.countdown == 100 && v.itemCount == 2 &&
+          v.installCard && !strcmp(v.hint, "Closes automatically \xC2\xB7 Turn to keep open"));
+    press(&ui, nbt::gui::KeySelect, 1);
+    menuStatus = "STATUS\t4\ttest\tv2\t-\t0\t-\tUpdate installed"; /* nothing cancelled it */
+    exchange(&ui, "LIST", "APPS\t1\ttest");
+    exchange(&ui, "RUNNING status", "RUNNING\t0");
+    menuStatus = "STATUS\t0\t-\t-\t-\t0\t-\tIdle";
+    CHECK(ui.screen == nbt::gui::Apps && ui.status.state == nbt::gui::W_INSTALLED);
+    /* Later: Add phone > USB, which the worker refuses. */
+    add_phone(&ui);
+    press(&ui, nbt::gui::KeySelect, 1);
+    exchange(&ui, "PHONE OPEN USB", "ERR usb-busy");
+    v = view(&ui);
+    CHECK(ui.screen == nbt::gui::Result && view_contains(&ui, "USB in use or unavailable"));
+    CHECK(v.countdown == -1 && !v.hint[0] && v.itemCount == 1 && !strcmp(v.items[0], "OK") &&
+          !v.installCard && !ui.resultCanLaunch());
+    now += nbt::gui::kResultCloseMs;
+    exchange(&ui, "STATUS", "STATUS\t4\ttest\tv2\t-\t0\t-\tUpdate installed");
+    v = view(&ui);
+    CHECK(ui.screen == nbt::gui::Result && view_contains(&ui, "USB in use or unavailable") &&
+          v.countdown == -1 && !v.hint[0] && v.itemCount == 1);
+}
+
+/* A stop after a phone's package was rejected: the worker still says Failed
+ * (nothing cancels a rejected upload), which is no word on the stop. "Cannot
+ * stop <app>" showed although it stopped. */
+static void test_stop_after_a_rejected_package(void) {
+    UiController ui;
+    loaded(&ui, "APPS\t1\ttest", "RUNNING\t1\ttest");
+    menuStatus = "STATUS\t7\t-\t-\t-\t0\t-\tReceiving the package";
+    now += nbt::gui::kPollMs;
+    exchange(&ui, "RUNNING status", "RUNNING\t1\ttest");
+    menuStatus = "STATUS\t0\t-\t-\t-\t0\t-\tIdle";
+    CHECK(ui.screen == nbt::gui::Progress && ui.receiving);
+    poll_status(&ui, "STATUS\t5\t-\t-\t-\t0\t-\tPackage rejected: not an NBT Manager package");
+    CHECK(ui.screen == nbt::gui::Result && view_contains(&ui, "Upload rejected") && !ui.queued);
+    press(&ui, nbt::gui::KeySelect, 1);
+    exchange(&ui, "LIST", "APPS\t1\ttest");
+    exchange(&ui, "RUNNING status", "RUNNING\t1\ttest");
+    press(&ui, nbt::gui::KeyUp, 1); /* from Settings back onto the application */
+    options(&ui, "SETTINGS test live", "SETTINGS\t0\trestart");
+    CHECK(!strcmp(view(&ui).items[1], "Stop test"));
+    press(&ui, nbt::gui::KeyDown, 1);
+    press(&ui, nbt::gui::KeySelect, 1);
+    exchange(&ui, "STOP test", "OK");
+    exchange(&ui, "STATUS", "STATUS\t5\t-\t-\t-\t0\t-\tStopping application");
+    CHECK(ui.stopping && view_contains(&ui, "Stopping test") && !view_contains(&ui, "Cannot stop"));
+    poll_status(&ui, "STATUS\t5\t-\t-\t-\t0\t-\tApplication stopped");
+    CHECK(!ui.stopping && !view_contains(&ui, "Cannot stop") &&
+          !strcmp(view(&ui).toast, "test stopped"));
+    exchange(&ui, "RUNNING status", "RUNNING\t0");
+    CHECK(ui.screen == nbt::gui::Settings && !view_contains(&ui, "Stop test"));
+}
+
+/* A car whose Wi-Fi name is not plain ASCII ("BMW Müller"): its code, not
+ * "Worker protocol error". Control bytes and broken UTF-8 stay refused. */
+static void test_wifi_name_beyond_ascii(void) {
+    enum { W = 640, H = 240 };
+    static unsigned char memory[W * H * 4];
+    Frame frame = {memory, sizeof(memory), W, H, W * 4};
+    UiController ui;
+    UiView v;
+    QrCode qr;
+    char text[256];
+    loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
+    pair_from_settings(&ui, "SESSION\t172.16.222.1:8080\tDIRECT-03-BMW M\xC3\xBC"
+                            "ller\tpassphrase");
+    CHECK(!ui.fatal && ui.hasWifi());
+    exchange(&ui, "PHONE OPEN", "OK");
+    CHECK(ui.screen == nbt::gui::Pairing && view_contains(&ui, "Scan this Wi-Fi code"));
+    CHECK(pairingLink(&ui, text, sizeof(text)) == 0 &&
+          !strcmp(text, "WIFI:T:WPA;S:DIRECT-03-BMW M\xC3\xBC"
+                        "ller;P:passphrase;;"));
+    /* The name is in the code alone, never drawn: the screen with its code. */
+    CHECK(encodeQr(qr, reinterpret_cast<const unsigned char *>(text), strlen(text), -1) == 0);
+    CHECK(viewGet(&ui, &v) == 0 && renderUi(&v, &qr, &frame) == 0);
+    CHECK(nbt::gui::wifiSsidValid("BMW \xE8\xBB\x8A") &&
+          nbt::gui::wifiSsidValid("BMW \xF0\x9F\x9A\x97") &&
+          nbt::gui::wifiSsidValid(
+              "\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9"
+              "\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9"));
+    static const char *const bad[] = {"",
+                                      "BMW\x01",
+                                      "BMW\x7f",
+                                      "BMW\xC2\x85", /* a C1 control */
+                                      "BMW M\xFC"
+                                      "ller",     /* Latin-1, not UTF-8 */
+                                      "BMW\xC3",  /* cut short */
+                                      "BMW\x80",  /* a stray continuation */
+                                      "\xC0\xAF", /* longer forms of '/' */
+                                      "\xE0\x80\xAF",
+                                      "\xF0\x80\x80\xAF",
+                                      "\xED\xA0\x80",     /* a surrogate */
+                                      "\xF4\x90\x80\x80", /* beyond U+10FFFF */
+                                      "\xF8\x88\x80\x80\x80",
+                                      "0123456789abcdef0123456789abcde\xC3\xA9"}; /* 33 bytes */
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
+        CHECK(!nbt::gui::wifiSsidValid(bad[i]));
+    }
+    CHECK(!nbt::gui::wifiSsidValid(NULL));
+    expect_fatal(NULL, NULL,
+                 "SESSION\t1.2.3.4:4\tDIRECT-03-BMW M\xFC"
+                 "ller\tpassphrase",
+                 NULL);
 }
 
 static void test_errors_and_misuse(void) {
@@ -2423,15 +3083,16 @@ static void test_app_settings(void) {
             "\tsize|Text size|small|small,large");
     v = view(&ui);
     CHECK(ui.screen == nbt::gui::Settings && !strcmp(v.title, "test settings") && v.itemCount == 4);
-    CHECK(!strcmp(v.items[0], "Background color: blue") &&
-          !strcmp(v.items[1], "Text size: small") &&
-          !strcmp(v.items[2], "Start with the car: off") && !strcmp(v.items[3], "Uninstall test"));
+    CHECK(!strcmp(v.items[0], "Background color") && !strcmp(v.itemValue[0], "blue") &&
+          !strcmp(v.items[1], "Text size") && !strcmp(v.itemValue[1], "small") &&
+          !strcmp(v.items[2], "Start with the car") && !strcmp(v.itemValue[2], "off") &&
+          !strcmp(v.items[3], "Uninstall test"));
     press(&ui, nbt::gui::KeySelect, 1);
     v = view(&ui);
     CHECK(ui.screen == nbt::gui::Choice && !strcmp(v.title, "Background color") &&
           v.itemCount == 4 && v.focus == 0);
-    CHECK(!strcmp(v.items[0], "blue  (current)") && !strcmp(v.items[1], "red") &&
-          view_contains(&ui, "test settings"));
+    CHECK(!strcmp(v.items[0], "blue") && !strcmp(v.itemValue[0], "current") &&
+          !strcmp(v.items[1], "red") && view_contains(&ui, "test settings"));
     /* BACK leaves the choice unchanged. */
     press(&ui, nbt::gui::KeyDown, 1);
     press(&ui, nbt::gui::KeyBack, 1);
@@ -2445,7 +3106,8 @@ static void test_app_settings(void) {
     exchange(&ui, "SETTINGS test live",
              "SETTINGS\t2\trestart\tbackground|Background color|red|blue,red,green,black"
              "\tsize|Text size|small|small,large");
-    CHECK(!strcmp(view(&ui).items[0], "Background color: red"));
+    CHECK(!strcmp(view(&ui).items[0], "Background color") &&
+          !strcmp(view(&ui).itemValue[0], "red"));
     /* The second setting opens on its current value; a refused save says so. */
     press(&ui, nbt::gui::KeyDown, 1);
     press(&ui, nbt::gui::KeySelect, 1);
@@ -2454,7 +3116,7 @@ static void test_app_settings(void) {
     press(&ui, nbt::gui::KeySelect, 1);
     exchange(&ui, "SET test size large", "ERR settings");
     CHECK(ui.screen == nbt::gui::Settings && ui.focus == 1 &&
-          view_contains(&ui, "Cannot save the setting"));
+          !strcmp(view(&ui).toast, "Cannot save the setting"));
     /* Settings that can no longer be read return to the main menu. */
     exchange(&ui, "SETTINGS test live", "ERR settings");
     CHECK(ui.screen == nbt::gui::Apps && ui.focus == 1 &&
@@ -2472,12 +3134,13 @@ static void test_app_settings(void) {
     ui.focus = nbt::gui::SectionController;
     press(&ui, nbt::gui::KeySelect, 1);
     v = view(&ui);
-    CHECK(!strcmp(v.title, "Controller") && !strcmp(v.items[1], "Hand back controller: off") &&
+    CHECK(!strcmp(v.title, "Controller") && !strcmp(v.items[1], "Hand back controller") &&
+          !strcmp(v.itemValue[1], "off") &&
           view_contains(&ui, "Changes apply when the manager next opens"));
     press(&ui, nbt::gui::KeyBack, 1);
     ui.focus = nbt::gui::SectionMaintenance;
     press(&ui, nbt::gui::KeySelect, 1);
-    CHECK(!strcmp(view(&ui).items[0], "Debug log: off"));
+    CHECK(!strcmp(view(&ui).items[0], "Debug log") && !strcmp(view(&ui).itemValue[0], "off"));
     press(&ui, nbt::gui::KeySelect, 1);
     CHECK(ui.screen == nbt::gui::Choice && !strcmp(view(&ui).title, "Debug log") &&
           !strcmp(view(&ui).lines[0], "Settings"));
@@ -2488,11 +3151,13 @@ static void test_app_settings(void) {
              "SETTINGS\t4\trestart\tdebug_log|Debug log|on|off,on\tinvert|Invert knob|off|off,on"
              "\trelease|Hand back controller|off|off,on"
              "\tnative_audio|Native audio|media|interrupt,media");
-    CHECK(ui.screen == nbt::gui::Settings && !strcmp(view(&ui).items[0], "Debug log: on"));
+    CHECK(ui.screen == nbt::gui::Settings && !strcmp(view(&ui).items[0], "Debug log") &&
+          !strcmp(view(&ui).itemValue[0], "on"));
     press(&ui, nbt::gui::KeyBack, 1);
     ui.focus = nbt::gui::SectionSound;
     press(&ui, nbt::gui::KeySelect, 1);
-    CHECK(!strcmp(view(&ui).items[0], "Native audio: Media source"));
+    CHECK(!strcmp(view(&ui).items[0], "Native audio") &&
+          !strcmp(view(&ui).itemValue[0], "Media source"));
     /* BACK returns to the sections, then to the main menu, on Settings. */
     press(&ui, nbt::gui::KeyBack, 1);
     press(&ui, nbt::gui::KeyBack, 1);
@@ -2762,16 +3427,26 @@ static void test_pairing_qr(void) {
     CHECK(encodeQr(qr, (const unsigned char *)link, strlen(link), -1) == 0 && qr.version_ >= 1);
     CHECK(viewGet(&ui, &v) == 0 && renderUi(&v, &qr, &frame) == 0);
     side = qr.size() + 2 * nbt::ui::kQrQuiet;
-    scale = H / side;
-    qx = W - side * scale - 8;
-    qy = (H - side * scale) / 2;
-    CHECK(scale >= 4);
+    const size_t pad = 6, edge = static_cast<size_t>(nbt::ui::draw::kMargin) / 2;
+    const size_t headerBottom =
+        12 +
+        static_cast<size_t>(lv_font_get_line_height(nbt::ui::fonts(nbt::ui::kEnglish, 1).title));
+    const size_t topEdge = headerBottom + edge;
+    const size_t roomH = H - topEdge - edge;
+    const size_t fits = (roomH - 2 * pad) / side;
+    const size_t maxScale = (W / 2 - 2 * pad) / side;
+    scale = fits < maxScale ? fits : maxScale; /* strictly below the header */
+    qx = W - side * scale - edge - pad;
+    qy = topEdge + (roomH - side * scale) / 2;
+    CHECK(scale >= 4 && qy > headerBottom);
     CHECK(pixel(&frame, qx, qy) == 0xffffffffu); /* quiet zone */
     CHECK(pixel(&frame, qx + nbt::ui::kQrQuiet * scale, qy + nbt::ui::kQrQuiet * scale) ==
           0xff000000u);
     CHECK(pixel(&frame, qx + (nbt::ui::kQrQuiet + 1) * scale,
                 qy + (nbt::ui::kQrQuiet + 1) * scale) == 0xffffffffu);
-    CHECK(pixel(&frame, qx - 1, qy) != 0xffffffffu); /* text area */
+    CHECK(pixel(&frame, qx - 1, qy) != 0xffffffffu); /* its frame */
+    CHECK(pixel(&frame, qx - 1, qy) !=
+          pixel(&frame, qx - 8, qy + side * scale / 2)); /* text area */
     /* Too small for a scannable code: the view is drawn without it. */
     frame.width = 100;
     frame.height = 60;
@@ -2847,7 +3522,7 @@ static void test_quarantine_unblock_and_abort_app(void) {
     press(&ui, nbt::gui::KeySelect, 1);
     exchange(&ui, "UNBLOCK test", "OK");
     CHECK(ui.screen == nbt::gui::Settings && view(&ui).itemCount == 2);
-    CHECK(view_contains(&ui, "test unblocked"));
+    CHECK(!strcmp(view(&ui).toast, "test unblocked"));
 
     /* abortApp stops a hung/failed screen app with STOP <app> fault and clears stopping on Apps. */
     ui.go(nbt::gui::Apps);
@@ -2875,8 +3550,9 @@ static void test_autostart_setting(void) {
     loaded(&ui, "APPS\t1\tdemo", "RUNNING\t1\tdemo");
     options(&ui, "SETTINGS demo live", TEST_SETTINGS);
     v = view(&ui);
-    CHECK(v.itemCount == 4 && !strcmp(v.items[1], "Start with the car: off") &&
-          !strcmp(v.items[2], "Stop demo") && !strcmp(v.items[3], "Uninstall demo"));
+    CHECK(v.itemCount == 4 && !strcmp(v.items[1], "Start with the car") &&
+          !strcmp(v.itemValue[1], "off") && !strcmp(v.items[2], "Stop demo") &&
+          !strcmp(v.items[3], "Uninstall demo"));
     CHECK(ui.autostartItem() == 1 && ui.stopItem() == 2 && ui.uninstallItem() == 3 &&
           !view_contains(&ui, "App shortcut"));
     press(&ui, nbt::gui::KeyDown, 1);
@@ -2887,21 +3563,24 @@ static void test_autostart_setting(void) {
         "SETTINGS\t1\trestart+autostart\tbackground|Background color|blue|blue,red,green,black");
     v = view(&ui);
     CHECK(ui.screen == nbt::gui::Settings && ui.focus == ui.autostartItem());
-    CHECK(!strcmp(v.items[1], "Start with the car: on") && !view_contains(&ui, "Paused"));
+    CHECK(!strcmp(v.items[1], "Start with the car") && !strcmp(v.itemValue[1], "on") &&
+          !view_contains(&ui, "Paused"));
     /* Paused: the page says how to resume; switching it off is still possible. */
     press(&ui, nbt::gui::KeySelect, 1);
     exchange(&ui, "AUTOSTART demo off", "OK");
     exchange(&ui, "SETTINGS demo live",
              "SETTINGS\t1\trestart+autostart-paused\tbackground|Background "
              "color|blue|blue,red,green,black");
-    CHECK(!strcmp(view(&ui).items[1], "Start with the car: on"));
+    CHECK(!strcmp(view(&ui).items[1], "Start with the car") &&
+          !strcmp(view(&ui).itemValue[1], "on"));
     CHECK(view_contains(&ui, "Paused after failed starts: start demo once from here"));
     /* A refused switch says so and shows the page as the worker has it. */
     press(&ui, nbt::gui::KeySelect, 1);
     exchange(&ui, "AUTOSTART demo off", "ERR settings");
-    CHECK(view_contains(&ui, "Cannot save"));
+    CHECK(!strcmp(view(&ui).toast, "Cannot save the setting"));
     exchange(&ui, "SETTINGS demo live", TEST_SETTINGS);
-    CHECK(!strcmp(view(&ui).items[1], "Start with the car: off"));
+    CHECK(!strcmp(view(&ui).items[1], "Start with the car") &&
+          !strcmp(view(&ui).itemValue[1], "off"));
     /* Stop keeps working below them. */
     press(&ui, nbt::gui::KeyDown, 1);
     CHECK(ui.focus == ui.stopItem());
@@ -2929,8 +3608,9 @@ static void test_files_screens(void) {
     loaded(&ui, "APPS\t1\tsnes", "RUNNING\t0");
     options(&ui, "SETTINGS snes live", "SETTINGS\t0\trestart+files");
     v = view(&ui);
-    CHECK(v.itemCount == 3 && !strcmp(v.items[0], "Start with the car: off") &&
-          !strcmp(v.items[1], "Files") && !strcmp(v.items[2], "Uninstall snes"));
+    CHECK(v.itemCount == 3 && !strcmp(v.items[0], "Start with the car") &&
+          !strcmp(v.itemValue[0], "off") && !strcmp(v.items[1], "Files") &&
+          !strcmp(v.items[2], "Uninstall snes"));
     press(&ui, nbt::gui::KeyDown, 1);
     press(&ui, nbt::gui::KeySelect, 1);
     exchange(&ui, "FILES snes first", FILES_PAGE_ONE);
@@ -2938,7 +3618,8 @@ static void test_files_screens(void) {
     CHECK(ui.screen == nbt::gui::Files && !strcmp(v.title, "snes: files"));
     CHECK(view_contains(&ui, "13 files, 3.0 MB of 1.0 GB used"));
     CHECK(v.itemCount == 14 && !strcmp(v.items[0], "Import from a USB stick") &&
-          !strcmp(v.items[1], "A.sfc  (1.0 MB)") && !strcmp(v.items[2], "B.sfc  (1 KB)") &&
+          !strcmp(v.items[1], "A.sfc") && !strcmp(v.itemValue[1], "1.0 MB") &&
+          !strcmp(v.items[2], "B.sfc") && !strcmp(v.itemValue[2], "1 KB") &&
           !strcmp(v.items[13], "More files"));
     /* The next page, then back to the first. */
     while (ui.focus < 13) {
@@ -2947,7 +3628,8 @@ static void test_files_screens(void) {
     press(&ui, nbt::gui::KeySelect, 1);
     exchange(&ui, "FILES snes next", "FILES\t13\t3145728\t1073741824\t5000000000\t0\tM.sfc\t2048");
     v = view(&ui);
-    CHECK(v.itemCount == 2 && !strcmp(v.items[1], "M.sfc  (2 KB)") && ui.focus == 0);
+    CHECK(v.itemCount == 2 && !strcmp(v.items[1], "M.sfc") && !strcmp(v.itemValue[1], "2 KB") &&
+          ui.focus == 0);
     press(&ui, nbt::gui::KeyBack, 1);
     exchange(&ui, "FILES snes first", FILES_PAGE_ONE);
     /* Deleting asks first, No focused. */
@@ -2962,12 +3644,12 @@ static void test_files_screens(void) {
     press(&ui, nbt::gui::KeyDown, 1);
     press(&ui, nbt::gui::KeySelect, 1);
     exchange(&ui, "FILES DELETE snes 0", "OK");
-    CHECK(ui.screen == nbt::gui::Files && view_contains(&ui, "A.sfc deleted"));
+    CHECK(ui.screen == nbt::gui::Files && !strcmp(view(&ui).toast, "A.sfc deleted"));
     exchange(&ui, "FILES snes first", "FILES\t0\t0\t1073741824\t5000000000\t0");
     CHECK(view_contains(&ui, "No files yet") && view(&ui).itemCount == 1);
     /* From a USB stick: a scan polled once a second, then the files found. */
     press(&ui, nbt::gui::KeySelect, 1);
-    CHECK(ui.screen == nbt::gui::UsbFiles && view(&ui).busy);
+    CHECK(ui.screen == nbt::gui::UsbFiles && view(&ui).spinner && !view(&ui).busy);
     exchange(&ui, "FILES SCAN snes", "OK");
     CHECK(view_contains(&ui, "Looking for files on USB sticks") && view(&ui).itemCount == 0);
     exchange(&ui, "FILES USB snes 0", "USB\tscanning\t-\t0\t0\t0\t0");
@@ -2977,8 +3659,9 @@ static void test_files_screens(void) {
              "USB\tscanned\t-\t0\t0\t0\t2\tB.sfc\t512\t0\tC.smc\t2097152\t1");
     v = view(&ui);
     CHECK(view_contains(&ui, "2 found") && v.itemCount == 3 && !v.busy);
-    CHECK(!strcmp(v.items[0], "Import all (2)") && !strcmp(v.items[1], "B.sfc  (1 KB)") &&
-          !strcmp(v.items[2], "C.smc  (on the car)"));
+    CHECK(!strcmp(v.items[0], "Import all (2)") && !strcmp(v.items[1], "B.sfc") &&
+          !strcmp(v.itemValue[1], "1 KB") && !strcmp(v.items[2], "C.smc") &&
+          !strcmp(v.itemValue[2], "on the car"));
     now += nbt::gui::kPollMs;
     idle(&ui); // scanned: no more polls
     press(&ui, nbt::gui::KeyDown, 1);
@@ -3040,28 +3723,94 @@ static void test_files_screens(void) {
 
 static void test_running_with_bundled_apps(void) {
     using nbt::gui::ReplyParser;
-    const char apps[] = "APPS\t16\ta\tb\tc\td\te\tf\tg\th\ti\tj\tk\tl\tm\tn\to\tp";
     UiController ui;
-    CHECK(!ReplyParser::parseApps(ui, apps));
+    std::string ids;
+    const auto count = nbt::gui::kAppsMax;
+    for (size_t i = 0; i < count; ++i) {
+        ids += "\tapp" + std::to_string(i);
+    }
+    CHECK(!ReplyParser::parseApps(ui, ("APPS\t" + std::to_string(count) + ids).c_str()));
     strcpy(ui.target, "manager-selftest-native");
     ui.outstanding = nbt::gui::R_RUNNING;
-    CHECK(!ui.reply("RUNNING\t17\ta\tb\tc\td\te\tf\tg\th\ti\tj\tk\tl\tm\tn\to\tp|OK"
-                    "\tmanager-selftest-native",
-                    1));
-    CHECK(!ui.fatal && ui.targetRunning && ui.running[15] && !strcmp(ui.appStatus[15], "OK"));
-    CHECK(!ReplyParser::parseRunning(
-        ui, "RUNNING\t19\tmanager-selftest\ta\tb\tc\td\te\tf\tg\th\ti"
-            "\tj\tk\tl\tm\tn\to\tp\tmanager-selftest-native\tmanager-selftest-guest"));
+    const auto running = "RUNNING\t" + std::to_string(count + NBT_BUNDLED_COUNT) + ids +
+                         "|OK\tmanager-selftest\tmanager-selftest-native\tmanager-selftest-guest";
+    CHECK(!ui.reply(running.c_str(), 1));
+    CHECK(!ui.fatal && ui.targetRunning && !ui.listStale && ui.running[count - 1] &&
+          !strcmp(ui.appStatus[count - 1], "OK"));
     CHECK(ReplyParser::parseRunning(ui, "RUNNING\t2\tmanager-selftest\tmanager-selftest") < 0);
     CHECK(ReplyParser::parseRunning(ui, "RUNNING\t1\tmanager-unknown") < 0);
-    CHECK(ReplyParser::parseRunning(
-              ui, "RUNNING\t17\ta\tb\tc\td\te\tf\tg\th\ti\tj\tk\tl\tm\tn\to\tp\tq") < 0);
+    const auto beyond = "\t" + std::to_string(count + 1) + ids + "\textra";
+    CHECK(ReplyParser::parseRunning(ui, ("RUNNING" + beyond).c_str()) < 0);
     CHECK(ReplyParser::parseServices(ui, "SERVICES\t1\tmanager-selftest") < 0);
-    CHECK(ReplyParser::parseApps(
-              ui, "APPS\t17\ta\tb\tc\td\te\tf\tg\th\ti\tj\tk\tl\tm\tn\to\tp\tq") < 0);
+    CHECK(ReplyParser::parseApps(ui, ("APPS" + beyond).c_str()) < 0);
+}
+
+static void test_polish_behaviors(void) {
+    UiView v;
+    v.setErrorMessage("boom");
+    CHECK(v.valid() && v.screen == nbt::gui::Error && !strcmp(v.title, "NBT App Manager") &&
+          v.progress == -1 && v.stepProgress == -1 && v.countdown == -1 && !v.spinner &&
+          !strcmp(v.lines[0], "boom"));
+    v.setLoadingMessage("Starting");
+    CHECK(v.valid() && v.screen == nbt::gui::Loading && !strcmp(v.title, "NBT App Manager") &&
+          v.progress == -1 && v.stepProgress == -1 && v.countdown == -1 && v.spinner == 1 &&
+          !strcmp(v.lines[0], "Starting"));
+
+    // Live theme preview on Choice before saving.
+    UiController themeUi;
+    loaded(&themeUi, "APPS\t1\ttest", "RUNNING\t0");
+    nbt::gui::setCurrentCarTheme(nbt::model::ThemeMini);
+    nbt::gui::setCurrentTheme(nbt::model::ThemeMini);
+    press(&themeUi, nbt::gui::KeyDown, 1);
+    press(&themeUi, nbt::gui::KeySelect, 1);
+    exchange(&themeUi, "SETTINGS manager live",
+             "SETTINGS\t1\trestart\ttheme|Theme|auto|auto,bmw,mini,supra,orbit");
+    themeUi.focus = nbt::gui::SectionDisplay;
+    press(&themeUi, nbt::gui::KeySelect, 1);
+    press(&themeUi, nbt::gui::KeySelect, 1); // Choice: Theme
+    CHECK(themeUi.screen == nbt::gui::Choice && view(&themeUi).theme == nbt::model::ThemeMini);
+    press(&themeUi, nbt::gui::KeyDown, 1);
+    CHECK(view(&themeUi).theme == nbt::model::ThemeBmw);
+    press(&themeUi, nbt::gui::KeyDown, 1);
+    CHECK(view(&themeUi).theme == nbt::model::ThemeMini);
+    press(&themeUi, nbt::gui::KeyDown, 1);
+    CHECK(view(&themeUi).theme == nbt::model::ThemeSupra);
+#ifndef NBT_MACOS_PREVIEW
+    press(&themeUi, nbt::gui::KeyDown, 1);
+    CHECK(view(&themeUi).showsOrbitRoad() && !nbt::gui::orbitSelected());
+    press(&themeUi, nbt::gui::KeyUp, 1);
+    CHECK(!view(&themeUi).orbit && view(&themeUi).theme == nbt::model::ThemeSupra);
+#endif
+    nbt::gui::setCurrentCarTheme(-1);
+    nbt::gui::setCurrentTheme(nbt::model::ThemeBmw);
+
+    // First-install Result: "Application installed", auto-close hint, OK + Open launching app.
+    UiController installUi;
+    loaded(&installUi, "APPS\t1\tfresh", "RUNNING\t0");
+    open_session(&installUi, "SESSION lo 0", "SESSION\t127.0.0.1:4567");
+    exchange(&installUi, "STATUS", "STATUS\t1\t-\t-\t-\t0\t-\tReady for upload");
+    poll_status(&installUi,
+                "STATUS\t2\tfresh\t-\tv1\t1\t" DIGEST_A "\tPackage verified; approve in iDrive");
+    press(&installUi, nbt::gui::KeyUp, 1);
+    press(&installUi, nbt::gui::KeySelect, 1);
+    exchange(&installUi, "APPROVE " DIGEST_A " normal", "OK installing");
+    poll_status(&installUi, "STATUS\t4\tfresh\tv1\t-\t0\t-\tApplication installed");
+    v = view(&installUi);
+    CHECK(installUi.screen == nbt::gui::Result && installUi.resultCanLaunch() &&
+          !strcmp(v.title, "Application installed") && v.itemCount == 2 &&
+          !strcmp(v.items[0], "OK") && !strcmp(v.items[1], "Open") &&
+          !strcmp(v.hint, "Closes automatically \xC2\xB7 Turn to keep open"));
+    press(&installUi, nbt::gui::KeyUp, 1);
+    CHECK(installUi.focus == 1);
+    press(&installUi, nbt::gui::KeySelect, 1); // the list first (test_open_after_install)
+    CHECK(installUi.screen == nbt::gui::Apps && installUi.queued == nbt::gui::R_LIST &&
+          installUi.startAfterList && !strcmp(installUi.target, "fresh") &&
+          !strcmp(installUi.launching, "fresh"));
 }
 
 int main(void) {
+    test_press_during_poll();
+    test_polish_behaviors();
     test_running_with_bundled_apps();
     test_files_screens();
     test_autostart_setting();
@@ -3070,11 +3819,13 @@ int main(void) {
     test_push_starts();
     test_application_needing_an_update();
     test_service_rows();
+    test_hidden_applications();
     test_hold_stops_and_option_opens_settings();
     test_stop_failures();
     test_uninstall();
     test_new_application();
     test_application_on_the_panel_ends();
+    test_open_after_install();
     test_shortcut_launch_screen();
     test_install_flow();
     test_upload_progress();
@@ -3093,11 +3844,19 @@ int main(void) {
     test_self_test();
     test_manager_update_review();
     test_manager_update_restarts();
+    test_manager_update_waits_for_its_phone_only();
+    test_trial_dialog_closes_as_the_check_ends();
     test_shortcut_names_question();
     test_shortcuts_section();
     test_review_after_a_hold_stop();
     test_settings_sections();
     test_pairing_wifi();
+    test_pairing_connection_mode();
+    test_wifi_pairing_failure_is_said();
+    test_add_phone_refusals_change_the_screen();
+    test_error_result_after_an_install_stays();
+    test_stop_after_a_rejected_package();
+    test_wifi_name_beyond_ascii();
     test_malformed_replies();
     test_errors_and_misuse();
     test_app_settings();

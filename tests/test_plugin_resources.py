@@ -197,6 +197,76 @@ class PluginResourcesTest(unittest.TestCase):
             self.assertNotIn(ident, seen, "id %s: %s and %s" % (ident, seen.get(ident), element.tag))
             seen[ident] = element.tag
 
+    def test_original_nbt_files(self):
+        # docs/original-nbt.md: no Custom entries there, and its loader opens <file> as written.
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            subprocess.run(["python3", str(ROOT / "plugin/make_resources.py"), "--original-nbt",
+                            directory], check=True)
+            evo = (ROOT / "plugin/NbtManager.xml").read_text()
+            nbt = (output / "NbtManager.xml").read_text()
+            apps = ET.fromstring(nbt).findall("pluginApp")
+            self.assertEqual(len(apps), 4)
+            for app in apps:
+                self.assertEqual(app.get("applicationType"), "Multimedia")
+                for name in ("entryButtonFocusID", "insertAfterFocusID", "insertStateID"):
+                    self.assertIsNone(app.get(name))
+            # Event 51 returns to the original NBT's Multimedia list (native state 617, from
+            # its HMI generation rules; docs/controller-input.md), Evo's to 20.
+            menu = apps[0]
+            source = (ROOT / "plugin/focus_events.hpp").read_text()
+            event = re.search(r"const unsigned kReleaseEvent = (\d+);", source).group(1)
+            release = {e.get("id"): e for e in menu.findall("events/focusEvent")}[
+                event].get("targetModel")
+            model = menu.find("models/raIntModel[@id='%s']" % release)
+            self.assertEqual(model.get("modelType"), "NativeStateID")
+            self.assertEqual(model.get("value"), "617")
+            # The hold's states come first: from the list, this iDrive opens a pluginApp's
+            # first declared state and its children only (docs/original-nbt.md). Evo keeps
+            # the preview state first.
+            def states(root):
+                return [(state.tag, state.get("id"), state.get("parentId"))
+                        for state in root.find("pluginApp/hmiStates")]
+            self.assertEqual(states(ET.fromstring(nbt)),
+                             [("hmiState", "15", None), ("hmiState", "14", "15"),
+                              ("hmiState", "10", None), ("popupHmiState", "18", None)])
+            self.assertEqual([ident for _, ident, _ in states(ET.fromstring(evo))],
+                             ["10", "15", "14", "18"])
+            hold = {e.get("id"): e.get("target") for e in menu.findall("events/focusEvent")}
+            self.assertEqual((hold["52"], hold["50"]), ("15", "14"))
+            # Each focusEvent takes ten uses there: declared once per turn the plugin takes.
+            turns, step = (int(re.search(r"const unsigned %s = (\d+);" % name, source).group(1))
+                           for name in ("kFocusTurns", "kFocusTurnStep"))
+            events = {int(e.get("id")): (e.get("target"), e.get("targetModel"))
+                      for e in menu.findall("events/focusEvent")}
+            self.assertEqual(sorted(events), sorted([54] + [first + turn * step for first in (50, 51, 52)
+                                                            for turn in range(turns)]))
+            for turn in range(turns):
+                for first in (50, 51, 52):
+                    self.assertEqual(events[first + turn * step], events[first])
+            ids = [e.get("id") for e in ET.fromstring(nbt).iter()
+                   if e.get("id") and e.tag not in ("property", "raAction")]
+            self.assertEqual(len(ids), len(set(ids)))
+            actions = {e.get("id") for e in ET.fromstring(nbt).iter("raAction")}
+            self.assertFalse(actions & set(ids))
+
+            # Only the pluginApp start tags, that value, that order and the turns differ.
+            def strip(text):
+                text = re.sub(r' *<focusEvent id="(\d+)" [^>]*/>\n',
+                              lambda e: "" if int(e.group(1)) > step else e.group(0), text)
+                text = re.sub(r'modelType="NativeStateID" value="\d+"', "NativeStateID", text)
+                return re.sub(r"<pluginApp [^>]*>", "<pluginApp>", text)
+            preview = re.search(r'^ *<hmiState id="10" .*?</hmiState>\n', evo, re.S | re.M).group(0)
+            self.assertEqual(nbt.count(preview), 1)
+            self.assertEqual(strip(nbt).replace(preview, ""), strip(evo).replace(preview, ""))
+            self.assertLess(nbt.index('<hmiState id="14"'), nbt.index(preview))
+            self.assertLess(nbt.index(preview), nbt.index("<popupHmiState"))
+            self.assertEqual(evo.count('modelType="NativeStateID" value="20"'), 1)
+            manifest = ET.parse(output / "NbtManager.manifest").getroot()
+            self.assertEqual(manifest.findtext("file"), "{pluginDir}/libNbtManager.so")
+            self.assertEqual(manifest.findtext("type"), "App")
+            self.assertEqual(manifest.findtext("name"), "NbtManager")
+
 
 if __name__ == "__main__":
     unittest.main()

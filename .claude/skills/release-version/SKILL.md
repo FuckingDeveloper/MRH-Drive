@@ -29,7 +29,23 @@ whatever builds on the release, what taking it costs.
    taken away under `### Changed` is breaking. Number and notes that
    disagree: one of them is wrong.
 5. **In doubt between two, take the higher.**
-6. **Say it** when proposing the release: the number and its reason, in one
+6. **Performance gate** (every release, user 2026-12-19): nothing may get
+   slower unnoticed, menus included. Before the tag, on this machine, at
+   the last release and at the new one (table below); a regression is
+   fixed first, or named in the notes with its reason and the user told.
+7. **Regression gate** (every release, user 2026-12-25: "breaking stuff to fix
+   others or add features is a no go"): CI runs the last release's own tests
+   against the new code and every release workflow waits for it; the manager
+   also needs the recorded simulator check, an application its simulator sweep
+   (`simulator/tools/app_sweep.py`) on every unit it has a package for. A test
+   of the last release that fails is a regression to fix. Only a loss the user
+   agreed to is named in `release/changed-tests.txt`, and is said in the
+   proposal. NBT Manager: one test a line
+   (`<last tag> tests/<file>::<test>: <reason>`), also for a test removed or
+   renamed; an unstable or skipped test fails the release's run
+   (docs/manager-release.md, "Gates"). Elsewhere:
+   `<last tag> tests/<file>: <reason>`.
+8. **Say it** when proposing the release: the number and its reason, in one
    line. A major, and any 1.0.0, is the user's decision: stop and say what
    breaks. The better answer is usually to keep compatibility (migrate the
    data, keep the old capability) and release a minor.
@@ -61,13 +77,29 @@ whatever builds on the release, what taking it costs.
   bridge version (skill `bridge-change`), the module ABI, Android version
   codes, test packages (`0.0.N`, sequence `N`, before the first release).
 
+## Performance gate
+
+| Product | Before the tag |
+| --- | --- |
+| SDK | `make perf` at the last tag and at `HEAD`: `ui-perf`'s budgets pass, time per move within ~20 % of the last tag's, the libretro menu test passes |
+| Application | its SDK pin's `make perf` (above); a change of its own to the frame loop, video, sound or menus: the host build's time per frame on one fixed scene, last tag against `HEAD` (skill port-perf) |
+| NBT Manager | its SDK pin's `make perf`, `make test` (redraw tests); GUI or loop changes: the frame pacer's `frame(s) slower than` lines on the desktop and in the car log, last tag against `HEAD` |
+| Phone app, installer, toolchain | toolchain: an application's `make perf` and core time per frame built with both; others: start-up and the screens touched, by hand |
+
+- Say the numbers in one line when proposing the release ("ui-perf list
+  1.7 ms/move as 0.21.0; menu test passes").
+- A release meant for a car test asks the user to watch the menus too:
+  moving through a list, a grid, a dialog.
+- Only the car gives absolute speed: these find regressions.
+
 ## While X is 0
 
 - No major exists yet: a breaking change is a minor, with what breaks under
   `### Good to know`. A patch stays fixes only.
 - The first release is 0.1.0.
-- 1.0.0 is a promise, not a count: the catalog stops calling the release a
-  beta, and breaking changes need a major from then on.
+- 1.0.0 is a promise, not a count: breaking changes need a major from then
+  on. It is still published as a beta like every release; stable is set by
+  hand later.
 
 ## Never
 

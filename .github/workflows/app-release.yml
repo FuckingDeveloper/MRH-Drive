@@ -25,6 +25,22 @@
 # access to the private QNX image. An application whose build needs its Git LFS
 # files (game data it embeds) sets lfs: true (not with qnx: true).
 #
+# An application that also runs on the original NBT sets build-x86 (its build
+# with QNX_CPU=x86, toolchain only) and payload-x86: the release then carries
+# <app>-X.Y.Z-x86.nbt too (platform qnx6.5-x86), signed and verified as the
+# other, which the catalog lists for that unit. package-args-x86 gives that
+# package its own description (same --app and --compat); empty: package-args.
+# sdk-ref-x86 builds it against another SDK commit than sdk-ref (an application
+# pinned to an SDK from before the NBT, whose NBT EVO package must not change):
+# that SDK and its toolchain replace ../sdk after the NBT EVO build.
+#
+# assets names a folder of files installed next to the executable. It is taken
+# after each unit's build, so a file made for one CPU goes in that unit's
+# package. The build ran the application's code, so its archive is checked by
+# tools/check_assets.py of this workflow's commit before anything is unpacked:
+# in the assets job, which also makes a trial package (publish: false too, so a
+# bad folder fails a pull request's check), and again in the sign job.
+#
 # The caller's release/package.args describes the package (tools/package.py @FILE).
 # Next to it, notes/X.Y.Z.md (release/notes/X.Y.Z.md) says what changed for a car
 # owner: it tops the GitHub release, and a repository's own release fails without
@@ -40,15 +56,24 @@
 # inherit passes those too. Each job holds only what it needs:
 #   build    private QNX image (or none, qnx: false), no secret; produces the
 #            unsigned executable
+#   assets   only with assets: checks the folder's archive and packages it with a
+#            throwaway key; its summary gives the file count and size; no secret
 #   sign     the release environment; runs only the sign-package action and
-#            tools/package.py from this workflow's commit, never build output
-#   verify   nbt-verify built from this workflow's commit; holds nothing
+#            tools (package.py, check_assets.py) from this workflow's commit, never
+#            build output
+#   verify   nbt-verify and nbt-apply-patch built from this workflow's commit, which tries
+#            every patch (tools/release_patches.py); holds nothing
 #   publish  contents:write; runs nothing from the build
 #   catalog  the caller's "catalog" environment (secrets CATALOG_APP_CLIENT_ID and
 #            CATALOG_APP_KEY): starts the catalog's rebuild, so the phone app and
 #            the site list the release at once (.github/actions/update-catalog);
 #            not for a developer key, and without the secrets the catalog's own
 #            schedule lists it
+#
+# Every release is published as a pre-release (a beta: the phone offers it to
+# those who opt in) whatever its version; a maintainer marks it stable by hand
+# later, on its GitHub release page (the catalog follows within its schedule).
+# prerelease: false publishes it stable at once.
 #
 # NBTFoundry/community-apps builds another repository's application with it:
 # repository and ref (a commit) name the source, version replaces the tag, app is
@@ -71,12 +96,28 @@ on:
         description: The executable it produces, relative to the application's root
         type: string
         required: true
+      build-x86:
+        description: Command that builds the executable for the original NBT (QNX_CPU=x86, with qnx false), run in the application's root after build; empty for an NBT Evo package only
+        type: string
+        default: ""
+      payload-x86:
+        description: The original NBT's executable build-x86 produces, relative to the application's root; published as <app>-X.Y.Z-x86.nbt in the same release
+        type: string
+        default: ""
+      sdk-ref-x86:
+        description: The NBTFoundry/sdk commit build-x86 builds against, in place of sdk-ref's at ../sdk after the NBT EVO build; empty for sdk-ref
+        type: string
+        default: ""
       package-args:
         description: The package description, one tools/package.py argument per line
         type: string
         default: release/package.args
+      package-args-x86:
+        description: The original NBT package's description (with build-x86), same --app and --compat; empty for package-args
+        type: string
+        default: ""
       assets:
-        description: A folder the build fills with files to install next to the executable (NBT_ASSETS_DIR, NBT Manager 0.20.1 and later), relative to the application's root; empty for none
+        description: A folder the build fills with files to install next to the executable (NBT_ASSETS_DIR, NBT Manager 0.20.1 and later), relative to the application's root; taken after build and again after build-x86; empty for none
         type: string
         default: ""
       qnx:
@@ -111,6 +152,10 @@ on:
         description: Sign, verify and publish; false only builds
         type: boolean
         default: true
+      prerelease:
+        description: Publish as a pre-release (a beta), whatever the version; false publishes a stable release at once
+        type: boolean
+        default: true
 
 permissions: {}
 
@@ -128,7 +173,7 @@ jobs:
     container:
       # ci/qnx/README.md; the same image as release.yml. No image (qnx: false):
       # the job runs on the runner itself.
-      image: ${{ inputs.qnx && 'ghcr.io/nbtfoundry/qnx65-build@sha256:6645eaa8b6783e343ade90fefcb22ecfdb0faf9f1004b154e292da0aaef2f7f0' || '' }}
+      image: ${{ inputs.qnx && 'ghcr.io/nbtfoundry/qnx65-build@sha256:36f6707c54e63b1a6c32dc46a07bf03335059c4d694aa7dcd727723dd9bda499' || '' }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -138,6 +183,7 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       sequence: ${{ steps.meta.outputs.sequence }}
       payload: ${{ steps.meta.outputs.payload }}
+      payload-x86: ${{ steps.meta.outputs.payload-x86 }}
       tag: ${{ steps.meta.outputs.tag }}
       notes: ${{ steps.meta.outputs.notes }}
     steps:
@@ -177,7 +223,12 @@ jobs:
         id: meta
         env:
           ARGS: app/${{ inputs.package-args }}
+          ARGS_X86: ${{ inputs.package-args-x86 && format('app/{0}', inputs.package-args-x86) || '' }}
           PAYLOAD: ${{ inputs.payload }}
+          BUILD_X86: ${{ inputs.build-x86 }}
+          PAYLOAD_X86: ${{ inputs.payload-x86 }}
+          SDK_X86: ${{ inputs.sdk-ref-x86 }}
+          QNX: ${{ inputs.qnx }}
           VERSION: ${{ inputs.version }}
           EXPECTED_APP: ${{ inputs.app }}
           NOTES_DIR: ${{ inputs.package-args }}
@@ -193,7 +244,7 @@ jobs:
           fi
           sequence=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
           (( sequence > 0 )) || { echo "::error::v0.0.0 is not a release"; exit 1; }
-          value() { awk -v name="$1" 'found { print; exit } $0 == name { found = 1 }' "$ARGS"; }
+          value() { awk -v name="$1" 'found { print; exit } $0 == name { found = 1 }' "${2:-$ARGS}"; }
           app="$(value --app)"
           compat="$(value --compat)"
           [[ "$app" =~ ^[a-z0-9_-]{1,48}$ && "$compat" =~ ^[a-z0-9_.-]{1,48}$ ]] \
@@ -204,6 +255,16 @@ jobs:
           notes="$(dirname "$NOTES_DIR")/notes/${tag#v}.md"
           [[ "$NOTES_NEEDED" != true || -s "app/$notes" ]] \
             || { echo "::error::$notes is missing or empty: the release's notes"; exit 1; }
+          # The original NBT's package: both inputs or neither, with the toolchain only.
+          [[ -z "$BUILD_X86" && -z "$PAYLOAD_X86" || -n "$BUILD_X86" && -n "$PAYLOAD_X86" && "$QNX" != true ]] \
+            || { echo "::error::build-x86 and payload-x86 go together, with qnx false"; exit 1; }
+          [[ -z "$SDK_X86" || -n "$BUILD_X86" && "$SDK_X86" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "::error::sdk-ref-x86 is a commit (40 hex digits) and goes with build-x86"; exit 1; }
+          if [[ -n "$ARGS_X86" ]]; then
+            [[ -n "$PAYLOAD_X86" ]] || { echo "::error::package-args-x86 goes with build-x86"; exit 1; }
+            [[ "$(value --app "$ARGS_X86")" == "$app" && "$(value --compat "$ARGS_X86")" == "$compat" ]] \
+              || { echo "::error::$ARGS_X86 must give the same --app and --compat as $ARGS"; exit 1; }
+          fi
           {
             echo "notes=$notes"
             echo "app=$app"
@@ -212,6 +273,7 @@ jobs:
             echo "tag=${VERSION:+$app-}$tag"
             echo "sequence=$sequence"
             echo "payload=$(basename "$PAYLOAD")"
+            echo "payload-x86=${PAYLOAD_X86:+$(basename "$PAYLOAD_X86")}"
           } >>"$GITHUB_OUTPUT"
       - name: The SDK's toolchain (without the QNX SDP)
         if: ${{ !inputs.qnx }}
@@ -229,9 +291,45 @@ jobs:
           bash -eo pipefail -c "$BUILD"
           mkdir -p ../out
           cp "$PAYLOAD" ../out/
-          # A tar keeps the files' modes, which artifacts drop.
-          [[ -z "$ASSETS" ]] || tar -C "$ASSETS" -cf ../out/assets.tar .
+          # A tar keeps the files' modes, which artifacts drop. Everything but the
+          # folders, which their files' paths name (tools/check_assets.py reads it).
+          [[ -z "$ASSETS" ]] || (cd -- "$ASSETS" && find . ! -type d -print0 | tar --null --no-recursion \
+            --hard-dereference --format=ustar --owner=0 --group=0 --numeric-owner -cf - -T -) >../out/assets.tar
           sha256sum ../out/*
+      # An SDK of its own for the NBT: the NBT EVO payload is already in out/.
+      - name: The NBT's SDK in place of the NBT EVO's
+        if: ${{ inputs.build-x86 != '' && inputs.sdk-ref-x86 != '' && inputs.sdk-ref-x86 != inputs.sdk-ref }}
+        run: rm -rf sdk
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ inputs.build-x86 != '' && inputs.sdk-ref-x86 != '' && inputs.sdk-ref-x86 != inputs.sdk-ref }}
+        with:
+          repository: NBTFoundry/sdk
+          ref: ${{ inputs.sdk-ref-x86 }}
+          path: sdk
+          persist-credentials: false
+      - name: The NBT SDK's submodules and toolchain
+        if: ${{ inputs.build-x86 != '' && inputs.sdk-ref-x86 != '' && inputs.sdk-ref-x86 != inputs.sdk-ref }}
+        run: |
+          git -C sdk -c url.https://github.com/.insteadOf=git@github.com: \
+            submodule update --init --recursive --depth 1
+          make -C sdk toolchain
+      - name: Build for the original NBT (x86)
+        if: ${{ inputs.build-x86 != '' }}
+        working-directory: app
+        env:
+          BUILD: ${{ inputs.build-x86 }}
+          PAYLOAD: ${{ inputs.payload-x86 }}
+          ASSETS: ${{ inputs.assets }}
+          APP_VERSION: ${{ steps.meta.outputs.version }}
+          APP_SEQ: ${{ steps.meta.outputs.sequence }}
+          NBT_SDK_DIR: ../sdk
+        run: |
+          bash -eo pipefail -c "$BUILD"
+          mkdir -p ../out/x86
+          cp "$PAYLOAD" ../out/x86/
+          [[ -z "$ASSETS" ]] || (cd -- "$ASSETS" && find . ! -type d -print0 | tar --null --no-recursion \
+            --hard-dereference --format=ustar --owner=0 --group=0 --numeric-owner -cf - -T -) >../out/x86/assets.tar
+          sha256sum ../out/x86/*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-${{ steps.meta.outputs.app }}
@@ -239,11 +337,71 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # Not in the other jobs' needs: without assets it is skipped, which would skip
+  # them too. The sign job repeats the check that protects it.
+  assets:
+    needs: build
+    if: ${{ inputs.assets != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
+          path: app
+          persist-credentials: false
+          sparse-checkout: |
+            release/
+            ${{ inputs.package-args }}
+            ${{ inputs.package-args-x86 || inputs.package-args }}
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: manager
+          persist-credentials: false
+          sparse-checkout: |
+            tools/check_assets.py
+            tools/package.py
+            tools/bridge.py
+            tools/presentation.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-${{ needs.build.outputs.app }}
+          path: unsigned
+      - name: Check the asset files and try the package
+        env:
+          APP: ${{ needs.build.outputs.app }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SEQUENCE: ${{ needs.build.outputs.sequence }}
+          ASSETS: ${{ inputs.assets }}
+          PAYLOAD: ${{ needs.build.outputs.payload }}
+          PAYLOAD_X86: ${{ needs.build.outputs.payload-x86 }}
+          ARGS: app/${{ inputs.package-args }}
+          ARGS_X86: app/${{ inputs.package-args-x86 || inputs.package-args }}
+        run: |
+          # The key signs nothing that leaves this job: the packager's own limits
+          # (the package's size, a path the icon uses) then fail here, not at the release.
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out throwaway.pem 2>/dev/null
+          try() {  # <unsigned folder> <payload> <package description> <unit> <platform>
+            python3 manager/tools/check_assets.py "$1/assets.tar" --extract "assets-$5" \
+              --summary "$GITHUB_STEP_SUMMARY" --title "$APP $VERSION, assets folder \`$ASSETS\` ($4)"
+            python3 manager/tools/package.py "@$3" --version "$VERSION" --sequence "$SEQUENCE" \
+              --key throwaway.pem --output "$5.nbt" --assets "assets-$5" --platform "$5" "$1/$2"
+          }
+          try unsigned "$PAYLOAD" "$ARGS" "NBT EVO" qnx6.5-armv7le
+          [[ -z "$PAYLOAD_X86" ]] || try unsigned/x86 "$PAYLOAD_X86" "$ARGS_X86" "NBT, x86" qnx6.5-x86
+
   sign:
     needs: build
     if: ${{ inputs.publish }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     environment: release
     permissions:
       contents: read
@@ -259,6 +417,7 @@ jobs:
           sparse-checkout: |
             release/
             ${{ inputs.package-args }}
+            ${{ inputs.package-args-x86 || inputs.package-args }}
             ${{ inputs.public-key || inputs.package-args }}
           sparse-checkout-cone-mode: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -269,20 +428,38 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/actions/sign-package
+            tools/check_assets.py
             tools/package.py
             tools/bridge.py
             tools/presentation.py
+            tools/patch_package.py
+            tools/release_patches.py
             release/apps-public.pem
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unsigned-${{ needs.build.outputs.app }}
           path: unsigned
+      # The archive is the build's, so not trusted: read whole and checked by this
+      # workflow's commit before a file of it is written. Never tar -x here.
       - name: Asset files
         if: ${{ inputs.assets != '' }}
+        env:
+          PAYLOAD_X86: ${{ needs.build.outputs.payload-x86 }}
         run: |
-          mkdir assets
-          tar -C assets --no-same-owner -xf unsigned/assets.tar
+          python3 manager/tools/check_assets.py unsigned/assets.tar --extract assets
+          [[ -z "$PAYLOAD_X86" ]] || python3 manager/tools/check_assets.py unsigned/x86/assets.tar --extract assets-x86
+      # Before the key is there: what each patch starts from, checked for the package's own
+      # signature before it is read.
+      - name: Earlier versions, for the patches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP: ${{ needs.build.outputs.app }}
+          VERSION: ${{ needs.build.outputs.version }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          python3 manager/tools/release_patches.py fetch --repository "$GITHUB_REPOSITORY" --name "$APP" \
+            --version "$VERSION" --tag-prefix "${TAG%v*}" --output earlier
       - name: Sign
         id: sign
         uses: ./manager/.github/actions/sign-package
@@ -295,6 +472,21 @@ jobs:
           sequence: ${{ needs.build.outputs.sequence }}
           payload: unsigned/${{ needs.build.outputs.payload }}
           output: signed/${{ needs.build.outputs.app }}-${{ needs.build.outputs.version }}.nbt
+          earlier: earlier
+      - name: Sign for the original NBT (x86)
+        if: ${{ needs.build.outputs.payload-x86 != '' }}
+        uses: ./manager/.github/actions/sign-package
+        with:
+          assets: ${{ inputs.assets != '' && 'assets-x86' || '' }}
+          signing-key: ${{ secrets.APPS_SIGNING_KEY }}
+          public-key: ${{ inputs.public-key && format('app/{0}', inputs.public-key) || '' }}
+          package-args: app/${{ inputs.package-args-x86 || inputs.package-args }}
+          version: ${{ needs.build.outputs.version }}
+          sequence: ${{ needs.build.outputs.sequence }}
+          payload: unsigned/x86/${{ needs.build.outputs.payload-x86 }}
+          platform: qnx6.5-x86
+          output: signed/${{ needs.build.outputs.app }}-${{ needs.build.outputs.version }}-x86.nbt
+          earlier: earlier
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-${{ needs.build.outputs.app }}
@@ -311,6 +503,8 @@ jobs:
       contents: read
     outputs:
       sha256: ${{ steps.verify.outputs.sha256 }}
+      sha256-x86: ${{ steps.verify.outputs.sha256-x86 }}
+      patches: ${{ steps.patches.outputs.sha256sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ inputs.public-key != '' }}
@@ -332,7 +526,7 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends libssl-dev zlib1g-dev >/dev/null
           git -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --depth 1 third_party/zstd
-          make -j"$(nproc)" "$PWD/build/nbt-verify"
+          make -j"$(nproc)" "$PWD/build/nbt-verify" "$PWD/build/nbt-apply-patch"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: signed-${{ needs.build.outputs.app }}
@@ -352,12 +546,31 @@ jobs:
           grep -qxF "version=$VERSION" <<<"$out" && grep -qxF "sequence=$SEQUENCE" <<<"$out" \
             || { echo "::error::the package does not carry version $VERSION, sequence $SEQUENCE"; exit 1; }
           echo "sha256=$(sha256sum "$package" | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
+          # The original NBT's, when the release has one.
+          package="signed/$APP-$VERSION-x86.nbt"
+          [[ -f "$package" ]] || exit 0
+          out="$(manager/build/nbt-verify --platform qnx6.5-x86 "$package" "$PUBLIC_KEY" "$APP" "$COMPAT")"
+          echo "$out"
+          grep -qxF "version=$VERSION" <<<"$out" && grep -qxF "sequence=$SEQUENCE" <<<"$out" \
+            || { echo "::error::the x86 package does not carry version $VERSION, sequence $SEQUENCE"; exit 1; }
+          echo "sha256-x86=$(sha256sum "$package" | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
+      - name: Try every patch on the version it is from
+        id: patches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          PUBLIC_KEY: ${{ inputs.public-key && format('app/{0}', inputs.public-key) || 'manager/release/apps-public.pem' }}
+        run: |
+          python3 manager/tools/release_patches.py check --tool manager/build/nbt-apply-patch --public "$PUBLIC_KEY" \
+            --repository "$GITHUB_REPOSITORY" --tag-prefix "${TAG%v*}" signed
+          { echo "sha256sums<<EOF"; (cd signed && find . -name '*.nbtd' -printf '%P\n' | LC_ALL=C sort | xargs -r sha256sum); echo EOF; } \
+            >>"$GITHUB_OUTPUT"
 
   publish:
     needs: [build, sign, verify]
     if: ${{ inputs.publish }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
@@ -382,6 +595,8 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
           SEQUENCE: ${{ needs.build.outputs.sequence }}
           VERIFIED: ${{ needs.verify.outputs.sha256 }}
+          VERIFIED_X86: ${{ needs.verify.outputs.sha256-x86 }}
+          VERIFIED_PATCHES: ${{ needs.verify.outputs.patches }}
           MANAGER: ${{ job.workflow_repository }}@${{ job.workflow_sha }}
           PUBLIC_KEY: ${{ inputs.public-key }}
           KEY_ID: ${{ needs.sign.outputs.key-id }}
@@ -389,11 +604,23 @@ jobs:
           SOURCE: ${{ inputs.repository && format('{0}@{1}', inputs.repository, inputs.ref) || github.sha }}
           TARGET: ${{ inputs.repository && format('--target={0}', github.sha) || '--verify-tag' }}
           NOTES: app/${{ needs.build.outputs.notes }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           package="dist/$APP-$VERSION.nbt"
           [[ "$(sha256sum "$package" | cut -d' ' -f1)" == "$VERIFIED" ]] \
             || { echo "::error::the package differs from the verified one"; exit 1; }
-          (cd dist && sha256sum "$APP-$VERSION.nbt" >SHA256SUMS)
+          packages=("$package")
+          x86="dist/$APP-$VERSION-x86.nbt"
+          if [[ -f "$x86" || -n "$VERIFIED_X86" ]]; then
+            [[ "$(sha256sum "$x86" | cut -d' ' -f1)" == "$VERIFIED_X86" ]] \
+              || { echo "::error::the x86 package differs from the verified one"; exit 1; }
+            packages+=("$x86")
+          fi
+          patches="$(cd dist && find . -name '*.nbtd' -printf '%P\n' | LC_ALL=C sort | xargs -r sha256sum)"
+          [[ "$patches" == "${VERIFIED_PATCHES:-}" ]] \
+            || { echo "::error::a patch differs from the verified one"; exit 1; }
+          [[ -z "$patches" ]] || packages+=(dist/*.nbtd)
+          (cd dist && sha256sum "${packages[@]#dist/}" >SHA256SUMS)
           if [[ -n "$PUBLIC_KEY" ]]; then
             print="${KEY_ID:0:4} ${KEY_ID:4:4} ${KEY_ID:8:4} ${KEY_ID:12:4}"
             signed="Signed with the developer key \`$PUBLIC_KEY\` (fingerprint \`$print\`). Add that key on the car first, from the phone app (Developer keys)"
@@ -401,20 +628,21 @@ jobs:
             signed="Signed with the apps key that NBT Manager trusts ($MANAGER, \`release/apps-public.pem\`)"
           fi
           cat >built.md <<EOF
-          \`$APP\` $VERSION: package sequence $SEQUENCE, compatibility \`$COMPAT\`.
+          \`$APP\` $VERSION: package sequence $SEQUENCE, compatibility \`$COMPAT\`${VERIFIED_X86:+; \`$APP-$VERSION-x86.nbt\` for the NBT}.
 
           $signed; built from $SOURCE by [this workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).
-          Install it from the phone app.
+          Install it from the phone app.${patches:+ The \`.nbtd\` files are the changes from an earlier version alone, for the phone app.}
           EOF
           if [[ -s "$NOTES" && ! -L "$NOTES" ]] && (( $(wc -c <"$NOTES") <= 32768 )); then
             { cat "$NOTES"; printf '\n---\n\n'; cat built.md; } >notes.md
           else
             mv built.md notes.md
           fi
-          prerelease=()
-          [[ "$VERSION" == 0.* ]] && prerelease=(--prerelease)
+          # A beta unless the caller says stable: never decided by the version.
+          prerelease=(--prerelease)
+          [[ "$PRERELEASE" != false ]] || prerelease=()
           gh release create "$TAG" "$TARGET" --title "$APP $VERSION" \
-            --notes-file notes.md "${prerelease[@]}" "$package" dist/SHA256SUMS
+            --notes-file notes.md "${prerelease[@]}" "${packages[@]}" dist/SHA256SUMS
 
   catalog:
     needs: publish

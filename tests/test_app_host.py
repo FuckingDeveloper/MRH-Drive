@@ -3,6 +3,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import threading
@@ -141,13 +142,66 @@ class FakeKombi:
                     service, method = struct.unpack(">HH", message[:4])
                     client, session = struct.unpack(">HH", message[8:12])
                     self.messages.append((service, method, session, message[14], message[16:]))
-                    if message[14] == 0x00:
+                    wait = self.delay(message[16:])
+                    if message[14] == 0x00 and wait is not None:
+                        time.sleep(wait)
                         connection.sendall(struct.pack(">HHIHHBBBB", service, method, 9, client, session,
                                                        1, message[13], 0x80, 0) + b"\x2a")
+
+    def delay(self, body):
+        """Seconds before a request is answered; None: never."""
+        return 0
 
     def close(self):
         self.running = False
         self.server.close()
+
+
+class GuidanceKombi(FakeKombi):
+    """The cluster's guidance panel: iDrive's order of a guidance's start and
+    end. After any other end it answers everything and shows nothing more."""
+
+    END = [("state", 7), ("state", 5), ("state", 0), ("list", 0), ("flush", 0), ("destination", 0)]
+
+    def steps(self):
+        """The guidance's steps so far."""
+        out = []
+        for _, method, _, _, body in list(self.messages):
+            kind = body[4] if len(body) > 4 else 0
+            if method == 9 and kind == 33:
+                out.append(("state", body[30]))
+            elif method == 9 and kind == 17:
+                out.append(("destination", 0))
+            elif method == 12:
+                out.append(("list", struct.unpack(">I", body[22:26])[0]))
+            elif method == 3:
+                out.append(("road", body[28:].decode("utf-16-be").split("\0")[0].lstrip("\ufeff")))
+            elif method in (2, 4):
+                out.append(({2: "allocate", 4: "flush"}[method], 0))
+        return out
+
+    def ended(self):
+        return self.steps()[-len(self.END):] == self.END
+
+    def panel(self):
+        """The text the driver sees, None without one."""
+        text, road, dead, before = None, None, False, []
+        for step in self.steps():
+            if step[0] == "road":
+                road = step[1]
+            elif step[0] == "allocate":  # a new guidance: how did the one before it end?
+                start = len(before) - 1 - before[::-1].index(("state", 1))
+                earlier = before[:start]
+                while earlier[-2:] == [("destination", 0)] * 2:
+                    earlier.pop()
+                if earlier not in ([], [("destination", 0)]) and earlier[-len(self.END):] != self.END:
+                    dead = True
+            elif step == ("state", 2) and not dead:
+                text = road
+            elif step in (("state", 7), ("state", 0)):
+                text = None
+            before.append(step)
+        return text
 
 
 class FakeHsfzGateway:
@@ -248,7 +302,11 @@ class FakeSpeed:
                 value = "" if self.turn % 2 else '{"speedActual":-1}'
             self.sequence += 1
             line = f"{self.sequence} {value}\n".encode() if value else b""
-            fd = os.open(self.path, os.O_WRONLY | os.O_CREAT, 0o600)
+            try:
+                # Never created: tearDown removes the folder while this still writes.
+                fd = os.open(self.path, os.O_WRONLY)
+            except FileNotFoundError:
+                return
             try:
                 os.write(fd, line)
                 os.ftruncate(fd, len(line))
@@ -704,7 +762,7 @@ while not stopping:
         self.wait_for(lambda: show_holder(self.host_lock))
         host, application = lock_holder(self.host_lock), lock_holder(self.lease)
         self.assertEqual(show_holder(self.host_lock), host)
-        self.assertIn("bridge=1.23", self.events())
+        self.assertIn("bridge=1.26", self.events())
         self.assertIn("caps=show", self.events())
         # The one application surface, held by this host for its life.
         self.assertIn("surface=1291", self.events())
@@ -820,6 +878,104 @@ while not stopping:
         self.wait_for(lambda: "show" in self.events())
         self.assertEqual(command("STOP test"), "OK")
         self.wait_for(lambda: command("RUNNING") == "RUNNING\t0")
+        self.assertEqual(command("QUIT"), "OK")
+
+    def test_number_keys_are_left_to_idrive_only_while_the_application_is_shown(self):
+        note = self.root / "number-keys"
+        os.environ["NBT_TEST_NUMBER_KEYS"] = str(note)
+        self.addCleanup(os.environ.pop, "NBT_TEST_NUMBER_KEYS", None)
+        self.traced_app(uses="show", optional="number-keys", bridge="1.26")  # any minor may ask
+        _, command = self.worker()
+        self.assertEqual(command("START test"), "OK screen")
+        self.wait_for(lambda: show_holder(self.host_lock))
+        host = lock_holder(self.host_lock)
+        self.wait_for(note.exists)
+        self.assertEqual(note.read_text(), f"NBTKEYS1 {host}\n")
+        os.kill(host, signal.SIGUSR2)  # aside: iDrive has every key again
+        self.wait_for(lambda: not note.exists())
+        self.assertEqual(command("START test"), "OK screen")  # shown again
+        self.wait_for(note.exists)
+        self.assertEqual(command("STOP test"), "OK")
+        self.wait_for(lambda: command("RUNNING") == "RUNNING\t0")
+        self.assertFalse(note.exists())
+
+        # An application that does not ask keeps them: Doom's weapons, the emulators' buttons.
+        self.traced_app(uses="show", bridge="1.26")
+        self.assertEqual(command("START test"), "OK screen")
+        self.wait_for(lambda: show_holder(self.host_lock))
+        self.assertFalse(note.exists())
+        self.assertEqual(command("STOP test"), "OK")
+        self.wait_for(lambda: command("RUNNING") == "RUNNING\t0")
+        self.assertEqual(command("QUIT"), "OK")
+
+    def test_a_show_asked_while_it_is_being_paused_is_not_lost(self):
+        """Opened again while the host was still setting it aside: the show was taken as done and
+        the application stayed stopped, behind its own screen, for the two minutes of a pause."""
+        note, stall = self.root / "number-keys", self.root / "pause-stall"
+        for name, path in (("NBT_TEST_NUMBER_KEYS", note), ("NBT_TEST_PAUSE_STALL", stall)):
+            os.environ[name] = str(path)
+            self.addCleanup(os.environ.pop, name, None)
+        self.traced_app(uses="show", optional="number-keys", bridge="1.26")
+        _, command = self.worker()
+        self.assertEqual(command("START test"), "OK screen")
+        self.wait_for(lambda: show_holder(self.host_lock))
+        self.wait_for(note.exists)
+        stall.write_text("700")  # the host is held up between its pause and what follows
+        os.kill(lock_holder(self.host_lock), signal.SIGUSR2)
+        self.wait_for(lambda: not note.exists())
+        self.assertEqual(command("START test"), "OK screen")
+        self.wait_for(lambda: not stall.exists())
+        self.wait_for(lambda: "show" in self.events())
+        self.assertTrue(note.exists())
+        self.assertEqual(command("STOP test"), "OK")
+        self.wait_for(lambda: command("RUNNING") == "RUNNING\t0")
+        self.assertEqual(command("QUIT"), "OK")
+
+    def test_a_pause_asked_while_it_starts_waits_for_readiness(self):
+        def state():
+            return Path(f"/proc/{lock_holder(self.lease)}/stat").read_text().rsplit(")", 1)[1].split()[0]
+
+        self.traced_app(uses="", optional="show", ready_delay=1)
+        _, command = self.worker()
+        self.assertEqual(command("START test"), "OK screen")
+        self.wait_for(lambda: app_holder(self.lease))
+        os.kill(lock_holder(self.host_lock), signal.SIGUSR2)  # the manager closed meanwhile
+        self.wait_for(lambda: show_holder(self.host_lock))
+        self.wait_for(lambda: state() == "T")
+        self.assertEqual(command("START test"), "OK screen")
+        self.wait_for(lambda: "show" in self.events())
+        self.assertNotEqual(state(), "T")
+        # The last asked for counts: a show, then iDrive before the host took it.
+        host = lock_holder(self.host_lock)
+        os.kill(host, signal.SIGSTOP)
+        os.kill(host, signal.SIGUSR1)
+        os.kill(host, signal.SIGUSR2)
+        os.kill(host, signal.SIGCONT)
+        self.wait_for(lambda: state() == "T")
+        time.sleep(0.5)
+        self.assertEqual((state(), self.events().count("show")), ("T", 1))
+        self.assertEqual(command("STOP test"), "OK")
+        self.wait_for(lambda: command("RUNNING") == "RUNNING\t0")
+        self.assertEqual(command("QUIT"), "OK")
+
+    def test_stop_all_ends_every_application_before_the_files_go(self):
+        self.traced_app(uses="", optional="show")
+        launcher = [str(BUILD / "launcher-host"), "--stop-all"]
+        env = dict(os.environ, NBT_TEST_MANAGER_ROOT=str(self.root))
+
+        def stop_all():
+            return subprocess.run(launcher, env=env, stdout=subprocess.PIPE, text=True, timeout=20)
+
+        self.assertEqual((stop_all().stdout, stop_all().returncode), ("STOP_ALL OK\n", 0))
+        daemon, command = self.worker()
+        self.assertEqual(command("START test"), "OK screen")
+        self.wait_for(lambda: show_holder(self.host_lock))
+        application = lock_holder(self.lease)
+        os.kill(lock_holder(self.host_lock), signal.SIGUSR2)  # aside: paused
+        time.sleep(0.4)
+        done = stop_all()
+        self.assertEqual((done.stdout, done.returncode), ("STOP_ALL OK\n", 0))
+        self.assertFalse(lock_holder(self.host_lock) or Path(f"/proc/{application}").exists())
         self.assertEqual(command("QUIT"), "OK")
 
     def test_show_is_withdrawn_before_slow_child_shutdown(self):
@@ -1272,7 +1428,7 @@ event("exit")
         self.most_environment([
             "WAIT 400", knob(0x8001), knob(0x8003),
             self.most_message(0xC47, bytes([0, 0, 1, 0, 0, 0, 0]), fblock=0xE5, inst=3),
-            self.most_message(0xC02, bytes([0, 0, 0, 0, 0, 0, 0, 1]), fblock=0x15, inst=0x0C),
+            self.most_message(0xC02, bytes([0, 0, 0, 0, 0, 0, 1, 2]), fblock=0x15, inst=0x0C),  # 7 touched, 8 pressed
             self.most_message(0xC01, bytes([1]), fblock=0x15, inst=0x0C),  # volume button: not ours
             self.most_message(0xC08, bytes([9]), fblock=0x20, inst=1),     # master volume: not ours
         ])
@@ -1310,6 +1466,10 @@ event("exit")
 
     def app_log(self):
         path = self.root / "state/test/output.log"
+        return path.read_text() if path.exists() else ""
+
+    def service_log(self):
+        path = self.root / "state/test/service.log"
         return path.read_text() if path.exists() else ""
 
     def files_app(self, required):
@@ -1393,6 +1553,10 @@ event("exit")
         self.assertEqual(app_rules()[-1], "app close test")
         self.assertEqual(command("QUIT"), "OK")
 
+    # The manager reads the speed four times a second: long enough that a machine which stands still
+    # for a second (CI, 28 Dec 2026) does not hide a value from it, and well within a 0's 3 s.
+    SEEN = 1.6
+
     def test_bridge_18_diag_through_a_fake_gateway(self):
         """Bridge 1.8 `diag`: the application's requests reach the gateway over
         HSFZ only when its policy allows them; the speed is asked for as car
@@ -1462,7 +1626,7 @@ event("exit")
         want = self.root / "nbt-bridge1-test.want"
         self.wait_for(lambda: want.exists() and "driving.speedActual" in want.read_text())
         plugin.set(FakeSpeed.ZERO)  # a fresh 0 four times a second
-        time.sleep(0.8)
+        time.sleep(self.SEEN)
         self.assertEqual(ask(6), 0)  # the session before a clear
         self.assertEqual(ask(7), 0)
         unknown_since = time.monotonic()
@@ -1473,9 +1637,9 @@ event("exit")
         self.assertEqual(ask(9), 4)  # no 0 within 3 s
         self.assertEqual(len(refusals()), 1)  # logged at most every 10 s
         plugin.set(FakeSpeed.ZERO)
-        time.sleep(0.8)
+        time.sleep(self.SEEN)
         plugin.set('{"speedActual":12}')
-        time.sleep(0.6)
+        time.sleep(self.SEEN)
         plugin.set(FakeSpeed.UNKNOWN)
         time.sleep(0.3)
         self.assertEqual(ask(10), 4)  # a speed after the last 0
@@ -1483,7 +1647,7 @@ event("exit")
         time.sleep(0.6)
         self.assertEqual(ask(11), 4)  # moving
         plugin.set(FakeSpeed.ZERO)
-        time.sleep(0.8)
+        time.sleep(self.SEEN)
         self.assertEqual(ask(12), 0)  # standing still again
         self.wait_for(lambda: "malformed" in self.app_log())
         log = self.app_log()
@@ -1890,6 +2054,228 @@ event("exit")
         self.wait_for(lambda: "host test: ended" in debug.read_text())
         self.assertIn("host test: SPP link 1 opened for the application", debug.read_text())
         self.assertNotIn("directpass", debug.read_text())
+        self.assertNotIn("wireless:", debug.read_text())  # original NBT only
+        self.assertNotIn("wireless:", out)
+
+    def test_original_nbt_wifi_spp_dsi_and_net_backends(self):
+        """The phone asks for the app's record by its registered name ("AA")."""
+        self.original_nbt_backends("AA")
+
+    def test_original_nbt_accepts_generic_spp_for_a_registered_record(self):
+        """The phone asks for "SPP", as BMW's logs show (NBT-AAD's sppRequestHolds):
+        accepted for the app's registered record, logged `via=` it, and
+        ServiceConnect names the service as requested."""
+        self.original_nbt_backends("SPP")
+
+    def original_nbt_backends(self, service):
+        """Original NBT (qnx6.5-x86): `net` opens uap0 and skips wfd0; `wifi`
+        reads uaputl for hotspot and reports Direct down (ignoring Evo files);
+        `dsi` adapts BSS_GAP.SGBluetoothGap 35.0 to 23.1, zero-pads unpadded
+        trailing strings, accepts app-registered SPP requests via
+        ServiceConnect("BtCtrl", "btsppN", ...) so `spp` finds btspp0, and
+        keeps ServiceConnect responses and private secrets out of app/log."""
+        conn = self.root / "conn/var/opt/conn/carplay"
+        conn.mkdir(parents=True)
+        (conn / "iap2.cfg").write_text("[WiFi]\nSSID=StaleEvo\nPassphrase=staleevopass\n")
+        live = self.root / "wfd-live"
+        live.write_text("ssid=" + b"DIRECT-EVO".hex() + "\npass=" + b"stalewfdpass".hex() + "\n")
+        nodes = self.root / "dev"
+        nodes.mkdir()
+        fwlog = self.root / "firewall.log"
+        dsi_log = self.root / "fake-dsi-nbt.log"
+        tool = self.root / "uaputl"
+        tool.write_text(
+            "#!/bin/sh\n"
+            "[ \"$1\" = sys_cfg_ssid ] && printf 'SSID = BMW NBT AP\\n' && exit 0\n"
+            "[ \"$1\" = sys_cfg_wpa_passphrase ] && printf 'WPA passphrase = nbttestpass\\n' && exit 0\n"
+            "[ \"$1\" = sys_cfg_channel ] && printf 'Mode    = Manual\\nChannel = 3\\n' && exit 0\n"
+            "[ \"$1\" = sys_cfg_bss_status ] && printf 'BSS status = started\\n' && exit 0\n"
+            "[ \"$1\" = sys_cfg_protocol ] && printf 'PROTOCOL = WPA2 \\n' && exit 0\n"
+            "[ \"$1\" = sys_cfg_cipher ] && printf 'PairwiseCipher = AES CCMP\\nGroupCipher = AES CCMP\\n' && exit 0\n"
+            "exit 2\n")
+        tool.chmod(0o700)
+        self.enterContext(mock.patch.dict(os.environ, {
+            "NBT_TEST_PLATFORM": "qnx6.5-x86",
+            "NBT_TEST_AP_TOOL": str(tool),
+            "NBT_TEST_CONN_ROOT": str(self.root / "conn"),
+            "NBT_TEST_WFD_LIVE": str(live),
+            "NBT_TEST_WIFI_HOTSPOT_IF": "lo",
+            "NBT_TEST_WIFI_DIRECT_IF": "nbtnone0",
+            "NBT_TEST_SPP_DIR": str(nodes),
+            "NBT_TEST_DSI_SERVICES_LIBRARY": str(BUILD / "libfake_dsi_services.so"),
+            "NBT_FAKE_DSI_SERVICES_LOG": str(dsi_log),
+            "NBT_FAKE_DSI_GAP_TRIGGER": "1",
+            "NBT_FAKE_DSI_GAP_SERVICE": service,
+            "NBT_TEST_FIREWALL_LOG": str(fwlog)}))
+        self.script_app(
+            "import socket, struct, time\n"
+            "os.write(3, b'R')\n"
+            "wifi = socket.socket(fileno=17)\n"
+            "def text(d, at):\n"
+            "    n = d[at]\n"
+            "    return d[at + 1:at + 1 + n].decode(), at + 1 + n\n"
+            "for network in (0, 1):\n"
+            "    wifi.send(bytes([1, 1, network, 0]))\n"
+            "    d = wifi.recv(512)\n"
+            "    ssid, at = text(d, 4)\n"
+            "    count, at = d[at], at + 1\n"
+            "    passes = []\n"
+            "    for _ in range(count):\n"
+            "        p, at = text(d, at)\n"
+            "        passes.append(p)\n"
+            "    bssid, ip = d[at:at + 6].hex(), socket.inet_ntoa(d[at + 6:at + 10])\n"
+            "    name, _ = text(d, at + 10)\n"
+            "    print('wifi %d: %02x up %d ssid %s passes %s ip %s if %s' % (network, d[1], d[3], ssid, ','.join(passes), ip, name), flush=True)\n"
+            "def dsi_str(s):\n"
+            "    b = s.encode() + b'\\x00'\n"
+            "    pad = (4 - (len(b) & 3)) & 3\n"
+            "    return struct.pack('<I', len(b)) + b + b'\\x00' * pad\n"
+            "dsi = socket.socket(fileno=15)\n"
+            "def put(kind, client, payload=b''):\n"
+            "    dsi.send(bytes([1, kind, client, 0]) + payload)\n"
+            "def take():\n"
+            "    d = dsi.recv(9000)\n"
+            "    return d[1], d[2], d[3], d[4:]\n"
+            "def data_msg(body):\n"
+            "    t, ident, seq = struct.unpack('>III', body[:12])\n"
+            "    return t, ident, seq, body[12:]\n"
+            "put(1, 0, b'BSS_GAP.SGBluetoothGap')\n"
+            "print('open:', take()[:3], flush=True)\n"
+            "print('attached:', take()[:3], flush=True)\n"
+            "put(2, 0, struct.pack('>I', 0x13) + b'\\x01\\x02')\n"
+            "k, c, a, b = take(); t, ident, _, pl = data_msg(b)\n"
+            "print('devlist: %02x %08x %s' % (k, ident, pl.hex()), flush=True)\n"
+            "put(2, 0, struct.pack('>I', 0x18) + dsi_str('AA:BB:CC:DD:EE:FF'))\n"
+            "k, c, a, b = take(); t, ident, _, pl = data_msg(b)\n"
+            "print('svclist: %02x %08x %d' % (k, ident, len(pl) % 4), flush=True)\n"
+            "put(2, 0, struct.pack('>I', 0x14))\n"
+            "k, c, a, b = take()\n"
+            "print('refused: %02x why %d id %s' % (k, a, b.hex()), flush=True)\n"
+            "put(3, 0, struct.pack('>I', 0x80000009))\n"
+            "reg = dsi_str('AA') + dsi_str('4DE17A00-52CB-11E6-BDF4-0800200C9A66') + dsi_str('4DE17A00-52CB-11E6-BDF4-0800200C9A66') + struct.pack('<I', 0)\n"
+            "put(2, 0, struct.pack('>I', 0x2e) + reg)\n"
+            "k, c, a, b = take(); t, ident, _, pl = data_msg(b)\n"
+            "print('reg: %02x %08x %s' % (k, ident, pl.hex()), flush=True)\n"
+            "for idx in range(2):\n"
+            "    k, c, a, b = take(); t, ident, _, pl = data_msg(b)\n"
+            "    print('req %d: %02x %08x mod4 %d' % (idx, k, ident, len(pl) % 4), flush=True)\n"
+            "spp = socket.socket(fileno=18)\n"
+            "present = 0\n"
+            "for _ in range(100):\n"
+            "    spp.send(bytes([1, 1, 0, 0]))\n"
+            "    d = spp.recv(16)\n"
+            "    present = d[3]\n"
+            "    if present:\n"
+            "        break\n"
+            "    time.sleep(0.02)\n"
+            "print('nodes: %02x' % present, flush=True)\n"
+            "spp.send(bytes([1, 2, 0, 0]))\n"
+            "d, anc, _, _ = spp.recvmsg(16, socket.CMSG_LEN(4))\n"
+            "fds = [struct.unpack('i', x[2][:4])[0] for x in anc if x[1] == socket.SCM_RIGHTS]\n"
+            "print('opened: %02x node %d why %d fds %d' % (d[1], d[2], d[3], len(fds)), flush=True)\n"
+            "for f in fds: os.close(f)\n"
+            f"os.remove({str(nodes / 'btspp0')!r})\n"
+            "spp.send(bytes([1, 1, 0, 0]))\n"
+            "print('gone: %02x' % spp.recv(16)[3], flush=True)\n"
+            "put(2, 0, struct.pack('>I', 0x2f) + dsi_str('AA'))\n"
+            "k, c, a, b = take(); t, ident, _, pl = data_msg(b)\n"
+            "print('dereg: %02x %08x %s' % (k, ident, pl.hex()), flush=True)\n"
+            "print('done', flush=True)\n"
+            "os._exit(0)\n")
+        record = (self.root / "state/test/installed").read_text().replace("NBTSTATE1\n", "NBTSTATE9\n")
+        record += ("bridge=1.21\nbridge-uses=\nbridge-optional=dsi,net,spp,wifi\n"
+                   "bridge-net=tcp:5277@uap0+wfd0\n"
+                   "bridge-dsi=BSS_GAP.SGBluetoothGap:35.0:13+18+2e-2f:80000000-80000001+80000007-8000000b\n")
+        (self.root / "state/test/installed").write_text(record)
+        debug = self.root / "manager/debug.log"
+        debug.write_text("")
+        debug.chmod(0o600)
+        _, command = self.worker()
+        self.assertEqual(command("START test"), "OK")
+        self.wait_for(lambda: "done" in self.app_log(), seconds=15)
+        out = self.app_log()
+        self.assertIn("wifi 0: 81 up 1 ssid BMW NBT AP passes nbttestpass ip 127.0.0.1 if lo\n", out)
+        self.assertIn("wifi 1: 81 up 0 ssid  passes  ip 0.0.0.0 if nbtnone0\n", out)
+        self.assertIn("devlist: 84 80000028 01020000\n", out)
+        self.assertIn("svclist: 84 8000002d 0\n", out)
+        self.assertIn("refused: 85 why 5 id 00000014\n", out)
+        self.assertIn("reg: 84 80000043 00000000\n", out)
+        self.assertIn("req 0: 84 80000009 mod4 0\n", out)
+        self.assertIn("req 1: 84 80000009 mod4 0\n", out)
+        self.assertIn("nodes: 01\n", out)
+        self.assertIn("opened: 82 node 0 why 0 fds 1\n", out)
+        self.assertIn("dereg: 84 80000044 00000000\n", out)
+        fw_lines = fwlog.read_text().splitlines()
+        self.assertIn("app open test uap0 5277", fw_lines)
+        self.assertFalse(any("wfd0" in line for line in fw_lines))
+        calls = dsi_log.read_text().splitlines()
+        self.assertEqual(calls[0], "CLIENT BSS_GAP.SGBluetoothGap 23.1")
+        self.assertIn("REQUEST BSS_GAP.SGBluetoothGap 11 0102", calls)
+        self.assertTrue(any(l.startswith("REQUEST BSS_GAP.SGBluetoothGap 16 ") for l in calls))
+        self.assertTrue(any(l.startswith("REQUEST BSS_GAP.SGBluetoothGap 2c ") for l in calls))
+        self.assertIn("NOTIFY BSS_GAP.SGBluetoothGap 80000009", calls)
+        connects = [l for l in calls if l.startswith("REQUEST BSS_GAP.SGBluetoothGap 18 ")]
+        self.assertEqual(len(connects), 1)
+        connect_hex = bytes.fromhex(connects[0].split()[3])
+        self.assertIn(b"BtCtrl\x00", connect_hex)
+        self.assertIn(b"btspp0\x00", connect_hex)
+        self.assertIn(b"AA:BB:CC:DD:EE:FF\x00", connect_hex)
+        self.assertIn(service.encode() + b"\x00", connect_hex)
+        self.assertNotIn(b"HFPGW\x00", connect_hex)
+        self.assertTrue(any(l.startswith("REQUEST BSS_GAP.SGBluetoothGap 2d ") for l in calls))
+        self.wait_for(lambda: "host test: ended" in debug.read_text())
+        debug_text = debug.read_text()
+        self.assertIn(f"ServiceConnect '{service}' error 0", debug_text)
+        self.assertNotIn("nbttestpass", debug_text)
+        self.assertNotIn("AA:BB:CC:DD:EE:FF", debug_text)
+        self.assertIn("gone: 00\n", self.app_log())
+        # Wireless evidence (docs/original-nbt.md, Wireless log), in this order.
+        request = ("bt request svc=AA ours=yes" if service == "AA"
+                   else f"bt request svc={service} ours=yes via=AA")
+        wireless = [l.split("wireless: ", 1)[1] for l in debug_text.splitlines() if "wireless: " in l]
+        steps = [re.sub(r"^\+\d+ ", "", w) for w in wireless]
+        self.assertTrue(all(re.match(r"^\+\d+ ", w) for w in wireless), wireless)
+        expected = ["pf uap0:5277 added rule=0/1 filter=on",
+                    "pf wfd0:5277 skipped (no Wi-Fi Direct)",
+                    "bt gap start 23.1 (app 35.0) ok",
+                    "bt gap attached 23.1",
+                    "bt spp register name=AA type=0",
+                    "bt spp register err=0 NONE in=",
+                    "bt request svc=HFPGW ours=no",
+                    request,
+                    f"bt connect svc={service} node=btspp0 sent=ok",
+                    "spp nodes=0x01",
+                    "spp open btspp0 ok file ready=inout",
+                    "spp nodes=0x00",
+                    "bt spp deregister name=AA",
+                    "bt spp deregister err=0 NONE in=",
+                    "bt gap closed"]
+        # Two threads write these two: the device may be seen before its request is logged as sent.
+        sent = expected.index("spp nodes=0x01")
+        seen = [next((i for i, w in enumerate(steps) if w.startswith(want)), -1)
+                for want in expected[sent - 1:sent + 1]]
+        if seen[1] < seen[0]:
+            expected[sent - 1:sent + 1] = reversed(expected[sent - 1:sent + 1])
+        at = 0
+        for want in expected:
+            found = [i for i in range(at, len(steps)) if steps[i].startswith(want)]
+            self.assertTrue(found, f"{want!r} after step {at} in {steps}")
+            at = found[0] + 1
+        # The fake answers ServiceConnect late: after the link opened (or was removed).
+        connected = [i for i, w in enumerate(steps) if w.startswith(f"bt connect svc={service} err=0 NONE in=")]
+        self.assertEqual(len(connected), 1, steps)
+        self.assertRegex(steps[connected[0] + 1], r"^bt node btspp0 (file|absent)$")
+        self.assertIn("wifi lo up creds=ok read=", "\n".join(steps))
+        self.assertTrue(any(re.match(r"wifi lo ch=3 band=2\.4GHz mode=Manual bss=started sec=WPA2 "
+                                     r"cipher=AES-CCMP read=\d+ms$", w) for w in steps), steps)
+        for secret in ("nbttestpass", "BMW NBT AP", "AA:BB:CC:DD:EE:FF", "Phone"):
+            self.assertFalse(any(secret in w for w in wireless), secret)
+        # The same lines in the application's own log, as host notes.
+        self.wait_for(lambda: "wireless: " in self.app_log() and "bt node btspp0" in self.app_log())
+        notes = [l for l in self.app_log().splitlines() if "wireless: " in l]
+        self.assertTrue(all(l.startswith("--- ") for l in notes), notes)
+        self.assertTrue(any("pf uap0:5277 added" in l for l in notes), notes)
+        self.assertTrue(any(request in l for l in notes), notes)
 
     def test_diag_finds_the_gateway_among_the_links_neighbours(self):
         """The usual gateway address does not answer on this car: the host
@@ -1930,6 +2316,46 @@ event("exit")
         self.assertIn(f"diag: gateway 127.0.0.9:{gateway.port} did not answer (errno ", text)
         self.assertIn("dwc0 is 127.0.0.5/255.255.0.0 up, neighbours 127.0.0.8 127.0.0.1", text)
         self.assertIn("diag: gateway found at 127.0.0.1", text)
+        self.assertEqual(command("STOP test"), "OK")
+        self.wait_for(lambda: command("STATUS").split("\t")[7] == "Application stopped")
+        self.assertEqual(command("QUIT"), "OK")
+
+    def test_diag_mhd_monitor_only_to_its_units(self):
+        """Bridge 1.24 `mhd-monitor`: exactly 2C 88 01 reaches the units that
+        declare it; read does not cover it, nor it anything else."""
+        gateway = FakeHsfzGateway()
+        self.addCleanup(gateway.close)
+        monitor = "6c88" + "00" * 15 + "55" + "00" * 20  # 38 bytes, ethanol 85 % in byte 17
+        gateway.ANSWERS = dict(FakeHsfzGateway.ANSWERS, **{"2c8801": monitor})
+        self.enterContext(mock.patch.dict(os.environ, {"NBT_DIAG_GATEWAY": f"127.0.0.1:{gateway.port}"}))
+        self.script_app(
+            "import socket, struct\n"
+            "os.write(3, b'R')\n"
+            "link = socket.socket(fileno=10)\n"
+            "def ask(ecu, uds, ident):\n"
+            "    link.send(bytes([1, ecu]) + struct.pack('<HH', ident, 0) + uds)\n"
+            "    reply = link.recv(8192)\n"
+            "    print('reply %d status %d via %d %s' % (ident, reply[4], reply[5], reply[6:].hex()), flush=True)\n"
+            "ask(0x12, bytes.fromhex('2c8801'), 1)\n"
+            "ask(0x12, bytes.fromhex('22f40c'), 2)\n"
+            "ask(0x12, bytes.fromhex('2c8802'), 3)\n"
+            "ask(0x12, bytes.fromhex('2c880100'), 4)\n"
+            "ask(0x13, bytes.fromhex('2c8801'), 5)\n"
+            "ask(0x40, bytes.fromhex('2c8801'), 6)\n"
+            "while True:\n    time.sleep(0.5)\n    os.write(3, b'R')\n")
+        record = (self.root / "state/test/installed").read_text().replace("NBTSTATE1\n", "NBTSTATE6\n")
+        record += "bridge=1.24\nbridge-uses=\nbridge-optional=diag\nbridge-diag=12:mhd-monitor,40:read\n"
+        (self.root / "state/test/installed").write_text(record)
+        _, command = self.worker()
+        self.assertEqual(command("START test"), "OK")
+        self.wait_for(lambda: "reply 6 status" in self.app_log())
+        log = self.app_log()
+        self.assertEqual(len(bytes.fromhex(monitor)), 38)
+        self.assertIn(f"reply 1 status 0 via 1 {monitor}\n", log)
+        for ident in range(2, 7):
+            self.assertIn(f"reply {ident} status 2 via 0 \n", log)
+        self.assertEqual([(dst, uds.hex()) for _, dst, uds in gateway.requests if dst != 0x10],
+                         [(0x12, "2c8801")])
         self.assertEqual(command("STOP test"), "OK")
         self.wait_for(lambda: command("STATUS").split("\t")[7] == "Application stopped")
         self.assertEqual(command("QUIT"), "OK")
@@ -2113,7 +2539,9 @@ event("exit")
     def test_diag_through_the_most_tunnel_without_a_gateway(self):
         """No gateway answers: the host registers for the head unit's MOST
         diagnosis tunnel and sends the requests through it (docs/diag-bridge.md);
-        a unit the tunnel refuses and a request too long for it get no route."""
+        requests longer than the 16 bytes known to be carried are attempted up
+        to 64 bytes, a unit the tunnel refuses gets no route, and a request
+        longer than 64 bytes is refused locally with no route."""
         self.enterContext(mock.patch.dict(os.environ, {
             "NBT_DIAG_GATEWAY": "127.0.0.9:1",  # nobody there
             "NBT_TEST_DIAG_LINK": "127.0.0.5"}))  # the head unit alone
@@ -2131,16 +2559,20 @@ event("exit")
 
         read, codes, obd = bytes.fromhex("22f40c"), bytes.fromhex("1902ff"), bytes.fromhex("010c")
         speed = bytes.fromhex("22f40d")
+        long_read = bytes.fromhex("22" + "f40c" * 8)  # 17 bytes: attempted, not refused locally
+        longest = bytes.fromhex("1902" + "ff" * 62)  # 64 bytes: the longest attempted
         self.most_environment([
             "ID c0000001 " + struct.pack("<IHH", 1, 0x0102, 0x06F0).hex(),
             f"ON {frame(0x12, read)} {answer(0x12, bytes.fromhex('62f40c1af8'))}",
             f"ON1 {frame(0x12, codes)} {report(bytes.fromhex('f0637f3178'))}",  # still working
             f"ON1 {frame(0x12, codes)} {answer(0x12, bytes.fromhex('5902ff'))}",
             f"ON {frame(0x19, read)} {report(bytes.fromhex('f0637f3131'))}",  # no route there
+            f"ON {frame(0x12, long_read)} {answer(0x12, bytes.fromhex('62f40c1af8'))}",
             f"ON {frame(0x12, obd)} {answer(0x12, bytes.fromhex('410c1af8'))}",
             # Busy (31 21), still waiting for an earlier unit: asked again.
             f"ON1 {frame(0x12, speed)} {report(bytes.fromhex('f0637f3121'))}",
             f"ON {frame(0x12, speed)} {answer(0x12, bytes.fromhex('62f40d32'))}",
+            f"ON {frame(0x12, longest)} {answer(0x12, bytes.fromhex('5902ff'))}",
         ])
         self.script_app(
             "import socket, struct\n"
@@ -2159,6 +2591,8 @@ event("exit")
             "ask(0x18, bytes.fromhex('22f40c'), 5)\n"  # nobody answers
             "ask(0x12, bytes.fromhex('010c'), 6)\n"
             "ask(0x12, bytes.fromhex('22f40d'), 7)\n"
+            "ask(0x12, bytes.fromhex('1902' + 'ff' * 62), 8)\n"  # 64 bytes
+            "ask(0x12, bytes.fromhex('1902' + 'ff' * 63), 9)\n"  # 65 bytes: refused locally
             "while True:\n    time.sleep(0.5)\n    os.write(3, b'R')\n")
         record = (self.root / "state/test/installed").read_text().replace("NBTSTATE1\n", "NBTSTATE6\n")
         (self.root / "state/test/installed").write_text(
@@ -2169,27 +2603,32 @@ event("exit")
         debug.chmod(0o600)
         _, command = self.worker()
         self.assertEqual(command("START test"), "OK")
-        self.wait_for(lambda: "reply 7 status" in self.app_log())
+        self.wait_for(lambda: "reply 9 status" in self.app_log())
         log = self.app_log()
         self.assertIn("reply 1 status 0 via 2 62f40c1af8", log)
         self.assertIn("reply 2 status 0 via 2 5902ff", log)
         self.assertIn("reply 3 status 3 via 2 \n", log)
-        self.assertIn("reply 4 status 3 via 2 \n", log)
+        self.assertIn("reply 4 status 0 via 2 62f40c1af8", log)
         self.assertIn("reply 5 status 1 via 2 \n", log)
         self.assertIn("reply 6 status 0 via 2 410c1af8", log)
         self.assertIn("reply 7 status 0 via 2 62f40d32", log)
+        self.assertIn("reply 8 status 0 via 2 5902ff", log)
+        self.assertIn("reply 9 status 3 via 2 \n", log)
         dsi = self.dsi_log()
         # Registered for the tunnel (key 06F0), then each request to its node 0102.
         self.assertIn("REQUEST 1 0700000001000000f0060000", dsi)  # padded to 4 bytes
         sent = [line.split()[2] for line in dsi if line.startswith("REQUEST 2 ")]
+        # The 65-byte request is absent: refused locally, never sent.
         self.assertEqual([s[72:] for s in sent],
-                         [frame(0x12, read), frame(0x12, codes), frame(0x19, read), frame(0x18, read),
-                          frame(0x12, obd), frame(0x12, speed), frame(0x12, speed)])
+                         [frame(0x12, read), frame(0x12, codes), frame(0x19, read),
+                          frame(0x12, long_read), frame(0x18, read), frame(0x12, obd),
+                          frame(0x12, speed), frame(0x12, speed), frame(0x12, longest)])
         self.assertTrue(all(s[32:48] == "0201" "3412" "06f0" "5000" for s in sent))
         text = debug.read_text()
         self.assertIn("diag: no gateway; through the head unit's MOST tunnel", text)
         self.assertIn("diag: the MOST tunnel refuses 22 to 19 (31 31)", text)
-        self.assertIn("diag: 22 to 12 not sent through the MOST tunnel (17 bytes", text)
+        self.assertIn("diag: 19 to 12 not sent through the MOST tunnel (65 bytes, at most 64;",
+                      text)
         self.assertIn("diag: the MOST tunnel was busy; 22 to 12 asked 2 times, then answered", text)
         self.assertEqual(command("STOP test"), "OK")
         self.wait_for(lambda: command("STATUS").split("\t")[7] == "Application stopped")
@@ -2269,8 +2708,8 @@ event("exit")
         runs = self.root / "data/test/runs"
         self.script_app(
             "role = os.environ.get('NBT_ROLE', 'absent')\n"
-            "print('role=%s caps=%s surface=%s' % (role, os.environ.get('NBT_BRIDGE_CAPS'),\n"
-            "      os.environ.get('NBT_SURFACE', 'absent')), flush=True)\n"
+            "print('role=%s caps=%s surface=%s nice=%d' % (role, os.environ.get('NBT_BRIDGE_CAPS'),\n"
+            "      os.environ.get('NBT_SURFACE', 'absent'), os.nice(0)), flush=True)\n"
             "os.write(3, b'R')\n"
             "if role == 'app':\n    time.sleep(1.0)\n    sys.exit(0)\n"
             f"with open({str(runs)!r}, 'a') as out:\n    out.write('run\\n')\n"
@@ -2287,9 +2726,11 @@ event("exit")
         self.assertEqual(command("START test"), "OK screen")
         self.wait_for(lambda: lock_holder(service_lock))
         self.wait_for(lambda: "role=service" in (service_log.read_text() if service_log.exists() else ""))
-        self.assertIn("role=app caps=show,service surface=1291", self.app_log())
-        # The phone page is the service's (docs/companion-bridge.md).
-        self.assertIn("role=service caps=service,companion surface=absent", service_log.read_text())
+        self.assertIn(f"role=app caps=show,service surface=1291 nice={os.nice(0)}", self.app_log())
+        # The phone page is the service's (docs/companion-bridge.md). Its
+        # priority is its host's, as the application's (docs/service-bridge.md).
+        self.assertIn(f"role=service caps=service,companion surface=absent nice={os.nice(0)}",
+                      service_log.read_text())
         # The application ends; its service runs on, and is listed as such.
         self.wait_for(lambda: not lock_holder(self.host_lock))
         self.assertTrue(lock_holder(service_lock))
@@ -2308,6 +2749,22 @@ event("exit")
         self.assertEqual(command("SERVICES"), "SERVICES\t0")
         self.assertEqual(command("QUIT"), "OK")
 
+    def test_service_starting_leaves_the_application_its_lease(self):
+        """HA Bridge opened and its window never came (simulator, 25 Dec 2026): the host of its service
+        held the application's lease, to recover an update, as the application's process took it."""
+        self.script_app("os.write(3, b'R')\nwhile True:\n    time.sleep(0.3)\n    os.write(3, b'R')\n")
+        record = (self.root / "state/test/installed").read_text().replace("NBTSTATE1\n", "NBTSTATE2\n")
+        (self.root / "state/test/installed").write_text(
+            record + "bridge=1.9\nbridge-uses=show\nbridge-optional=service\n")
+        self.enterContext(mock.patch.dict(os.environ, {"NBT_TEST_SERVICE_RECOVERY_MS": "1500"}))
+        _, command = self.worker()
+        self.assertEqual(command("START test"), "OK screen")
+        self.wait_for(lambda: "started" in self.service_log())
+        self.wait_for(lambda: lock_holder(self.lease))
+        self.assertNotIn("exited", self.app_log())
+        self.assertEqual(command("STOP test"), "OK")
+        self.assertEqual(command("QUIT"), "OK")
+
     def test_bridge_110_touch_reaches_the_shown_app_on_fd_12(self):
         self.script_app(
             "import socket\n"
@@ -2321,13 +2778,66 @@ event("exit")
         (state / "installed").write_text(record + "bridge=1.10\nbridge-uses=show,touch\nbridge-optional=\n")
         _, command = self.worker()
         self.assertIn(command("START test"), ("OK", "OK screen"))
-        endpoint = state / "touch.sock"
-        self.wait_for(endpoint.exists)
-        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
-            sender.sendto(b"sample", str(endpoint))
-        self.wait_for(lambda: "touch=73616d706c65" in self.app_log())
+        endpoint = state / "touch"
+        self.wait_for(endpoint.is_fifo)
+        # No socket with a name, whose removal can hang the head unit's io-pkt.
+        self.assertFalse([path for path in state.iterdir() if path.is_socket()])
+        frames = [self.touch_frame(n, n == 1) for n in range(1, 4)]
+        with open(endpoint, "wb", buffering=0) as sender:
+            sender.write(b"no frame of the manager's")
+            time.sleep(0.3)
+            sender.write(b"".join(frames))  # one datagram each, whatever a read returns
+            self.wait_for(lambda: self.app_log().count("touch=") == 3)
+        # The next writer, after the first one closed.
+        with open(endpoint, "wb", buffering=0) as sender:
+            sender.write(self.touch_frame(4))
+            self.wait_for(lambda: self.app_log().count("touch=") == 4)
+        self.assertEqual([line[6:] for line in self.app_log().splitlines() if line.startswith("touch=")],
+                         [frame.hex() for frame in frames + [self.touch_frame(4)]])
         self.assertEqual(command("STOP test"), "OK")
         self.wait_for(lambda: not endpoint.exists())
+
+    @staticmethod
+    def touch_frame(sequence, contact=False):
+        """A sample as the manager encodes it: a finger down, or none."""
+        header = struct.pack("<BBBBIHH", 84, 1, int(contact), 0, sequence, 1440, 540)
+        return header + (struct.pack("<BBHH", 0, 1, 100, 200) if contact else b"")
+
+    def test_touch_waits_for_a_slow_app_and_ends_with_it(self):
+        """More samples than a socket holds reach an application that was busy;
+        once it is gone its writer is told."""
+        release = self.root / "go"
+        self.script_app(
+            "import socket\n"
+            "s = socket.socket(fileno=int(os.environ['NBT_TOUCH_FD']))\n"
+            "s.settimeout(0.1)\nlast = 0\nwaited = 0\n"
+            "while True:\n    os.write(3, b'R')\n"
+            "    if waited < 5: time.sleep(0.1); waited += os.path.exists(%r); continue\n"
+            "    try: last = int.from_bytes(s.recv(64)[4:8], 'little')\n"
+            "    except socket.timeout: pass\n"
+            "    else: print('n=%%d' %% last, flush=last == 400)\n"
+            % str(release))
+        state = self.root / "state/test"
+        record = (state / "installed").read_text().replace("NBTSTATE1\n", "NBTSTATE2\n")
+        (state / "installed").write_text(record + "bridge=1.10\nbridge-uses=show,touch\nbridge-optional=\n")
+        # Left behind by a manager before 0.54.1: never removed.
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as old:
+            old.bind(str(state / "touch.sock"))
+        _, command = self.worker()
+        self.assertIn(command("START test"), ("OK", "OK screen"))
+        endpoint = state / "touch"
+        self.wait_for(endpoint.is_fifo)
+        with open(endpoint, "wb", buffering=0) as sender:
+            for n in range(1, 401):
+                sender.write(self.touch_frame(n))
+            release.touch()
+            self.wait_for(lambda: "n=400" in self.app_log())
+            self.assertEqual(self.app_log().count("n="), 400)
+            self.assertEqual(command("STOP test"), "OK")
+            self.wait_for(lambda: not endpoint.exists())
+            with self.assertRaises(BrokenPipeError):
+                sender.write(self.touch_frame(401))
+        self.assertTrue((state / "touch.sock").is_socket())
 
     def test_bridge_114_touch_reaches_a_held_app_while_idrive_is_held(self):
         """Bridge 1.14: an application with `hold` and `touch` (its own surface)
@@ -2366,7 +2876,7 @@ event("exit")
             answer.write_text("%d held\n" % int(time.monotonic() * 1000 - 60000))
             _, command = self.worker()
             self.assertEqual(command("START test"), "OK")
-            self.wait_for(lambda: (self.root / "state/test/touch.sock").exists())
+            self.wait_for(lambda: (self.root / "state/test/touch").is_fifo())
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as car:
                 car.sendto(car_touch(100, 200, 1), ("127.0.0.1", port))
                 time.sleep(0.5)
@@ -2409,6 +2919,331 @@ event("exit")
         self.assertEqual(command("STOP test"), "OK")
         self.wait_for(lambda: "exit" in self.events())
         self.assertEqual(command("QUIT"), "OK")
+
+    def display_host(self, profile):
+        self.script_app("os.write(3, b'R')\nwhile True:\n    time.sleep(0.25)\n    os.write(3,b'R')\n")
+        path = self.root / "state/test/installed"
+        path.write_text(path.read_text().replace("NBTSTATE1\n", "NBTSTATE2\n") +
+                        "bridge=1.25\nbridge-uses=\nbridge-optional=hud\n")
+        _, command = self.worker()
+        self.assertEqual(command("SET manager hud " + profile), "OK")
+        self.assertEqual(command("START test"), "OK")
+        route = self.root / "nbt-bridge1-cds-navigation.guidanceStatus"
+        features = self.root / "nbt-bridge1-display.features"
+        self.wait_for(lambda: features.exists() and features.stat().st_size == 113)
+        self.assertEqual(features.read_bytes()[2], 0)
+        route.write_text('1 {"guidanceStatus":0}\n')
+        self.wait_for(lambda: features.read_bytes()[2:3] not in (b'', b'\x00'))
+        return command, route, features
+
+    def test_display_guidance(self):
+        cluster = FakeKombi()
+        self.addCleanup(cluster.close)
+        self.enterContext(mock.patch.dict(os.environ, {"NBT_SOMEIP_KOMBI": f"127.0.0.1:{cluster.port}"}))
+        command, route, features = self.display_host("j29")
+        slot = self.root / "nbt-bridge1-example.hud"
+        slot.write_bytes(struct.pack("<BBBBQI97s", 1, 2, 6, 0, time.monotonic_ns()//1000000, 3200, b""))
+        self.wait_for(lambda: len(cluster.messages) >= 8)
+        self.assertTrue(any("3200 RPM".encode("utf-16-be") in m[4] for m in cluster.messages))
+        self.wait_for(lambda: len(cluster.messages) >= 12)
+        self.assertTrue(all(m[0] == 0xb006 and m[1] in (2, 3, 4, 9, 10, 12, 14) for m in cluster.messages))
+        route.write_text('2 {"guidanceStatus":1}\n')
+        self.wait_for(lambda: features.read_bytes()[2:3] == b'\x00')
+        before = len(cluster.messages)
+        slot.write_bytes(struct.pack("<BBBBQI97s", 1, 3, 7, 0, time.monotonic_ns()//1000000, 150, b"Oak"))
+        time.sleep(0.4)
+        self.assertEqual(len(cluster.messages), before)
+        self.assertEqual(command("STOP test"), "OK")
+        self.wait_for(lambda: not features.exists())
+
+    def test_display_guidance_returns_after_a_pause(self):
+        """RPM and gear gone for good after reversing (discussion #7): the cluster
+        shows a guidance only when the one before it was ended as iDrive ends it."""
+        cluster = GuidanceKombi()
+        self.addCleanup(cluster.close)
+        self.enterContext(mock.patch.dict(os.environ, {"NBT_SOMEIP_KOMBI": f"127.0.0.1:{cluster.port}"}))
+        command, _, features = self.display_host("g30")
+        slot = self.root / "nbt-bridge1-example.hud"
+
+        def record(kind, gear, rpm):
+            slot.with_suffix(".new").write_bytes(struct.pack(
+                "<BBBBQI97s", 1, kind, gear, 0, time.monotonic_ns() // 1000000, rpm, b""))
+            slot.with_suffix(".new").replace(slot)
+
+        def shows(rpm):
+            def check():
+                record(2, 6, rpm)
+                return cluster.panel() == "%d RPM D3" % rpm
+            return check
+        for rpm in (3200, 1500, 900):
+            self.wait_for(shows(rpm))
+            slot.unlink()  # reverse: the application is held, its record goes
+            self.wait_for(lambda: cluster.ended())
+            self.assertIsNone(cluster.panel())
+        self.assertEqual(command("STOP test"), "OK")
+        self.wait_for(lambda: not features.exists())
+
+    def test_display_guidance_goes_when_an_answer_never_comes(self):
+        self.display_missed_answer(None)
+
+    def test_display_guidance_goes_when_an_answer_comes_late(self):
+        self.display_missed_answer(0.2)
+
+    def test_display_guidance_goes_when_the_car_is_silent_for_a_while(self):
+        """More than one answer missed (simulator, 25 Dec 2026): the text's removal went unanswered too,
+        and the next text began a guidance the cluster no longer showed."""
+        self.display_missed_answer(None, silent=1.2)
+
+    def display_missed_answer(self, wait, silent=0.0):
+        """The text stayed on the cluster while the car reversed: one answer was missed as iDrive took
+        the screen, and the process that shows the text ended without taking it off."""
+        cluster, shows, missed = self.missing_cluster(wait, silent)
+        command, _, features = self.display_host("g30")
+        self.wait_for(lambda: shows(3200))
+        self.wait_for(lambda: shows(1500) or missed)
+        self.hud_record().unlink()  # reverse: the application is held, its record goes
+        self.wait_for(lambda: cluster.ended())
+        self.assertIsNone(cluster.panel())
+        self.wait_for(lambda: shows(900), 15)  # and the next text is seen again
+        self.assertEqual(command("STOP test"), "OK")
+        self.wait_for(lambda: not features.exists())
+        self.assertIsNone(cluster.panel())
+
+    def test_display_guidance_is_ended_by_the_next_process(self):
+        """The process that shows the text is killed: the one after it ends that guidance first."""
+        cluster, shows, _ = self.missing_cluster(0, 0.0)
+        command, _, features = self.display_host("g30")
+        self.wait_for(lambda: shows(3200))
+        display = [int(p.name) for p in Path("/proc").iterdir() if p.name.isdigit()
+                   and f"--display\0{self.root}\0".encode() in self.command_line(p)]
+        self.assertEqual(len(display), 1)
+        os.kill(display[0], signal.SIGKILL)
+        self.assertEqual(cluster.panel(), "3200 RPM D3")
+        self.wait_for(lambda: shows(900), 15)
+        self.assertEqual(command("STOP test"), "OK")
+        self.wait_for(lambda: not features.exists())
+        self.assertIsNone(cluster.panel())
+
+    @staticmethod
+    def command_line(process):
+        try:
+            return (process / "cmdline").read_bytes()
+        except OSError:
+            return b""
+
+    def hud_record(self):
+        return self.root / "nbt-bridge1-example.hud"
+
+    def missing_cluster(self, wait, silent):
+        """A cluster that answers the text "1500 RPM" after `wait` s (None: never), and nothing at all
+        for `silent` s from then on; what writes and asks for a text; the answers missed."""
+        cluster, missed = GuidanceKombi(), []
+
+        def delay(body):
+            if "1500 RPM".encode("utf-16-be") in body and not missed:
+                missed.append(time.monotonic())
+                return wait
+            return None if missed and time.monotonic() < missed[0] + silent else 0
+
+        def shows(rpm):
+            slot = self.hud_record()
+            slot.with_suffix(".new").write_bytes(struct.pack(
+                "<BBBBQI97s", 1, 2, 6, 0, time.monotonic_ns() // 1000000, rpm, b""))
+            slot.with_suffix(".new").replace(slot)
+            return cluster.panel() == "%d RPM D3" % rpm
+        cluster.delay = delay
+        self.addCleanup(cluster.close)
+        self.enterContext(mock.patch.dict(os.environ, {"NBT_SOMEIP_KOMBI": f"127.0.0.1:{cluster.port}"}))
+        return cluster, shows, missed
+
+    def test_display_bitmap(self):
+        registry = struct.pack("<IHH", 1, 0x0101, 0x8202)
+        rules = ["ID c0000001 " + registry.hex()]
+        for part in range(1, 13):
+            match = "002c0000000081%02x" % part
+            reply = self.most_message(0xc05, bytes([0, 44, 0, part]), fblock=0x82, inst=2, op=13)
+            rules.append(f"ON {match} {reply}")
+        self.most_environment(rules)
+        command, _, features = self.display_host("6wb-nbt")
+        self.assertEqual(features.read_bytes()[2], 26)
+        slot = self.root / "nbt-bridge1-example.hud"
+        slot.write_bytes(struct.pack("<BBBBQI97s", 1, 6, 0, 0, time.monotonic_ns()//1000000, 0, b"")
+                         + bytes(3840))
+        self.wait_for(lambda: any("8202070c" in row for row in self.dsi_log()))
+        chunks = [bytes.fromhex(row.split()[2])[36:] for row in self.dsi_log()
+                  if row.startswith("REQUEST 2 ") and "8202050c" in row]
+        self.assertEqual([c[7] for c in chunks], list(range(1, chunks[0][8] + 1)))
+        self.assertEqual(chunks[0][10:14], struct.pack(">HH", 184, 89))
+        self.assertEqual(command("STOP test"), "OK")
+        self.wait_for(lambda: not features.exists())
+
+    def test_display_bitmap_draws_rpm_and_gear_on_6wb(self):
+        self.bitmap_instruments("6wb", 0, (19, 20), (250, 116))
+
+    def test_display_bitmap_draws_rpm_and_gear_on_6wb_nbt(self):
+        self.bitmap_instruments("6wb-nbt", 2, (44, 45), (184, 89))
+
+    def bitmap_instruments(self, profile, inst, buffers, size):
+        """6WB takes pictures only: the instruments' record becomes one."""
+        registry = struct.pack("<IHH", 1, 0x0101, 0x8200 + inst)
+        rules = ["ID c0000001 " + registry.hex()]
+        for buffer in buffers:
+            for part in range(1, 65):
+                reply = self.most_message(0xc05, bytes([0, buffer, 0, part]), fblock=0x82, inst=inst, op=13)
+                rules.append("ON 00%02x0000000081%02x %s" % (buffer, part, reply))
+        self.most_environment(rules)
+        command, _, features = self.display_host(profile)
+        self.assertEqual(features.read_bytes()[2], 26)
+        slot = self.root / "nbt-bridge1-example.hud"
+        shows = lambda: sum("82%02x070c" % inst in row for row in self.dsi_log())
+
+        def show(rpm, gear, pictures):
+            """The record, refreshed as an application does, until `pictures` were shown."""
+            def shown():
+                now = time.monotonic_ns() // 1000000
+                slot.with_suffix(".new").write_bytes(struct.pack("<BBBBQI97s", 1, 2, gear, 0, now, rpm, b""))
+                slot.with_suffix(".new").replace(slot)
+                return shows() == pictures
+            self.wait_for(shown)
+
+        def picture():
+            chunks = [bytes.fromhex(row.split()[2])[36:] for row in self.dsi_log()
+                      if row.startswith("REQUEST 2 ") and "82%02x050c" % inst in row]
+            last = max(i for i, c in enumerate(chunks) if c[7] == 1)
+            data = b"".join(c[10:] for c in chunks[last:])
+            self.assertEqual(struct.unpack(">HH", data[:4]), size)
+            pixels, at = [], 4
+            while len(pixels) < size[0] * size[1]:
+                self.assertGreater(data[at], 128)
+                pixels += [data[at + 1:at + 5].hex()] * (data[at] - 128)
+                at += 5
+            self.assertEqual(len(pixels), size[0] * size[1])
+            return [pixels[y * size[0]:(y + 1) * size[0]] for y in range(size[1])]
+
+        show(3210, 6, 1)
+        both = picture()
+        half = size[1] // 2 - 2  # RPM above, the gear below
+        self.assertEqual({p for row in both[:half] for p in row}, {"ff000000", "ffffffff", "ffffee00"})
+        self.assertEqual({p for row in both[half:] for p in row}, {"ff000000", "ffffffff"})
+        for row in both:  # clear of both sides
+            self.assertEqual(set(row[:10] + row[-10:]), {"ff000000"})
+        for _ in range(5):  # still 3200: no second transfer
+            show(3190, 6, 1)
+            time.sleep(0.1)
+        self.assertEqual(shows(), 1)
+        show(0xFFFFFFFF, 2, 2)  # R alone, in the middle
+        gear = picture()
+        self.assertEqual({p for row in gear for p in row}, {"ff000000", "ffffffff"})
+        self.assertEqual({p for row in gear[:size[1] // 5] + gear[-size[1] // 5:] for p in row}, {"ff000000"})
+        show(12340, 15, 3)  # the widest: 12350 RPM, D12
+        for row in picture():
+            self.assertEqual({row[0], row[-1]}, {"ff000000"})
+        self.assertEqual(command("STOP test"), "OK")
+        self.wait_for(lambda: not features.exists())
+
+    def display_log(self, rules, profile="6wb"):
+        """The debug log of a display process on a car with `rules`, an RPM record waiting."""
+        self.most_environment(rules)
+        debug = self.root / "manager/debug.log"
+        debug.write_text("")
+        debug.chmod(0o600)
+        self.script_app("os.write(3, b'R')\nwhile True:\n    time.sleep(0.25)\n    os.write(3,b'R')\n")
+        path = self.root / "state/test/installed"
+        path.write_text(path.read_text().replace("NBTSTATE1\n", "NBTSTATE2\n") +
+                        "bridge=1.25\nbridge-uses=\nbridge-optional=hud\n")
+        _, command = self.worker()
+        self.assertEqual(command("SET manager hud " + profile), "OK")
+        self.assertEqual(command("START test"), "OK")
+        (self.root / "nbt-bridge1-cds-navigation.guidanceStatus").write_text('1 {"guidanceStatus":0}\n')
+        slot = self.root / "nbt-bridge1-example.hud"
+
+        def says(text):
+            """Whether the log holds `text`; the record refreshed as an application does."""
+            slot.with_suffix(".new").write_bytes(struct.pack(
+                "<BBBBQI97s", 1, 2, 6, 0, time.monotonic_ns() // 1000000, 3200, b""))
+            slot.with_suffix(".new").replace(slot)
+            return text in debug.read_text()
+        return command, says
+
+    def test_display_log_names_the_terminals_of_the_car(self):
+        """Nothing in the HUD (discussion #7): the log tells a car without the profile's terminal."""
+        command, says = self.display_log(["ID c0000001 " + struct.pack("<IHH", 1, 0x0101, 0x8202).hex()])
+        self.wait_for(lambda: says("HUD terminals in the car: 82/02 at 0101; this profile uses 82/00"))
+        self.wait_for(lambda: says("display: guidance idle, features 0, applications send"))
+        self.assertEqual(command("STOP test"), "OK")
+
+    def test_display_log_tells_a_silent_terminal(self):
+        command, says = self.display_log(["ID c0000001 " + struct.pack("<IHH", 1, 0x0101, 0x8200).hex()])
+        self.wait_for(lambda: says("guidance idle, features 26, applications send RPM and gear"))
+        self.wait_for(lambda: says("display: no answer to part 1 of "))
+        self.assertEqual(command("STOP test"), "OK")
+
+    def test_display_log_tells_a_refusal(self):
+        refusal = self.most_message(0xc05, bytes([0, 19, 0x20]), fblock=0x82, inst=0, op=15)
+        command, says = self.display_log(["ID c0000001 " + struct.pack("<IHH", 1, 0x0101, 0x8200).hex(),
+                                          "ON 0013000000008101 " + refusal])
+        self.wait_for(lambda: says("display: terminal answers C05 op 15: 001320"))
+        self.wait_for(lambda: says("display process ended (status 100)"))
+        self.assertEqual(command("STOP test"), "OK")
+
+    def test_display_log_tells_a_complete_picture(self):
+        rules = ["ID c0000001 " + struct.pack("<IHH", 1, 0x0101, 0x8200).hex()]
+        for part in range(1, 65):
+            reply = self.most_message(0xc05, bytes([0, 19, 0, part]), fblock=0x82, inst=0, op=13)
+            rules.append("ON 00130000000081%02x %s" % (part, reply))
+        command, says = self.display_log(rules)
+        self.wait_for(lambda: says("display: picture 1 complete: "))
+        self.assertFalse(says("terminal answers"))
+        self.assertEqual(command("STOP test"), "OK")
+
+    def test_display_rejects_wrong_segment_and_suppresses_stale_bitmap(self):
+        registry = struct.pack("<IHH", 1, 0x0101, 0x8200)
+        wrong = self.most_message(0xc05, bytes([0, 19, 0, 2]), fblock=0x82, op=13)
+        self.most_environment(["ID c0000001 " + registry.hex(), "ON 0013000000008101 " + wrong])
+        command, _, features = self.display_host("6wb")
+        slot = self.root / "nbt-bridge1-example.hud"
+        slot.write_bytes(struct.pack("<BBBBQI97s", 1, 7, 1, 0, time.monotonic_ns()//1000000, 0,
+                                     bytes([0, 0, 159, 95, 2, 0])))
+        self.wait_for(lambda: any("8200050c" in row for row in self.dsi_log()))
+        time.sleep(1.5)
+        rows = self.dsi_log()
+        self.assertEqual(sum("8200050c" in row for row in rows), 1)
+        self.assertFalse(any("8200070c" in row for row in rows))
+        self.assertEqual(command("SET manager hud off"), "OK")
+        self.wait_for(lambda: not features.exists())
+        self.assertEqual(command("STOP test"), "OK")
+
+    def test_display_vectors(self):
+        registry = struct.pack("<IHH", 1, 0x0101, 0x8200)
+        self.most_environment(["ID c0000001 " + registry.hex()])
+        command, route, features = self.display_host("6wa")
+        self.assertEqual(features.read_bytes()[2], 23)
+        slot = self.root / "nbt-bridge1-example.hud"
+        slot.write_bytes(struct.pack("<BBBBQI97s", 1, 7, 1, 0, time.monotonic_ns()//1000000, 0,
+                                     bytes([0, 0, 159, 95, 1, 1])))
+        self.wait_for(lambda: any("82001d02" in row for row in self.dsi_log()))
+        self.assertEqual(command("STOP test"), "OK")
+        self.wait_for(lambda: not features.exists())
+
+    def test_hud_bridge_grants_only_the_channel_and_removes_the_last_frame(self):
+        self.script_app(
+            "import socket, struct\n"
+            "assert os.environ['NBT_HUD_FD'] == '21' and 'NBT_MOST_FD' not in os.environ\n"
+            "c = socket.socket(fileno=21)\n"
+            "while True:\n"
+            "    os.write(3, b'R')\n"
+            "    c.send(struct.pack('<BBBBQI97s', 1, 2, 6, 0, time.monotonic_ns()//1000000, 3200, b''))\n"
+            "    time.sleep(0.1)\n")
+        record = (self.root / "state/test/installed").read_text().replace("NBTSTATE1\n", "NBTSTATE2\n")
+        (self.root / "state/test/installed").write_text(
+            record + "bridge=1.25\nbridge-uses=\nbridge-optional=hud\n")
+        _, command = self.worker()
+        self.assertEqual(command("START test"), "OK")
+        slot = self.root / "nbt-bridge1-test.hud"
+        self.wait_for(lambda: slot.exists() and slot.stat().st_size == 113)
+        self.assertEqual(slot.read_bytes()[:4], bytes([1, 2, 6, 0]))
+        self.assertEqual(command("STOP test"), "OK")
+        self.wait_for(lambda: not slot.exists())
 
     def test_bridge_122_capture_copies_the_favourites_bar_band(self):
         """Bridge 1.22: `capture` with the panel. COPY hands over a read-only
@@ -2529,6 +3364,37 @@ event("exit")
         return {"NBT_TEST_LAYER_MANAGER": str(FAKE_LM),
                 "NBT_FAKE_LM_STATE": str(self.root / "lm.json"),
                 "NBT_FAKE_LM_LOG": str(self.root / "lm.log")}
+
+    def test_wal_projection_yields_to_camera_and_releases_only_its_window(self):
+        from test_car_screen import TABLE, fake_wal, notice, table_text
+        word = self.panel_app({})
+        picture = 0x1282
+        windows = TABLE + [(picture, picture, False)]
+        env = fake_wal(self.root, windows)
+        env["NBT_TEST_PLATFORM"] = "qnx6.5-x86"
+        log = Path(env["NBT_FAKE_WAL_LOG"])
+        table = Path(env["NBT_FAKE_WAL_TABLE"])
+        def count(action):
+            return log.read_text().splitlines().count(f"{picture} visible {action}") if log.exists() else 0
+        with mock.patch.dict(os.environ, env):
+            _, command = self.worker()
+            self.assertEqual(command("START test"), "OK")
+            self.wait_for(lambda: "panel=1282,0,0" in self.app_log())
+            word.write_text("hold")
+            self.wait_for(lambda: count(1) == 1)
+            table.write_text(table_text([(i, z, v or i == 0x400) for i, z, v in windows]))
+            notice(env["NBT_TEST_WAL_EVENTS"], "visibility changed 1024=EARLYVIDEO: 0 => 1")
+            self.wait_for(lambda: count(0) >= 1)
+            time.sleep(0.35)
+            self.assertEqual(count(1), 1)
+            table.write_text(table_text(windows))
+            notice(env["NBT_TEST_WAL_EVENTS"], "visibility changed 1024=EARLYVIDEO: 1 => 0")
+            self.wait_for(lambda: count(1) == 2)
+            before = count(0)
+            word.write_text("release")
+            self.wait_for(lambda: count(0) > before)
+            for other in (0x1290, 0x1291, 0x400, 0x41c):
+                self.assertNotIn(f"{other} visible", log.read_text())
 
     def test_bridge_117_panel_composed_as_the_hold_request_says(self):
         """Bridge 1.17: an application with `hold` and `panel` gets NBT_PANEL
@@ -2984,6 +3850,30 @@ event("exit")
         self.wait_for(lambda: command("STATUS").split("\t")[7] == "Application stopped")
         self.assertEqual(command("QUIT"), "OK")
 
+    def test_native_audio_media_on_the_original_nbt_keeps_the_interrupt_input(self):
+        """The original NBT has no capture shim (docs/original-nbt.md): nothing
+        would hide the media connection from iDrive, so `media` gives a launch
+        the interrupt input there, without looking for iDrive's libraries."""
+        self.script_app("print('conn=' + os.environ.get('NBT_AUDIO_CONN', 'absent') + ' note=' + "
+                        "os.environ.get('NBT_AUDIO_ROUTE_NOTE', 'absent'), flush=True)\n"
+                        "os.write(3, b'R')\n"
+                        "while True:\n    time.sleep(0.5)\n    os.write(3, b'R')\n")
+        os.environ["NBT_TEST_PLATFORM"] = "qnx6.5-x86"
+        self.addCleanup(os.environ.pop, "NBT_TEST_PLATFORM", None)
+        os.environ["NBT_TEST_NO_SHIM"] = str(self.root / "no-shim")  # absent: Evo would build it
+        self.addCleanup(os.environ.pop, "NBT_TEST_NO_SHIM", None)
+        debug = self.root / "manager/debug.log"
+        debug.write_text("")
+        debug.chmod(0o600)
+        _, command = self.worker()
+        self.assertEqual(command("SET manager native_audio media"), "OK")
+        self.assertEqual(command("START test"), "OK")
+        self.wait_for(lambda: "conn=absent note=absent" in self.app_log())
+        self.wait_for(lambda: "native audio: no capture shim" in debug.read_text())
+        self.assertEqual(command("STOP test"), "OK")
+        self.wait_for(lambda: command("STATUS").split("\t")[7] == "Application stopped")
+        self.assertEqual(command("QUIT"), "OK")
+
     def test_output_and_a_crash_reach_the_application_log(self):
         self.script_app("print('hello from stdout', flush=True)\n"
                         "print('hello from stderr', file=sys.stderr)\n"
@@ -3168,6 +4058,62 @@ event("exit")
         self.wait_for(lambda: "stopped by the manager" in self.app_log())
         self.assertIn("closing line 1399", self.app_log())
         self.assertIn("LAST LINE", self.app_log())
+        self.wait_for(lambda: command("RUNNING") == "RUNNING\t0")
+        self.assertEqual(command("QUIT"), "OK")
+
+    def test_an_application_its_host_left_waiting_is_not_stopped_as_silent(self):
+        # Car, 0.40.4 to 0.44.0: a host held up in its loop (a slow fsync, a
+        # call to iDrive) dated the heartbeats read after it too early and
+        # stopped applications as silent. Away more than 1 s, the host gives
+        # the application its 3 s again; a silent one is still stopped.
+        stall = Path(self.tmp.name) / "stall"
+        previous = os.environ.get("NBT_TEST_HOST_STALL")
+        os.environ["NBT_TEST_HOST_STALL"] = str(stall)
+        self.addCleanup(lambda: os.environ.__setitem__("NBT_TEST_HOST_STALL", previous)
+                        if previous is not None else os.environ.pop("NBT_TEST_HOST_STALL", None))
+        debug = self.root / "manager/debug.log"
+        debug.write_text("")
+        debug.chmod(0o600)
+        self.script_app(
+            f"stall = {str(stall)!r}\n"
+            "for i in range(5):\n    os.write(3, b'R')\n    time.sleep(0.25)\n"
+            "with open(stall + '.next', 'w') as f:\n    f.write('3500')\n"
+            "os.write(3, b'R')\n"
+            "os.rename(stall + '.next', stall)\n"  # the host stalls 3.5 s within 0.2 s
+            "time.sleep(5.0)\n"                    # silent all along, and 1.5 s after
+            "for i in range(8):\n    os.write(3, b'R')\n    time.sleep(0.25)\n"
+            "print('still running', flush=True)\n"
+            "time.sleep(30)\n")                     # silent for good
+        _, command = self.worker()
+        self.assertEqual(command("START test"), "OK")
+        self.wait_for(lambda: "still running" in self.app_log(), seconds=20)
+        self.assertFalse(stall.exists())
+        self.assertNotIn("stopped:", self.app_log())
+        self.assertRegex(debug.read_text(), r"host test: away (3[5-9]|4[0-9])[0-9]{2} ms")
+        self.wait_for(lambda: "stopped: no heartbeat ('R' on fd 3) for 3 s" in self.app_log(),
+                      seconds=10)
+        self.wait_for(lambda: command("RUNNING") == "RUNNING\t0")
+        self.assertEqual(command("QUIT"), "OK")
+
+    def test_the_time_to_signal_ready_counts_from_the_spawn(self):
+        # Car, 0.40.4: services restarted after a slow prepare were stopped as
+        # not ready 0.2 s after they started; the 5 s now count from the spawn.
+        previous = os.environ.get("NBT_TEST_HOST_PREPARE_MS")
+        os.environ["NBT_TEST_HOST_PREPARE_MS"] = "3000"
+        self.addCleanup(lambda: os.environ.__setitem__("NBT_TEST_HOST_PREPARE_MS", previous)
+                        if previous is not None else os.environ.pop("NBT_TEST_HOST_PREPARE_MS", None))
+        self.script_app("time.sleep(3.0)\n"
+                        "os.write(3, b'R')\n"
+                        "print('ready after 3 s', flush=True)\n"
+                        "while True:\n    time.sleep(0.5)\n    os.write(3, b'R')\n")
+        _, command = self.worker()
+        self.assertEqual(command("START test"), "OK")
+        self.wait_for(lambda: "ready after 3 s" in self.app_log(), seconds=12)
+        time.sleep(1.0)
+        self.assertNotIn("stopped:", self.app_log())
+        self.assertTrue(app_holder(self.lease))
+        self.assertEqual(command("STOP test"), "OK")
+        self.wait_for(lambda: "stopped by the manager" in self.app_log())
         self.wait_for(lambda: command("RUNNING") == "RUNNING\t0")
         self.assertEqual(command("QUIT"), "OK")
 

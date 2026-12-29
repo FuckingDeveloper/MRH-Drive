@@ -56,7 +56,7 @@ Reset between runs with `rm debug.log debug.log.1; touch debug.log; chmod 600 de
 | Select the entry again while it is shown | No second window | `plugin ... entry selected; manager running` |
 | `pidin` | One launcher, one GUI (`gui`) and one worker (`worker`) from the active slot | — |
 | Boot, wait a minute (debug log on) | The plugin reads iDrive's language (car data `vehicle.language`); iDrive stays responsive | `plugin ... iDrive language <n>`: record `n` with iDrive's language setting |
-| Select the entry | The manager shows iDrive's language when it has it (English, French, German, Italian, Spanish, Chinese, Japanese), English otherwise | `gui ... language auto, iDrive <n>, shown <code>` |
+| Select the entry | The manager shows iDrive's language when it has it (README.md, "Languages"), English otherwise | `gui ... language auto, iDrive <n>, shown <code>` |
 | Change iDrive's language, with the manager closed and then open | The manager follows (open: within two seconds) | `plugin ... iDrive language <m>`, `gui ... iDrive language <m>; shown <code>` |
 | Settings > Display > Language, a language; reopen; then Automatic | Shown at once and kept; Automatic follows iDrive again | `gui ... language <code>` |
 | No `iDrive language` line after two minutes | Record it: car data did not answer. Automatic shows English; a language chosen in Settings > Display > Language still applies | — |
@@ -318,9 +318,9 @@ A kit newer than the installed one, its `.nbtr` sent from the phone's Library.
 
 | Action | Expected |
 | --- | --- |
-| Install on Review update | A dialog "Updating NBT Manager", "NBT Manager <version> starts in a moment", its bar filling; turning, pushing, BACK, OPTION, a tap or a swipe change nothing; 3 s later iDrive's blank screen for a moment, then App Manager in the new version without choosing it again; the launcher log has `GUI closed for the manager update`, `phone update staged`, `slot <n> verified, release <seq> (trial)`; the GUI log `started after the manager update; shown at once` |
+| Install on Review update | A dialog "Updating NBT Manager", "NBT Manager <version> starts in a moment", its bar filling; turning, pushing, BACK, OPTION, a tap or a swipe change nothing; 1 to 3 s later (as soon as the phone says it is done) iDrive's blank screen for a moment, then App Manager in the new version without choosing it again; the launcher log has `GUI closed for the manager update`, `phone update staged`, `slot <n> verified, release <seq> (trial)`; the GUI log `started after the manager update; shown at once` |
 | A camera or warning during those seconds | The camera or warning shows; App Manager stays hidden until it is chosen again |
-| BACK out before the 3 s | App Manager closes; the new version starts at the next opening |
+| BACK out before that | App Manager closes; the new version starts at the next opening |
 
 ## 11f. The gateway for engine data
 
@@ -334,6 +334,7 @@ self test.
 | Found once | `diag: gateway found at <address> (<why> on <link>, tester 0x<tt>)`; the next start of Gauges logs `diagnostics through gateway <address>:6801, tester 0x<tt> (found earlier)` and has values at once |
 | No gateway, MOST tunnel | After the search: `diag: no gateway; through the head unit's MOST tunnel ...`; DME values on Gauges; a unit the tunnel does not reach: `diag: the MOST tunnel refuses 22 to <unit> (31 <code>)` |
 | ENET cable plugged in while on the tunnel | Within a minute the log's `diag: the gateway answers again; the MOST tunnel is left` |
+| An application declaring `12:mhd-monitor` (bridge 1.24) sends `2C 88 01`, through the gateway and through the MOST tunnel | An MHD flex fuel tune: `6C 88` and 36 bytes, byte 17 MHD's ethanol %; a stock engine: `7F 2C` and a code; any other `2C 88` request: status 2 |
 
 ## 11f. Video decoding
 
@@ -362,7 +363,9 @@ head unit before releasing bridge 1.10. Enable the debug log for this check.
 | Tap an application, Settings, a setting | As turning to it and pushing; `touch: tap, item <n>`; the row under the finger, not the one above or below (note the offset if any, and the make: MINI's round display) |
 | Drag up and down a long list | The focus moves a row per row of travel |
 | Swipe to the right | BACK; from the menu, App Manager closes |
-| Close App Manager, MENU, an application without touch on the panel | `touch: back with iDrive`; iDrive's own screens react to touches again at once |
+| Start an application without `touch` (Snes9x, Doom); tap the middle and the upper left corner, drag to the left | `touch: kept from iDrive`; nothing happens: no sound, the application stays on the panel, and iDrive's screen is the same afterwards |
+| A car with BMW Gesture Control: the volume circle over an application without touch, then over App Manager after a tap | The volume changes in both; `touch: hand gestures go on to iDrive`; a finger still does nothing over the application and works in App Manager |
+| Close App Manager, MENU, MENU over an application without touch | `touch: back with iDrive`; iDrive's own screens react to touches again at once |
 | Open Gauges, Diagnostics and the LVGL example on a touch unit | Swipe between gauge pages, tap a diagnostic row and cancel its clear confirmation, drag the dial and tap Reset. Check each target near both edges on the actual panel. |
 | Leave a finger down and switch back to iDrive, then reopen the app | iDrive accepts touches immediately. Reopening the app performs no tap until a fresh press. |
 | Nothing logged at the first touch | The datagrams do not reach the manager: note it with `pidin arg` and the system log |
@@ -462,7 +465,7 @@ on in the installer. Before writing on a coded BMW, set `A4A_REMOTE_APPS` to
 
 ## 13. Toyota GR Supra
 
-The Supra (A90, J29) carries the same NBT Evo ID6 unit with Toyota's HMI. Nothing
+The Supra (A90, J29) carries the same NBT EVO ID6 unit with Toyota's HMI. Nothing
 here has run on one yet; a Supra owner's first run covers sections 1 to 6 and 11b,
 then these rows. NBT-AAD's notes are the reference for what differs.
 
@@ -510,3 +513,16 @@ from these physical acceptance checks.
 - Android Auto Connection=auto starts on USB with zero Manager Wi-Fi pairings,
   and Wi-Fi Direct with one; explicit choices survive pairing changes. Check after
   restarting Android Auto so its launch snapshot is refreshed.
+
+## Shared HUD (bridge 1.25)
+
+With the vehicle parked, select only the matching renderer profile. Confirm
+no output while off, during a health check, or in Gauges demo mode. Verify
+RPM and gear against the cluster, including P, R and N. Check turns,
+distance updates and UTF-8 road names on compatible profiles. On 6WB check
+how far RPM and gear lag the cluster, then test a static navigation image and check both orientation and clear. Start
+factory guidance before and during a request, then try a direct cluster
+writer. Verify no competing output or cancellation of the incoming route.
+Pause, disable, stop and kill the client. Check that the last item expires.
+Disconnect the display and stop the renderer. Check that Manager and the
+app remain responsive. Record the firmware, layout and observed latency.

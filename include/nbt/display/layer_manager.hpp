@@ -12,8 +12,8 @@ namespace display {
 /* GENIVI LayerManagerService composes this head unit's panel: a Screen window
  * is drawn only once it is bound to a numbered LayerManager surface, which
  * LayerManager creates from the window's id string on its first post. The
- * iDrive HMI is surface 256, alone on layer 0x80000000. These calls run
- * /opt/sys/bin/LayerManagerControl as NBT-AAD does (docs/head-unit-interfaces.md). */
+ * iDrive HMI is surface 256 (0 on the EntryNav2: NBT_HMI_SURFACE), alone on layer 0x80000000. These
+ * calls run /opt/sys/bin/LayerManagerControl as NBT-AAD does (docs/head-unit-interfaces.md). */
 
 /* The manager GUI's surface, and the one surface for the application it shows
  * (NBT_SURFACE, held by one application host at a time): unused by the
@@ -32,21 +32,34 @@ static const int kPanelPicture = 1282;
 static const int kPanelBar = 1283;
 
 /* Runs LayerManagerControl with `args` (NULL-terminated, at most 9), keeping up
- * to size - 1 bytes of its output. Returns its exit status, or -1 with errno. */
+ * to size - 1 bytes of its output. Returns its exit status; 256 when it answered
+ * (closed its output) and had not ended a second later: its output is its answer,
+ * its status unknown; or -1 with errno: ETIMEDOUT no answer within 3 s (it is
+ * ended), EAGAIN eight earlier calls have not ended, EIO it ended on a signal,
+ * else why it could not be started. */
 int control(const char *const args[], char *output, size_t size);
 
-/* Called at least every 250 ms while control() waits (up to 3 s a call), so a
- * caller keeps its heartbeats while LayerManager is slow. dev79, 33 s after a
- * boot: LayerManager answered no call for 28 s, and the GUI, blocked past the
- * launcher's 3 s heartbeat limit, was stopped and restarted three times. */
+/* Called at least every 250 ms while control() waits, for the tool's answer (up
+ * to 3 s a call) and for its end (1 s more), so a caller keeps its heartbeats
+ * while LayerManager is slow. dev79, 33 s after a boot: LayerManager answered no
+ * call for 28 s, and the GUI, blocked past the launcher's 3 s heartbeat limit,
+ * was stopped and restarted three times. Only the tool's start itself (spawn())
+ * cannot be waited on this way. */
 typedef void (*WaitHook)(void *context);
 void setWaitHook(WaitHook hook, void *context);
+/* Ends and collects the calls that had not ended when control() stopped waiting
+ * for them: before a process that made such calls closes. */
+void endTools();
 
 /* True once LayerManager has made `surface` and bound a window to it. */
 bool surfaceBound(int surface);
+/* The same as an answer: 1 a window is bound, 0 LayerManager says none is, -1
+ * it gave no answer (not started, or none in time): nothing is known then. */
+int surfaceWindow(int surface);
 /* The native surface of the window bound to `surface` (a new window gets a
- * new one), or -1 when none is. */
-long long nativeSurface(int surface);
+ * new one), or -1 when none is; `answered`, when given: whether LayerManager
+ * said so (false: it could not be asked or gave no answer in time). */
+long long nativeSurface(int surface, bool *answered = NULL);
 
 /* The size of screen 0 as LayerManager reports it. */
 bool panelSize(int &width, int &height);

@@ -35,6 +35,8 @@ int settingsRowSection(const UiController &ui, size_t index);
 size_t settingsSectionFirst(const UiController &ui, int section);
 /* The sections page, and BACK, Up and Down on a section's rows. */
 bool sectionsPress(UiController &ui, Key key);
+bool nightPress(UiController &ui, Key key);
+void nightPage(const UiController &ui, UiView &view);
 void sectionsView(const UiController &ui, UiView &view);
 /* A section's page: the section's rows of the manager's Settings. */
 void sectionPageView(const UiController &ui, UiView &view);

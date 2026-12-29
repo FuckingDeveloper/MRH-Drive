@@ -30,7 +30,7 @@ static bool readLine(int fd, char *line, size_t size) {
  * prepared Wi-Fi Direct (dev62): with the request on the channel's thread, the
  * UI loop keeps turning and the heartbeat may go on (the launcher stops a GUI
  * silent for 3 s). */
-static int keepAlive() {
+static int keepAlive(bool failIdleList = false) {
     int ends[2];
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, ends)) {
         return 1;
@@ -48,10 +48,13 @@ static int keepAlive() {
             _exit(1);
         }
         // The channel asks for the list when it starts and when idle.
+        bool listed = false;
         while (readLine(ends[1], line, sizeof(line)) && !strcmp(line, "LIST")) {
-            if (write(ends[1], "APPS\t0\n", 7) != 7) {
+            const char *reply = listed && failIdleList ? "ERR list\n" : "APPS\t0\n";
+            if (write(ends[1], reply, strlen(reply)) != static_cast<ssize_t>(strlen(reply))) {
                 _exit(1);
             }
+            listed = true;
         }
         if (strcmp(line, "SESSION wfd0 8080")) {
             _exit(1);
@@ -78,6 +81,17 @@ static int keepAlive() {
                 return 1;
             }
             nanosleep(&tick, NULL);
+        }
+        if (failIdleList) {
+            // Go past the heartbeat deadline while the idle LIST requests fail.
+            for (unsigned i = 0; i < 35; ++i) {
+                nanosleep(&tick, NULL);
+                const nbt::core::Result<uint64_t> now = nbt::core::monotonicMs();
+                if (!now.get() || !channel.alive(now.value())) {
+                    fprintf(stderr, "lost a responsive worker after an idle LIST error\n");
+                    return 1;
+                }
+            }
         }
         nbt::gui::Request request;
         snprintf(request.command, sizeof(request.command), "SESSION wfd0 8080");
@@ -186,14 +200,80 @@ static int stopWhileBusy() {
                : 1;
 }
 
+/* The whole unit stands still while a request waits (something more urgent
+ * keeps the processor: simulator, NBT EVO, 10 s): neither the GUI nor the
+ * worker runs, and the worker answers as soon as it does. The time the GUI
+ * did not run is not the worker's silence. `silent`: a worker that runs and
+ * says nothing is still given up on time. */
+static int standsStill(bool silent) {
+    int ends[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, ends)) {
+        return 1;
+    }
+    const pid_t worker = fork();
+    if (worker < 0) {
+        return 1;
+    }
+    if (worker == 0) {
+        char line[128];
+        close(ends[0]);
+        if (!readLine(ends[1], line, sizeof(line)) || strcmp(line, "HELLO 1") ||
+            write(ends[1], "HELLO\t1\n", 8) != 8 || !readLine(ends[1], line, sizeof(line)) ||
+            strcmp(line, "RUNNING")) {
+            _exit(1);
+        }
+        const struct timespec held = {2, 0};
+        if (!silent) {
+            kill(getppid(), SIGSTOP);
+        }
+        nanosleep(&held, NULL);
+        if (silent) {
+            _exit(0);
+        }
+        kill(getppid(), SIGCONT);
+        _exit(write(ends[1], "RUNNING\t0\n", 10) == 10 ? 0 : 1);
+    }
+    close(ends[1]);
+    nbt::gui::WorkerClient client;
+    char reply[64];
+    const nbt::core::Result<uint64_t> start = nbt::core::monotonicMs();
+    const bool answered =
+        client.attach(ends[0]).ok() &&
+        client.request("RUNNING", nbt::core::Span<char>(reply, sizeof(reply)), 800).ok();
+    const nbt::core::Result<uint64_t> end = nbt::core::monotonicMs();
+    const uint64_t took = start.get() && end.get() ? end.value() - start.value() : 0;
+    int exited = 0;
+    (void)waitpid(worker, &exited, 0);
+    if (silent) {
+        if (answered || took < 700 || took > 1500) {
+            fprintf(stderr, "a silent worker: answered %d after %llu ms\n", answered ? 1 : 0,
+                    static_cast<unsigned long long>(took));
+            return 1;
+        }
+        return 0;
+    }
+    if (!answered || strcmp(reply, "RUNNING\t0")) {
+        fprintf(stderr, "given up after %llu ms of which the unit stood still for 2000\n",
+                static_cast<unsigned long long>(took));
+        return 1;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     nbt::gui::WorkerClient client;
     char reply[512];
     if (argc == 2 && !strcmp(argv[1], "keepalive")) {
         return keepAlive();
     }
+    if (argc == 2 && !strcmp(argv[1], "list-error")) {
+        return keepAlive(true);
+    }
     if (argc == 2 && !strcmp(argv[1], "stop")) {
         return stopWhileBusy();
+    }
+    if (argc == 2 && (!strcmp(argv[1], "stall") || !strcmp(argv[1], "silent"))) {
+        return standsStill(argv[1][1] == 'i');
     }
     if (argc != 3) {
         return 2;

@@ -68,15 +68,7 @@ void Worker::batchKeep(uint64_t nowMs) {
     nbt_logf("update batch: %s %s kept (%u of %u)", entry.app, entry.version, batch.received + 1,
              batch.total);
     // Its upload stays where the install takes it: nothing of the session is removed.
-    state_.session.end();
-    state_.ended = Ended::None;
-    state_.app[0] = 0;
-    state_.generic = state_.newApp = state_.managerUpdate = false;
-    memset(&state_.pending, 0, sizeof(state_.pending));
-    state_.signer[0] = state_.developer[0] = 0;
-    state_.permissions = state_.newPermissions = 0;
-    state_.state = State::Idle;
-    snprintf(state_.message, sizeof(state_.message), "Package checked");
+    clearPackage("Package checked");
     batch.uploading = false;
     ++batch.received;
     batchReceived(nowMs);

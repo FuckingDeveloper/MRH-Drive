@@ -5,19 +5,30 @@
 #include "nbt/manager_stage.h"
 
 #include <errno.h>
+#include <string.h>
 
 namespace nbt {
 namespace launcher {
 
+namespace {
+
+bool sameSlot(const nbt_manager_slot &a, const nbt_manager_slot *b) {
+    return b && b->sequence && a.slot == b->slot && a.sequence == b->sequence &&
+           !memcmp(a.release_hash, b->release_hash, sizeof(a.release_hash));
+}
+
+} // namespace
+
 core::Status selectSlot(storage::ManagedRoot &root, SlotStore &store, nbt_manager_state &state,
-                        bool &trial) {
+                        bool &trial, const nbt_manager_slot *checked) {
     core::Status status = store.load(state);
     if (!status.ok()) {
         return status;
     }
     trial = false;
     if (state.pending) {
-        if (nbt_manager_verify_slot(root.legacy(), &state.previous)) {
+        if (!sameSlot(state.previous, checked) &&
+            nbt_manager_verify_slot(root.legacy(), &state.previous)) {
             return core::Status::error(errno ? errno : EIO,
                                        "known-good manager slot verification failed");
         }
@@ -45,11 +56,13 @@ core::Status selectSlot(storage::ManagedRoot &root, SlotStore &store, nbt_manage
              static_cast<unsigned long long>(state.active.sequence), trial ? " (trial)" : "");
     // Each selection gets fresh attempts; a trial keeps counting toward rollback.
     if (!trial && state.restarts) {
+        // A full disk must not close the manager: the count stays, as in the supervisor.
         status = store.clearRestarts();
         if (!status.ok()) {
-            return status;
+            nbt_logf("restart count kept: %s (errno %d)", status.message(), status.code());
         }
         state.restarts = 0;
+        state.restart_epoch = 0;
     }
     return core::Status();
 }

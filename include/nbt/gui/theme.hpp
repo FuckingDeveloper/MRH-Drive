@@ -26,6 +26,8 @@ const Palette &palette(int theme);
 void setCurrentTheme(model::Theme theme, bool orbit = false);
 bool orbitSelected();
 model::Theme currentTheme();
+void setCurrentCarTheme(int theme);
+int currentCarTheme();
 
 class ThemeWatch {
 public:
@@ -35,6 +37,10 @@ public:
      * configuration, NULL for none. Sets the theme before the first frame. */
     void start(const char *root, const char *carPath);
     void poll(uint64_t nowMs);
+    void refresh(uint64_t nowMs);
+    int carTheme() const {
+        return car_;
+    }
 
 private:
     void apply(bool log);

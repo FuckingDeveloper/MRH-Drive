@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Engine data from the head unit
 
-What an application can learn about the engine on an NBT Evo, and how.
+What an application can learn about the engine on an NBT EVO, and how.
 Firmware NBTevo_Y21432J unless noted; each fact says where it comes from.
 
 ## iDrive car data (available: `car-data`, bridge 1.6)
@@ -76,7 +76,7 @@ engine computer (DME) does not answer.
   `169.254.21.3` does not answer ARP.
 - iDrive 7 (MGU) reads any control unit with nothing in the OBD port through
   its own SOME/IP tester service (`InternalTasu`, tester 0xF2;
-  cauliflowermossgrape/idrive7-apps). The NBT Evo firmware has none: its
+  cauliflowermossgrape/idrive7-apps). The NBT EVO firmware has none: its
   `NbtEvoOmapDiagHUHighApp` diagnostics router is a flash proxy between
   Ethernet and MOST.
 
@@ -116,8 +116,10 @@ says what that car's links hold even when nothing is found.
   0x050, routine 0x0F0B, diagnostic source 0x63, after registering target key
   0x06F0. Request `63 F0 31 01 0F 0B <unit> <length u16> <UDS>`; the report
   `.. .. 71 01 0F 0B <unit> <length u16> <answer>`, or `7F 31 <code>` when the
-  tunnel refuses (`78`: still working). Requests up to 16 bytes, replies up to
-  512; a pending reply waits up to 5 s.
+  tunnel refuses (`78`: still working). Requests up to 16 bytes are known
+  to be carried, replies up to 512; the manager attempts up to 64 and lets
+  the tunnel refuse longer than it carries (a headlight routine start
+  needs 28); a pending reply waits up to 5 s.
 - Reported working on a 2018 320i (N20) for DME `22` reads with nothing in the
   OBD port; `19`, `14` and `2F` untested there, and other units never seen
   answering (same project's documentation). The request names the unit, so

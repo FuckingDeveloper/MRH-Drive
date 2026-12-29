@@ -7,7 +7,9 @@
 #include "nbt/gui/car_data_relay.hpp"
 #include "nbt/gui/hmi_hold.hpp"
 #include "nbt/log.h"
+#include "nbt/platform/unit.hpp"
 #include "nbt/process/companion_files.hpp"
+#include "nbt/process/wireless_log.hpp"
 #include "nbt/util.h"
 
 #include <errno.h>
@@ -89,23 +91,39 @@ bool HostBridge::prepare(nbt_fs *fs, const char *app, const char *grantCaps,
         return false;
     }
     prepareCarLinks(need, grantCaps, environment);
+    hud_.prepare(dir_, app_, need, grantCaps, environment);
     nbt_net_policy policy;
     if (need.net[0] && nbt_bridge_cap_has(grantCaps, "net") &&
         !nbt_net_policy_parse(need.net, &policy)) {
         (void)nbt_firewall_app_close(app); // a crashed host's rules
         bool opened = true;
+        unsigned added = 0;
         for (unsigned i = 0; opened && i < policy.count; ++i) {
             for (unsigned bit = NBT_NET_UAP0; opened && bit <= NBT_NET_WFD0; bit <<= 1) {
-                if ((policy.rules[i].interfaces & bit) &&
-                    nbt_firewall_app_add(app, nbt_net_interface_name(bit), policy.rules[i].port)) {
+                const unsigned port = policy.rules[i].port;
+                if (!(policy.rules[i].interfaces & bit) ||
+                    (bit == NBT_NET_WFD0 && !platform::unit().phoneGroup)) {
+                    if (policy.rules[i].interfaces & bit) {
+                        wirelessLog("pf %s:%u skipped (no Wi-Fi Direct)",
+                                    nbt_net_interface_name(bit), port);
+                    }
+                    continue;
+                }
+                const char *interface =
+                    bit == NBT_NET_UAP0 ? platform::accessPoint() : nbt_net_interface_name(bit);
+                const int refused = nbt_firewall_app_add(app, interface, policy.rules[i].port);
+                const int error = errno;
+                wirelessPacketFilter(app, interface, port, refused, error);
+                if (refused) {
                     nbt_logf("host %s: packet filter rule TCP %u on %s refused (errno %d)", app,
-                             static_cast<unsigned>(policy.rules[i].port),
-                             nbt_net_interface_name(bit), errno);
+                             port, interface, error);
                     opened = false;
+                } else {
+                    ++added;
                 }
             }
         }
-        if (opened) {
+        if (opened && added > 0) {
             netOpen_ = true;
             memcpy(net_, need.net, sizeof(net_));
             nbt_logf("host %s: packet filter open for %s", app, net_);
@@ -195,7 +213,8 @@ void HostBridge::relay(uint64_t now, nbt_hold_word word) {
     relayMs_ = now;
 }
 
-void HostBridge::poll(uint64_t now, bool ready) {
+void HostBridge::poll(uint64_t now, bool ready, bool paused) {
+    hud_.poll(now, ready && !paused);
     if (holdFd_ >= 0 && ready) {
         char line[NBT_HOLD_LINE_MAX + 1];
         uint64_t sequence = 0;
@@ -239,6 +258,7 @@ void HostBridge::poll(uint64_t now, bool ready) {
 }
 
 void HostBridge::stop() {
+    hud_.stop();
     onScreen_ = false;
     if (!app_[0]) {
         return;

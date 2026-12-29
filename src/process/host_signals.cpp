@@ -16,11 +16,14 @@ void onStop(int) {
     stopping = 1;
 }
 
+// The last of the two asked for counts.
 void onShow(int) {
+    pauseRequested = 0;
     showRequested = 1;
 }
 
 void onPause(int) {
+    showRequested = 0;
     pauseRequested = 1;
 }
 
@@ -35,6 +38,8 @@ int installHostSignals() {
     if (sigaction(SIGTERM, &action, NULL) || sigaction(SIGINT, &action, NULL)) {
         return -1;
     }
+    sigaddset(&action.sa_mask, SIGUSR1);
+    sigaddset(&action.sa_mask, SIGUSR2);
     action.sa_handler = onShow;
     if (sigaction(SIGUSR1, &action, NULL)) {
         return -1;
@@ -43,6 +48,7 @@ int installHostSignals() {
     if (sigaction(SIGUSR2, &action, NULL)) {
         return -1;
     }
+    sigemptyset(&action.sa_mask);
     action.sa_handler = SIG_IGN;
     return (sigaction(SIGHUP, &action, NULL) || sigaction(SIGPIPE, &action, NULL)) ? -1 : 0;
 }
@@ -55,18 +61,21 @@ void stopHost() {
     stopping = 1;
 }
 
-bool showPending() {
-    return showRequested != 0;
-}
-
-void showDone() {
+// Cleared only when seen: one that comes between the two is not lost.
+bool takeShow() {
+    if (!showRequested) {
+        return false;
+    }
     showRequested = 0;
+    return true;
 }
 
 bool takePause() {
-    const bool asked = pauseRequested != 0;
+    if (!pauseRequested) {
+        return false;
+    }
     pauseRequested = 0;
-    return asked;
+    return true;
 }
 
 } // namespace process

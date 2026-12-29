@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "nbt/storage/managed_root.hpp"
 
-#include "nbt/bundled.h"
 #include "nbt/fs.h"
 #include "nbt/storage/path_open.hpp"
 
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -13,6 +11,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <time.h>
 #include <unistd.h>
 
 namespace nbt {
@@ -40,6 +39,15 @@ core::Status initRoot(nbt_fs *fs, const char *root) {
             errno = ENOTSUP;
             return core::Status::error(ENOTSUP,
                                        "managed root requires writable executable QNX6 storage");
+        }
+    }
+#endif
+#ifdef NBT_ENTRYNAV2
+    {
+        struct statvfs v; // not mounted there: the system partition (nbt/storage/unit_storage.hpp)
+        if (statvfs(root, &v) || (v.f_flag & (ST_RDONLY | ST_NOEXEC))) {
+            errno = ENOTSUP;
+            return core::Status::error(ENOTSUP, "the manager's files are not mounted");
         }
     }
 #endif
@@ -102,8 +110,13 @@ core::Result<core::UniqueFd> ManagedRoot::lease(const char *app) const {
     return checkedFd(valid_, fd, "application lease failed");
 }
 
-core::Result<core::UniqueFd> ManagedRoot::managerOperationLock() const {
-    const int fd = valid_ ? nbt_fs_manager_operation_lock(const_cast<nbt_fs *>(&root_)) : -1;
+core::Result<core::UniqueFd> ManagedRoot::managerOperationLock(unsigned waitMs) const {
+    const struct timespec step = {0, 50 * 1000 * 1000};
+    int fd = valid_ ? nbt_fs_manager_operation_lock(const_cast<nbt_fs *>(&root_)) : -1;
+    for (unsigned waited = 0; valid_ && fd < 0 && waited < waitMs; waited += 50) {
+        (void)nanosleep(&step, NULL);
+        fd = nbt_fs_manager_operation_lock(const_cast<nbt_fs *>(&root_));
+    }
     return checkedFd(valid_, fd, "manager operation lock failed");
 }
 
@@ -242,62 +255,4 @@ int nbt_fs_manager_operation_parent(nbt_fs *fs) {
         return -1;
     }
     return fd;
-}
-
-int nbt_fs_list_apps(nbt_fs *fs, char names[NBT_APP_LIST_MAX][NBT_APP_NAME_MAX + 1]) {
-    char path[NBT_PATH_MAX];
-    int count = 0;
-    int result = -1;
-    if (nbt_fs_path(fs, NBT_FS_PROFILE, "placeholder", NULL, path, sizeof(path))) {
-        return -1;
-    }
-    char *last = strrchr(path, '/');
-    if (!last) {
-        errno = EINVAL;
-        return -1;
-    }
-    *last = 0;
-    DIR *directory = opendir(path);
-    if (!directory) {
-        return -1;
-    }
-    errno = 0;
-    struct dirent *entry = NULL;
-    while ((entry = readdir(directory)) != NULL) {
-        const size_t n = strlen(entry->d_name);
-        char name[NBT_APP_NAME_MAX + 1];
-        if (n <= 5 || n > NBT_APP_NAME_MAX + 5 || strcmp(entry->d_name + n - 5, ".conf")) {
-            continue;
-        }
-        memcpy(name, entry->d_name, n - 5);
-        name[n - 5] = 0;
-        // The manager's own applications are not listed (nbt/bundled.h).
-        if (!nbt::storage::SafePathOpen::validApp(name) || !strcmp(name, "manager") ||
-            nbt_app_bundled(name)) {
-            continue;
-        }
-        const int fd = nbt_fs_open(fs, NBT_FS_PROFILE, name, NULL, NBT_FS_READ);
-        if (fd < 0) {
-            result = -1;
-            goto done;
-        }
-        close(fd);
-        if (count == NBT_APP_LIST_MAX) {
-            errno = ENOSPC;
-            goto done;
-        }
-        int i = count;
-        for (; i > 0 && strcmp(names[i - 1], name) > 0; --i) {
-            memcpy(names[i], names[i - 1], sizeof(names[i]));
-        }
-        memcpy(names[i], name, strlen(name) + 1);
-        ++count;
-        errno = 0;
-    }
-    if (!errno) {
-        result = count;
-    }
-done:
-    closedir(directory);
-    return result;
 }

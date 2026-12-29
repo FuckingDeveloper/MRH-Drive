@@ -64,6 +64,16 @@ bool Worker::finishTask(uint64_t nowMs) {
     nbt_logf("%s %s: %llu ms%s", taskName(task), task_.app[0] ? task_.app : "manager",
              static_cast<unsigned long long>(task_.elapsedMs), outcome);
     switch (task) {
+    case Task::RebuildManager:
+        if (cancelAfterTask_ != Ended::None) {
+            const Ended ended = cancelAfterTask_;
+            cancelAfterTask_ = Ended::None;
+            clearTask(task_);
+            cancel(nowMs, ended);
+        } else {
+            managerRebuilt(nowMs);
+        }
+        return true;
     case Task::VerifyNew:
     case Task::VerifyInstalled:
         verified();

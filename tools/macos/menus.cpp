@@ -115,7 +115,8 @@ bool rowText(State &s, lv_obj_t *body, const Item &item, size_t i, int x, int ce
              int height) {
     const auto &v = preview::currentView();
     const bool focus = i == s.p->focus;
-    const int last = x + w;
+    int last = x + w;
+    const int arrowX = last - px(6);
     const Palette &c = s.colors;
     if (v.appViewSelector) {
         const int side = std::min(px(28), height - px(8));
@@ -134,6 +135,15 @@ bool rowText(State &s, lv_obj_t *body, const Item &item, size_t i, int x, int ce
                           v.screen == gui::PhoneForget || v.screen == gui::SshConfirm ||
                           v.screen == gui::RestartIdrive) &&
                          i > 0;
+    if (item.value && *item.value) {
+        const auto *font = s.fonts.line;
+        const int space = std::min(draw::text_width(item.value, font) + px(2), (last - x) / 2);
+        last -= space + px(18);
+        if (!draw::label(body, item.value, font, focus ? c.foreground : c.muted, last,
+                         center - lv_font_get_line_height(font) / 2, space)) {
+            return false;
+        }
+    }
     const char *text = item.text ? item.text : "";
     const auto *font =
         draw::text_width(text, s.fonts.item) > last - x - px(20) ? s.fonts.line : s.fonts.item;
@@ -150,7 +160,7 @@ bool rowText(State &s, lv_obj_t *body, const Item &item, size_t i, int x, int ce
             return false;
         }
         lv_line_set_points(arrow, draw::density() == 2 ? two : one, 3);
-        lv_obj_set_pos(arrow, last - px(6), center - px(5));
+        lv_obj_set_pos(arrow, arrowX, center - px(5));
         lv_obj_set_style_line_width(arrow, px(2), 0);
         lv_obj_set_style_line_color(arrow, lv_color_hex(focus ? c.foreground : c.muted), 0);
         lv_obj_set_style_line_rounded(arrow, true, 0);

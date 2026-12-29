@@ -8,6 +8,29 @@ description: Publish a signed NBT Manager release (.nbtr) from a vX.Y.Z tag thro
 Process: `docs/manager-release.md` ("CI releases"), `.github/workflows/release.yml`.
 Only when the user asks.
 
+0. **Gates** (docs/manager-release.md, "Gates"; the workflow refuses without them):
+   `ci` green on `main`, and `nbt-sim release-check --record` passed on all
+   three units, its `release/simulator-check.txt` committed last (any later
+   source change needs a new check). Read every line of
+   `release/changed-tests.txt` for the last tag to the user in the proposal:
+   each is something that worked and no longer does. A failure is a
+   regression to fix, never a test to edit. Each of these fails the run:
+   - **An unstable or skipped test** (`UNSTABLE:`, `SKIPPED:` at the end of
+     `main`'s CI): fix it before the tag. `release/allowed-skips.txt` is for
+     a test CI cannot run, with the user's agreement.
+   - **A test gone or renamed** since the last tag without its line
+     (`python3 tools/check_tests_kept.py`): `<tag> tests/<file>::<test>:
+     <reason>`, one test a line, never a whole file.
+   - **A simulator step done again** (`--again`): on NBT EVO it is the
+     manager's failure until shown otherwise. Fix and run a new check; only
+     with the user's agreement, a line in `release/simulator-retries.txt`.
+     Never write `simulator-check.txt` by hand. `python3
+     tools/simulator_check.py verify --simulator ../simulator` before the
+     tag; the simulator's commit must be pushed.
+   - **Fixes go out at once** (user, 28 Dec 2026): as soon as these gates
+     pass, whenever the last release was.
+   - **Every commit on `main`** that changes `src/` or `plugin/` brings its
+     test, or ends with `No-test: <reason>` (`tools/check_fix_tests.py`).
 1. **Ready:** `main` holds what ships, its CI is green, and locally
    `nice make -j"$(nproc)" pre-commit test` and, with the QNX environment,
    `make qnx-check stack-report` pass. These use the SDK at `../sdk`, CI the
@@ -23,7 +46,8 @@ Only when the user asks.
 2. **Version** `vX.Y.Z`: patch, minor or major by skill `release-version`,
    said to the user with its reason. Each part below 1000; the sequence
    `X*1000000+Y*1000+Z` must be above the last release's
-   (`gh release list -R NBTFoundry/manager`). It is a pre-release while X is 0.
+   (`gh release list -R NBTFoundry/manager`). It is published as a pre-release
+   (beta), whatever X; stable is set by hand later.
 3. **Notes:** `release/notes/X.Y.Z.md`, committed and pushed before the tag
    (skill `release-notes`). The build fails without it.
 4. **Tag and push** on `main`: `git tag -s vX.Y.Z -m "<summary>"`,
@@ -49,6 +73,6 @@ Only when the user asks.
    workflows); commit each repository separately. Finish this dependency check
    before starting application release tags.
 8. **Installer:** nothing. Desktop installers (0.5.0 and later) carry no
-   manager release: they download the newest from the catalog at start, betas
-   included unless the user unticks Beta releases.
+   manager release: they download the newest stable one from the catalog at start (0.17.0
+   and later; betas with Beta releases ticked, the default before).
 9. **Report:** the release URL, its sequence, what changed for cars.

@@ -28,6 +28,7 @@
 #include "nbt/gui/text.hpp"
 #include "nbt/gui/touch_input.hpp"
 #include "nbt/gui/worker_text.hpp"
+#include "nbt/hud_wire.h"
 #include "nbt/lifecycle/transactions.hpp"
 #include "nbt/model/installed_record.hpp"
 #include "nbt/model/language.hpp"
@@ -37,6 +38,7 @@
 #include "nbt/net_policy.h"
 #include "nbt/package/manifest_scanner.hpp"
 #include "nbt/package/package_verifier.hpp"
+#include "nbt/package/patch.hpp"
 #include "nbt/package/payload_note.hpp"
 #include "nbt/package/release_verifier.hpp"
 #include "nbt/package/tar_extractor.hpp"
@@ -115,6 +117,8 @@ enum Target {
     TouchFrameTarget,
     MostTunnel,
     ZstdStream,
+    PatchHeader,
+    PatchSegments,
     AccessoryWire,
     WifiWire,
     SppWire,
@@ -122,6 +126,7 @@ enum Target {
     TapPolicy,
     TapFrame,
     CaptureWire,
+    HudWire,
     CaptureBand
 };
 
@@ -169,6 +174,8 @@ const TargetName kTargets[] = {{"gamepad-wire", GamepadWire},
                                {"touch-frame", TouchFrameTarget},
                                {"most-tunnel", MostTunnel},
                                {"zstd-stream", ZstdStream},
+                               {"patch-header", PatchHeader},
+                               {"patch-segments", PatchSegments},
                                {"accessory-wire", AccessoryWire},
                                {"wifi-wire", WifiWire},
                                {"spp-wire", SppWire},
@@ -176,6 +183,7 @@ const TargetName kTargets[] = {{"gamepad-wire", GamepadWire},
                                {"tap-policy", TapPolicy},
                                {"tap-frame", TapFrame},
                                {"capture-wire", CaptureWire},
+                               {"hud-wire", HudWire},
                                {"capture-band", CaptureBand}};
 
 class Mutator {
@@ -473,6 +481,43 @@ std::vector<std::vector<uint8_t>> seeds(Target target) {
         out.push_back(twice);
         break;
     }
+    case PatchHeader: {
+        // An application's patch, unsigned: its own package's head, then a segment.
+        const std::string package = packageManifest();
+        std::vector<uint8_t> head;
+        const uint8_t *magic = reinterpret_cast<const uint8_t *>("NBTMGR1\n");
+        head.insert(head.end(), magic, magic + 8);
+        appendBe32(&head, static_cast<uint32_t>(package.size()));
+        appendBe32(&head, NBT_SIGNATURE_SIZE);
+        appendBe64(&head, 52);
+        head.insert(head.end(), package.begin(), package.end());
+        head.resize(head.size() + NBT_SIGNATURE_SIZE + 20, 0);
+        const std::string zeros(64, '0');
+        const std::string lines =
+            "app=test\nversion=v1\nbase_size=52\nbase_sha256=" + zeros +
+            "\nsize=52\nsha256=" + zeros + "\nhead_size=" + std::to_string(head.size() - 20) +
+            "\nsegments_size=20\nassets=none\nstored_size=" + std::to_string(head.size()) +
+            "\nstored_sha256=" + zeros + "\n";
+        std::vector<uint8_t> patch;
+        magic = reinterpret_cast<const uint8_t *>("NBTDLT1\n");
+        patch.insert(patch.end(), magic, magic + 8);
+        appendBe32(&patch, static_cast<uint32_t>(lines.size()));
+        appendBe32(&patch, NBT_SIGNATURE_SIZE);
+        patch.insert(patch.end(), lines.begin(), lines.end());
+        patch.resize(patch.size() + NBT_SIGNATURE_SIZE, 0);
+        patch.insert(patch.end(), head.begin(), head.end());
+        out.push_back(patch);
+        break;
+    }
+    case PatchSegments: {
+        std::vector<uint8_t> segment;
+        appendBe32(&segment, 16);
+        appendBe32(&segment, 4096);
+        appendBe32(&segment, sizeof(kZstdFrame));
+        segment.insert(segment.end(), kZstdFrame, kZstdFrame + sizeof(kZstdFrame));
+        out.push_back(segment);
+        break;
+    }
     case SettingsSchema:
         addSeed(&out, "NBTSETTINGS1\nsetting=mode|Mode|on|on,off\n");
         break;
@@ -603,6 +648,14 @@ std::vector<std::vector<uint8_t>> seeds(Target target) {
         out.push_back(std::vector<uint8_t>(ap, ap + sizeof(ap)));
         break;
     }
+    case HudWire: {
+        nbt_hud_frame f = nbt_hud_make(NBT_HUD_TURN, 1234, 350, 7);
+        strcpy(f.label, "Main Street");
+        const uint8_t *bytes = reinterpret_cast<const uint8_t *>(&f);
+        out.push_back(std::vector<uint8_t>(bytes, bytes + sizeof(f)));
+        break;
+    }
+
     case CaptureWire: {
         const uint8_t bar[] = {1, 2, 1, 0}, copied[] = {1, 0x81, 0, 0};
         out.push_back(std::vector<uint8_t>(bar, bar + sizeof(bar)));
@@ -923,6 +976,42 @@ void runOne(Target target, const std::vector<uint8_t> &input, FILE *scratch,
             (void)archive.finish();
         }
         break;
+    case PatchHeader:
+        if (scratch && !ftruncate(fileno(scratch), 0) && !fseek(scratch, 0, SEEK_SET) &&
+            (input.empty() || fwrite(&input[0], 1, input.size(), scratch) == input.size()) &&
+            !fflush(scratch)) {
+            char app[NBT_ID_MAX + 1], version[NBT_VERSION_MAX + 1];
+            (void)nbt::package::peekPatch(fileno(scratch));
+            (void)nbt_package_peek_arriving(fileno(scratch), app, version);
+        }
+        break;
+    case PatchSegments: {
+        // Segments whose signature nobody checked, against an installed file of 8 KiB; the
+        // output is of the size the first frame gives, or of a wrong one.
+        static FILE *installed = NULL;
+        if (!installed && (installed = tmpfile())) {
+            for (unsigned i = 0; i < 8192; ++i) {
+                fputc(static_cast<int>(i * 7 % 251), installed);
+            }
+            (void)fflush(installed);
+        }
+        if (scratch && installed && !ftruncate(fileno(scratch), 0) &&
+            !fseek(scratch, 0, SEEK_SET) && fputc(0, scratch) != EOF &&
+            (input.empty() || fwrite(&input[0], 1, input.size(), scratch) == input.size()) &&
+            !fflush(scratch)) {
+            const unsigned long long declared =
+                input.size() < 13 ? 0 : ZSTD_getFrameContentSize(&input[12], input.size() - 12);
+            nbt::package::Patch patch;
+            memset(&patch, 0, sizeof(patch));
+            patch.manager = true;
+            patch.baseSize = 8192;
+            patch.size = declared && declared <= 65536 ? declared : 116;
+            patch.segments = 1;
+            patch.segmentsSize = input.size();
+            (void)nbt::package::applyPatch(fileno(scratch), patch, fileno(installed), -1);
+        }
+        break;
+    }
     case ReleaseManifest:
         for (unsigned format = 1; format <= NBT_RELEASE_FORMAT_MAX; ++format) {
             (void)nbt::package::SignedReleaseVerifier::parseManifestForTesting(bytes(input),
@@ -1069,7 +1158,12 @@ void runOne(Target target, const std::vector<uint8_t> &input, FILE *scratch,
         if (!input.empty()) {
             (void)nbt_diag_request_decode(&input[0], input.size(), &request);
             (void)nbt_diag_reply_decode(&input[0], input.size(), &reply);
-            (void)nbt_diag_request_class(&input[0], input.size());
+            // mhd-monitor allows these 3 bytes and nothing else.
+            static const uint8_t kMonitor[] = {0x2c, 0x88, 0x01};
+            if (nbt_diag_request_class(&input[0], input.size()) == NBT_DIAG_MHD_MONITOR &&
+                (input.size() != 3 || memcmp(&input[0], kMonitor, 3) != 0)) {
+                abort();
+            }
         }
         break;
     }
@@ -1171,6 +1265,15 @@ void runOne(Target target, const std::vector<uint8_t> &input, FILE *scratch,
             if (n != static_cast<int>(input.size()) || memcmp(again, &input[0], input.size())) {
                 abort();
             }
+        }
+        break;
+    }
+    case HudWire: {
+        nbt_hud_packet packet;
+        if (!input.empty() && nbt_hud_decode(&input[0], input.size(), 1234, packet) &&
+            (nbt_hud_size(packet.frame) != input.size() ||
+             memcmp(&packet, &input[0], input.size()))) {
+            abort();
         }
         break;
     }
@@ -1415,10 +1518,30 @@ void runOne(Target target, const std::vector<uint8_t> &input, FILE *scratch,
             abort();
         }
         const nbt_capture_table_result found =
-            nbt_capture_table_hide(table.empty() ? NULL : &table[0], table.size(), conn, 1);
+            nbt_capture_table_hide(table.empty() ? NULL : &table[0], table.size(), conn, 0, 1);
         if (found == NBT_CAPTURE_TABLE_REWRITTEN &&
-            nbt_capture_table_hide(&table[0], table.size(), conn, 1) != NBT_CAPTURE_TABLE_NONE) {
+            nbt_capture_table_hide(&table[0], table.size(), conn, 0, 1) != NBT_CAPTURE_TABLE_NONE) {
             abort();
+        }
+        // What iDrive is told of it, then of it again: the text names the
+        // hidden connection only where iDrive knew it.
+        nbt_capture_told told;
+        memset(&told, 0, sizeof(told));
+        uint16_t instead = 0;
+        for (size_t at = 0; at + 1 < input.size() && at < 64; at += 2) {
+            nbt_capture_table some;
+            memset(&some, 0, sizeof(some));
+            some.known = 1;
+            some.count = input[at] % (NBT_CAPTURE_TABLE_ROWS_MAX + 1);
+            for (uint32_t r = 0; r < some.count; ++r) {
+                some.rows[r] = input[(at + 1 + r) % input.size()];
+            }
+            const uint16_t hidden = input[at + 1] & 1 ? static_cast<uint16_t>(input[0]) : 0;
+            (void)nbt_capture_table_tell(&some, hidden, &told, &instead);
+            if (told.shown.count > NBT_CAPTURE_TABLE_ROWS_MAX ||
+                told.taken_count > NBT_CAPTURE_TABLE_ROWS_MAX) {
+                abort();
+            }
         }
         int32_t pid = 0;
         uint16_t noted = 0;
@@ -1531,6 +1654,12 @@ void clearFailure(const char *target) {
     }
 }
 
+/* Targets that read a file. (Until 0.58.1 zstd-stream had none, and tried nothing.) */
+bool readsFile(Target target) {
+    return target == PackageHeader || target == ZstdStream || target == PatchHeader ||
+           target == PatchSegments;
+}
+
 bool replay(const char *target, const char *path) {
     nbt::core::UniqueFd fd(open(path, O_RDONLY));
     std::vector<uint8_t> input;
@@ -1565,7 +1694,7 @@ bool replay(const char *target, const char *path) {
             matched = true;
         }
     }
-    if (!matched || (selected == PackageHeader && !scratch)) {
+    if (!matched || (readsFile(selected) && !scratch)) {
         return false;
     }
     runOne(selected, input, scratch, &joiner, &ccs);
@@ -1605,8 +1734,8 @@ int main(int argc, char **argv) {
         }
         seconds = static_cast<unsigned>(value);
     }
-    FILE *scratch = selected == PackageHeader ? tmpfile() : NULL;
-    if (selected == PackageHeader && !scratch) {
+    FILE *scratch = readsFile(selected) ? tmpfile() : NULL;
+    if (readsFile(selected) && !scratch) {
         return 1;
     }
     std::vector<std::vector<uint8_t>> corpus = seeds(selected);

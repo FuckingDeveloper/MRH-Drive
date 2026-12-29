@@ -23,6 +23,8 @@ struct PackageHead {
     uint64_t storedSize;
 };
 
+/* The header's fields alone, checked but for the file's size. */
+core::Status parsePackageHead(const unsigned char header[kPackageHeaderSize], PackageHead *head);
 /* Reads and checks the header at the start of `fd` (`st` its status) into `header`. */
 core::Status readPackageHead(int fd, const struct stat &st, unsigned char *header,
                              PackageHead *head);

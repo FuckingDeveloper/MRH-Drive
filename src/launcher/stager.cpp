@@ -54,6 +54,16 @@ int copyRelease(nbt_fs *fs, const char *slot, int input, uint64_t size) {
     return 0;
 }
 
+/* The approved upload itself becomes the slot's release: its bytes, synced by
+ * the worker, are the ones `input` verified. */
+int moveRelease(nbt_fs *fs, const char *slot) {
+    if (nbt_fs_rename(fs, NBT_FS_MANAGER_UPLOAD, NBT_FS_MANAGER_SLOT_RELEASE, "manager", slot)) {
+        return -1;
+    }
+    SlotFs::stageFault("release-moved");
+    return SlotFs::slotBarrier(fs, slot);
+}
+
 /* A program of the slot: the GUI, the worker or the runner. */
 struct SlotProgram {
     nbt_fs_path_kind kind, next;
@@ -102,12 +112,13 @@ int copyComponent(nbt_fs *fs, const char *slot, int releaseFd, const nbt_release
     return result;
 }
 
-int stageSlotFiles(nbt_fs *fs, const char *slot, int initial, int recovery, int input, int key,
-                   const char *compat, uint64_t relSize, const nbt_release &release, char *error,
-                   unsigned errorSize) {
+int stageSlotFiles(nbt_fs *fs, const char *slot, int initial, int recovery, bool move, int input,
+                   int key, const char *compat, uint64_t relSize, const nbt_release &release,
+                   char *error, unsigned errorSize) {
     nbt_release copied;
     char verifyError[160];
-    const uint64_t need = relSize + release.components[1].size + release.components[2].size +
+    const uint64_t need = (move ? 0 : relSize) + release.components[1].size +
+                          release.components[2].size +
                           nbt_release_named_size(&release, NBT_RELEASE_CAPTURE_NAME) +
                           nbt_release_named_size(&release, NBT_RELEASE_RUNNER_NAME);
     if (SlotFs::requireSpace(fs->root, need, 4)) {
@@ -119,14 +130,17 @@ int stageSlotFiles(nbt_fs *fs, const char *slot, int initial, int recovery, int 
     if (SlotVerifier::clearSlot(fs, slot, initial)) {
         return SlotFs::fail(error, errorSize, "unsafe or occupied manager slot");
     }
-    if (copyRelease(fs, slot, input, relSize)) {
+    if (move ? moveRelease(fs, slot) : copyRelease(fs, slot, input, relSize)) {
         return SlotFs::fail(error, errorSize, "cannot stage release");
     }
     SlotFs::stageFault("release");
     const int staged = nbt_fs_open(fs, NBT_FS_MANAGER_SLOT_RELEASE, "manager", slot, NBT_FS_READ);
-    if (staged < 0 ||
-        nbt_release_verify(staged, key, compat, &copied, verifyError, sizeof(verifyError)) ||
-        !nbt_constant_equal(copied.sha256, release.sha256, 32)) {
+    // Moved, it is the file just verified; selectSlot verifies the whole slot again.
+    if (staged >= 0 && move && SlotFs::sameFile(staged, input)) {
+        copied = release;
+    } else if (staged < 0 ||
+               nbt_release_verify(staged, key, compat, &copied, verifyError, sizeof(verifyError)) ||
+               !nbt_constant_equal(copied.sha256, release.sha256, 32)) {
         if (staged >= 0) {
             close(staged);
         }
@@ -179,8 +193,10 @@ int nbt_manager_discard_candidate(nbt_fs *fs) {
     return 1;
 }
 
-int nbt_manager_stage(nbt_fs *fs, int initial, int recovery, const unsigned char expected_hash[32],
-                      char *error, unsigned error_size) {
+namespace {
+
+int stageRelease(nbt_fs *fs, int initial, int recovery, const unsigned char expected_hash[32],
+                 bool move, nbt_manager_slot *checked, char *error, unsigned error_size) {
     nbt_manager_state state, candidate;
     nbt_release release;
     char compat[49], slot[2] = {'0', 0}, verifyError[160], warning[160] = "";
@@ -260,10 +276,13 @@ int nbt_manager_stage(nbt_fs *fs, int initial, int recovery, const unsigned char
         }
         slot[0] = static_cast<char>('0' + candidate.active.slot);
     }
-    if (!stageSlotFiles(fs, slot, initial, recovery, input, key, compat,
+    if (!stageSlotFiles(fs, slot, initial, recovery, move, input, key, compat,
                         static_cast<uint64_t>(st.st_size), release, error, error_size)) {
         if (error && error_size) {
             snprintf(error, error_size, "%s", warning);
+        }
+        if (checked) {
+            *checked = state.active;
         }
         result = 0;
     }
@@ -282,6 +301,18 @@ done:
     close(lock);
     close(operation);
     return result;
+}
+
+} // namespace
+
+int nbt_manager_stage(nbt_fs *fs, int initial, int recovery, const unsigned char expected_hash[32],
+                      char *error, unsigned error_size) {
+    return stageRelease(fs, initial, recovery, expected_hash, false, NULL, error, error_size);
+}
+
+int nbt_manager_stage_approved(nbt_fs *fs, const unsigned char expected_hash[32],
+                               nbt_manager_slot *checked, char *error, unsigned error_size) {
+    return stageRelease(fs, 0, 0, expected_hash, true, checked, error, error_size);
 }
 
 namespace nbt {

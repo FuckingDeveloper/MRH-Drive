@@ -269,15 +269,20 @@ bool WorkerChannel::ping(uint64_t nowMs, bool &cancelled) {
         connected_ = false;
         return false;
     }
-    const bool ok = status.ok() && !strncmp(reply, "APPS\t", 5);
+    // Any answer in time is a live worker, the first one too: what it says of the list is
+    // the menu's to show (an `ERR list` at start closed the manager for good,
+    // NBTFoundry/manager#18). A silent or gone worker fails the request and is replaced.
+    const bool ok = status.ok();
+    {
+        core::LockGuard guard(mutex_);
+        connected_ = ok;
+        if (ok) {
+            lastOkMs_ = nowOr(nowMs);
+            answered_ = true;
+        }
+    }
     if (!ok) {
         client_.terminate();
-    }
-    core::LockGuard guard(mutex_);
-    connected_ = ok;
-    if (ok) {
-        lastOkMs_ = nowOr(nowMs);
-        answered_ = true;
     }
     return ok;
 }

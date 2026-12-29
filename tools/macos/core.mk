@@ -9,13 +9,13 @@ CXXFLAGS := $(CFLAGS)
 include Makefile
 export CPLUS_INCLUDE_PATH := $(NBT_SDK_DIR)/third_party/OpenGL-Registry/api:$(NBT_SDK_DIR)/third_party/EGL-Registry/api
 
-native_src := $(addprefix src/gui/,telemetry hmi_hold orbit orbit_menu orbit_motion orbit_road orbit_texture app_icons frame ui_renderer ui_view \
+native_src := $(addprefix src/gui/,screen_gles screen_window_kd volume_osd volume_osd_wal volume_pill install_card_helpers screen_motion status_draw telemetry hmi_hold orbit orbit_menu orbit_motion orbit_road orbit_texture app_icons frame ui_renderer ui_view \
  install_draw install_steps install_view text text_tables screen_window theme) \
- src/model/theme src/model/language src/core/system src/core/text src/storage/presentation \
+ src/platform/unit src/model/theme src/model/language src/core/system src/core/text src/storage/presentation src/storage/durable_text \
  src/storage/path_open src/storage/path_policy src/storage/path_rules src/storage/managed_root \
- src/display/layer_manager src/display/layer_control src/process/child_spawn src/log/log \
+ src/display/tool_left src/display/wal_layer src/display/wal_gate src/display/layer_manager src/display/layer_control src/process/child_spawn src/log/log \
  src/lifecycle/manager_native_audio
-native_deps = $(addprefix $(OBJ_DIR)/host/,$(addsuffix .o,$(native_src))) $(ZSTD_HOST_OBJ) $(GUI_LVGL_LIBS) $(SDK_TEXT_LIB)
+native_deps = $(addprefix $(OBJ_DIR)/host/,$(addsuffix .o,$(native_src))) $(ZSTD_HOST_OBJ) $(GUI_LVGL_LIBS) $(SDK_TEXT_LIB) $(SDK_KD_LIB)
 $(BUILD_DIR)/redraw: $(OBJ_DIR)/host/tests/test_redraw.o $(OBJ_DIR)/host/tests/fake_screen.o $(native_deps)
 	$(CXX) $(LDFLAGS) -Wl,-dead_strip -o $@ $^ -lz
 $(BUILD_DIR)/theme: $(OBJ_DIR)/testing/tests/test_theme.o $(OBJ_DIR)/testing/src/storage/managed_root.o $(filter-out $(OBJ_DIR)/host/src/storage/managed_root.o,$(native_deps))

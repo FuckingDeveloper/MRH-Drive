@@ -2,6 +2,7 @@
 #ifndef NBT_WORKER_IPC_DISPATCHER_HPP
 #define NBT_WORKER_IPC_DISPATCHER_HPP
 
+#include "nbt/fs.h"
 #include "nbt/package.h"
 #include "nbt/storage/managed_root.hpp"
 #include "nbt/worker/control_protocol.hpp"
@@ -38,8 +39,10 @@ private:
     core::Result<bool> batchStatus(char *output, size_t size);
     core::Status handleBatch();
     core::Status handleList();
+    void noteListed(const nbt_fs_list_report &report);
     core::Status handleRunning(char *cursor);
     core::Status handleServices();
+    core::Status handleHidden();
     core::Status handleAutostart(char *cursor);
     core::Status handleSettings(bool setting, char *cursor);
     core::Status handleStart(char *cursor, uint64_t nowMs);
@@ -71,6 +74,8 @@ private:
     bool selfTestPending_ = false;  // SELFTEST PREPARE answered once its job ended
     bool selfTestPrepared_ = false; // prepared_ holds the last preparation, for REPORT
     SelfTestPrepared prepared_ = SelfTestPrepared();
+    nbt_fs_list_report listed_ = nbt_fs_list_report(); // what LIST last left out, as logged
+    bool listFailed_ = false;
 };
 
 } // namespace worker

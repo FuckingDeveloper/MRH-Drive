@@ -19,6 +19,13 @@ const unsigned kPhoneEvent = 54;   // to the parent state 15, from the popup (ph
 // Added to kPopupEvent for focusEvent: close the popup (triggerEvent with Parcel(false)).
 const unsigned kPopupClose = 0x10000u;
 
+// The NBT's iDrive refuses each focusEvent after ten uses until it restarts: its NbtManager.xml
+// declares 50, 51 and 52 this many times (make_resources.py), used in turn: 1000 uses, one per
+// opening and one per return to the manager or an application. 20 turns ran out after some 175
+// openings (the simulator, 47 minutes): MENU no longer led from an application to iDrive.
+const unsigned kFocusTurns = 100;
+const unsigned kFocusTurnStep = 100;
+
 // iDrive focus events (50 hold, 51 release, 52 open), sent from the plugin's
 // own sender thread (nbt/gui/focus_sender.hpp) so that the plugin's iDrive
 // thread never waits on iDrive. An event that has not returned after 3 s is

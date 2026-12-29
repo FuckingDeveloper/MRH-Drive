@@ -7,7 +7,7 @@
  * That request runs OnOffDSICommander appreset, which restarts the whole head
  * unit (the user, 2026-11-18), not iDrive alone. While the update is on trial
  * the list shows a modal with the check's progress (the launcher confirms
- * after NBT_HEALTHY_MS), so the question follows in the same sitting.
+ * after NBT_MANAGER_CHECK_MS), so the question follows in the same sitting.
  * After an App shortcut change the list asks the same question: Restart first
  * writes the entries' names (SETUP NAMES), then restarts; Later changes
  * nothing in iDrive's folder. */
@@ -17,6 +17,7 @@
 #include "nbt/gui/language_ui.hpp"
 #include "nbt/gui/reply_parser.hpp"
 #include "nbt/gui/settings_sections.hpp"
+#include "nbt/gui/shortcut_record.hpp"
 #include "nbt/gui/shortcut_ui.hpp"
 #include "nbt/gui/tools_ui.hpp"
 #include "nbt/log.h"
@@ -25,9 +26,29 @@
 namespace nbt {
 namespace gui {
 
-bool renameQuestionDue(const UiController &ui) {
+namespace {
+
+/* An App shortcut starts its application, now or in a moment: no question in its place. */
+bool shortcutStarts(const UiController &ui, uint64_t nowMs) {
+    ShortcutRecord record;
+    return ui.launching[0] || ui.handover || ui.appRun ||
+           (shortcutRecordRead(shortcutRecordPath(), record) && record.word == ShortcutStart &&
+            shortcutRecordDue(record, 0, nowMs));
+}
+
+/* When to ask again whether the update's check is over, which ends at `endMs`. */
+uint64_t trialNext(uint64_t endMs, uint64_t nowMs) {
+    if (nowMs >= endMs) {
+        return nowMs + kTrialLateMs;
+    }
+    return nowMs + kTrialPollMs < endMs ? nowMs + kTrialPollMs : endMs;
+}
+
+} // namespace
+
+bool renameQuestionDue(const UiController &ui, uint64_t nowMs) {
     return ui.renameDue && ui.screen == Apps && !ui.queued && !ui.outstanding && !ui.holding &&
-           !ui.stopping && !ui.trialSinceMs && !ui.setupDue;
+           !ui.stopping && !ui.trialSinceMs && !ui.setupDue && !shortcutStarts(ui, nowMs);
 }
 
 bool setupNow(const UiController &ui, uint64_t nowMs) {
@@ -148,7 +169,8 @@ int setupReply(UiController &ui, int kind, const char *reply, uint64_t now) {
             ui.trialSinceMs = now ? now : 1;
         }
         ui.setupDue = 1;
-        ui.setupAtMs = now + (trial ? kTrialPollMs : kSetupRetryMs);
+        ui.setupAtMs =
+            trial ? trialNext(ui.trialSinceMs + kTrialCheckMs, now) : now + kSetupRetryMs;
     } else if (!strcmp(reply, "SETUP\tplugin") || !strcmp(reply, "SETUP\tboth")) {
         nbt_logf("the iDrive entry was updated; asking to restart the head unit");
         if (ui.screen == Apps) {
@@ -159,7 +181,9 @@ int setupReply(UiController &ui, int kind, const char *reply, uint64_t now) {
     } else if (strcmp(reply, "SETUP\tcurrent") && strcmp(reply, "SETUP\tlauncher")) {
         return -1;
     }
-    if (names && ui.screen == Apps && !ui.trialSinceMs) { // asked at once (restart applies them)
+    // Asked at once (the restart applies them), but not in place of an application an App
+    // shortcut starts: a driver who said Later gets it, and the question after it.
+    if (names && ui.screen == Apps && !ui.trialSinceMs && !shortcutStarts(ui, now)) {
         ui.go(RestartIdrive);
         ui.restartRename = 1;
     } else if (names) {
@@ -178,7 +202,9 @@ void setupView(const UiController &ui, UiView &v) {
     }
     textf(v.lines[v.lineCount++], sizeof(v.lines[0]), T_RESTART_LIKE_OFF_ON);
     textf(v.items[v.itemCount++], sizeof(v.items[0]), T_LATER);
+    v.itemStyle[v.itemCount] = ItemAction;
     textf(v.items[v.itemCount++], sizeof(v.items[0]), T_RESTART_HEAD_UNIT);
+    v.confirmCard = true;
 }
 
 } // namespace gui

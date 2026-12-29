@@ -9,17 +9,17 @@ override NBT_CXXFLAGS := -std=c++11 -fno-exceptions -fno-rtti -Wall -Wextra
 include Makefile
 export CPLUS_INCLUDE_PATH := $(NBT_SDK_DIR)/third_party/OpenGL-Registry/api:$(NBT_SDK_DIR)/third_party/EGL-Registry/api
 
-preview_gui := telemetry hmi_hold orbit orbit_menu orbit_motion orbit_road orbit_texture app_aside app_hold app_icons app_menu dock app_menu_view autostart_ui batch_reply batch_ui \
+preview_gui := phone_wake app_hint hidden_apps install_card_helpers screen_motion settings_view status_draw ui_defer ui_toast telemetry hmi_hold orbit orbit_menu orbit_motion orbit_road orbit_texture app_aside app_hold app_icons app_menu dock app_menu_view autostart_ui batch_reply batch_ui \
  files_ui files_view frame install_draw install_steps install_view language_ui menu_keys \
  phone_layer phone_pending phone_ui phone_view app_reply reply_parser restart_ui review_permissions \
- selftest_reply selftest_ui selftest_view settings_reply settings_sections setup_ui \
+ selftest_reply selftest_ui selftest_view settings_reply settings_sections night_settings setup_ui \
  shortcut_launch shortcut_record shortcut_ui status_page status_update text text_tables theme \
  tools_ui ui_commands ui_controller ui_input ui_renderer ui_requests ui_view view_builder \
  volume_pill wifi_code worker_text
 preview_src := $(addprefix tools/macos/,themes swatches menus sections home wallpaper) tools/simulator \
  $(addprefix src/gui/,$(preview_gui)) src/core/system src/core/text src/sdk/settings \
  src/model/language src/model/theme src/storage/presentation
-preview_src += src/storage/managed_root src/storage/path_open src/storage/path_policy src/storage/path_rules \
+preview_src += src/platform/unit src/storage/managed_root src/storage/path_open src/storage/path_policy src/storage/path_rules \
  src/storage/durable_text src/model/bundled src/model/permissions src/model/plugin_texts_name \
  src/model/files_policy src/log/log
 preview_obj := $(ZSTD_HOST_OBJ) $(addprefix $(OBJ_DIR)/,dashboard.o artwork.o controls.o panoramas.o instruments.o cards.o window.o help.o demo.o style.o \

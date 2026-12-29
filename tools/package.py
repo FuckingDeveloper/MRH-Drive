@@ -16,14 +16,40 @@ import secrets
 import shutil
 import struct
 import subprocess
+import sys
 import tarfile
 import tempfile
 
 MAX_PAYLOAD = 64 * 1024 * 1024
+# Each head unit's `platform=`, with the QNX_CPU building for it (EntryNav2: linux.mk)
+# and its programs' ELF machine, EM_ARM or EM_386, and flags, the hard-float bit
+# (include/nbt/platform/unit.hpp).
+PLATFORMS = {"qnx6.5-armv7le": ("armle-v7", 40, 0), "qnx6.5-x86": ("x86", 3, 0),
+             "linux3.12-armv7hf": ("linux", 40, 0x400)}
+PLATFORM = "qnx6.5-armv7le"  # NBT Evo
 # zstd as the car decompresses it (PROTOCOL.md "Compressed packages"): one
 # frame, its window at most 8 MiB (NBT_ZSTD_WINDOW_LOG_MAX), the same bytes
 # for the same input.
 ZSTD_ARGS = ("-19", "--zstd=wlog=23", "--single-thread", "--no-progress", "-q", "-c")
+
+
+def platform_of(cpu):
+    """The platform QNX_CPU `cpu` (armle-v7 or x86) builds for."""
+    return next(name for name, (target, *_) in PLATFORMS.items() if target == cpu)
+
+
+def elf_machine(platform):
+    """e_machine of the platform's programs, as an ELF header holds it."""
+    return struct.pack("<H", PLATFORMS[platform][1])
+
+
+def elf_of(platform, first, payload=False):
+    """Whether an ELF32's first 52 bytes name a program of the platform; `payload`:
+    one nbt-runner runs, soft-float on every ARM unit."""
+    flags = 0 if payload else PLATFORMS[platform][2]
+    return (len(first) >= 52 and first[:7] == b"\x7fELF\x01\x01\x01" and
+            first[18:20] == elf_machine(platform) and
+            struct.unpack_from("<I", first, 36)[0] & flags == flags)
 
 
 def zstd_compress(source, output):
@@ -55,6 +81,24 @@ ASSET_PATH_MAX = 160
 ASSET_DEPTH_MAX = 8
 
 
+def check_asset_path(path):
+    """Refuses a path the car would (PROTOCOL.md "Assets")."""
+    parts = path.split("/")
+    if (len(path) > ASSET_PATH_MAX or len(parts) > ASSET_DEPTH_MAX or
+            not all(ASSET_NAME.fullmatch(part) for part in parts)):
+        raise ValueError(f"{path!r}: asset paths are at most {ASSET_DEPTH_MAX} names of "
+                         "1-64 characters A-Z a-z 0-9 . _ + -, none starting with a dot, "
+                         f"{ASSET_PATH_MAX} characters in all")
+
+
+def check_asset_folders(files, folders=()):
+    """Refuses a file path that another path needs as a folder."""
+    needed = {"/".join(p.split("/")[:i]) for p in (*files, *folders) for i in range(1, p.count("/") + 1)}
+    clash = needed.intersection(files)
+    if clash:
+        raise ValueError(f"{sorted(clash)[0]}: a file where another needs a folder")
+
+
 def asset_files(folders):
     """(path in the package, source file, executable) for each file under the
     folders, sorted by path; a folder's own name is not part of the paths."""
@@ -70,22 +114,14 @@ def asset_files(folders):
             for name in names:
                 source = Path(directory, name)
                 path = source.relative_to(folder).as_posix()
-                parts = path.split("/")
-                if (len(path) > ASSET_PATH_MAX or len(parts) > ASSET_DEPTH_MAX or
-                        not all(ASSET_NAME.fullmatch(part) for part in parts)):
-                    raise ValueError(f"{path}: asset paths are at most {ASSET_DEPTH_MAX} names of "
-                                     "1-64 characters A-Z a-z 0-9 . _ + -, none starting with a dot, "
-                                     f"{ASSET_PATH_MAX} characters in all")
+                check_asset_path(path)
                 if source.is_symlink() or not source.is_file():
                     raise ValueError(f"{path}: not a regular file")
                 if path in found:
                     raise ValueError(f"{path}: in two asset folders")
                 found[path] = (source, bool(source.stat().st_mode & 0o100))
     paths = sorted(found)
-    folders_needed = {"/".join(p.split("/")[:i]) for p in paths for i in range(1, p.count("/") + 1)}
-    clash = folders_needed.intersection(paths)
-    if clash:
-        raise ValueError(f"{sorted(clash)[0]}: a file where another needs a folder")
+    check_asset_folders(paths)
     if not paths or len(paths) > ASSETS_MAX:
         raise ValueError(f"--assets: 1 to {ASSETS_MAX} files")
     return [(path, *found[path]) for path in paths]
@@ -120,19 +156,25 @@ def append_assets(files, stored):
 
 
 def file_argument(line):
-    """One argument per line of an @file; blank lines and # comments are skipped."""
+    """One argument per line of an @file; blank lines and # comments are skipped.
+    The description of someone else's application is read beside the signing
+    key: it names no folder to package (the release passes the one it
+    checked) and no other file of arguments."""
+    if line.startswith("@") or line.split("=")[0] == "--assets":
+        sys.exit(f"package.py: {line!r}: not in a package description; give --assets on the command line")
     return [] if not line.strip() or line.lstrip().startswith("#") else [line]
 
 
 NOTE_READ = 65536
 
 
-def nbt_note(data):
-    """(abi_major, abi_minor, mode) of the SDK's NBT ABI note in an ELF32 ARM
-    image, the mode matching the ELF type (a module ET_DYN, a guest ET_EXEC),
-    or None: the SDK's rules (tools/nbt_elf.py, src/payload.c) and the
+def nbt_note(data, platform=PLATFORM):
+    """(abi_major, abi_minor, mode) of the SDK's NBT ABI note in an ELF32 image
+    of the platform, the mode matching the ELF type (a module ET_DYN, a guest
+    ET_EXEC), or None: the SDK's rules (tools/nbt_elf.py, src/payload.c) and the
     manager's (src/package/payload_note.cpp)."""
-    if len(data) < 52 or data[:4] != b"\x7fELF" or data[4] != 1 or data[5] != 1 or data[18:20] != b"\x28\x00":
+    if (len(data) < 52 or data[:4] != b"\x7fELF" or data[4] != 1 or data[5] != 1 or
+            data[18:20] != elf_machine(platform)):
         return None
     elf_type = struct.unpack_from("<H", data, 16)[0]
     phoff, = struct.unpack_from("<I", data, 28)
@@ -164,7 +206,7 @@ def main():
     # @FILE reads arguments from FILE, one per line: an application keeps its
     # package description (app, compatibility, bridge, settings) in one file that
     # its Makefile and its release workflow both pass.
-    parser = argparse.ArgumentParser(description=__doc__, fromfile_prefix_chars="@")
+    parser = argparse.ArgumentParser(description=__doc__, fromfile_prefix_chars="@", allow_abbrev=False)
     parser.convert_arg_line_to_args = file_argument
     parser.add_argument("--app", required=True)
     parser.add_argument("--version", required=True)
@@ -203,12 +245,13 @@ def main():
     parser.add_argument("--assets", action="append", default=[], type=Path,
                         help="a folder whose files install next to the executable, in NBT_ASSETS_DIR "
                              "(NBTMGR2, NBT Manager 0.20.1 and later); may be given more than once")
+    parser.add_argument("--platform", choices=sorted(PLATFORMS), default=PLATFORM,
+                        help="the head unit: qnx6.5-armv7le (NBT Evo, the default) or qnx6.5-x86 (the original NBT)")
     parser.add_argument("--icon", type=Path, help="256x256 RGBA PNG, installed as nbt/icon.png")
     parser.add_argument("--name", help="friendly app name, installed as nbt/name.txt (1-64 ASCII characters)")
     parser.add_argument("executable", type=Path)
     args = parser.parse_args()
     # Icon paths in an @file are relative to that file's repository, as in local Makefiles.
-    import sys
     description = next((Path(arg[1:]) for arg in sys.argv[1:] if arg.startswith("@")), None)
     if args.icon and not args.icon.is_absolute() and description:
         args.icon = description.parent.parent / args.icon
@@ -274,12 +317,14 @@ def main():
                 head = (head + block)[:NOTE_READ]
             digest.update(block)
             payload.write(block)
-        if (len(first) < 52 or first[:7] != b"\x7fELF\x01\x01\x01" or
-                first[18:20] != b"\x28\x00" or first[16:18] not in (b"\x02\x00", b"\x03\x00")):
-            parser.error("executable must be a 32-bit little-endian ARM ELF")
         # Built without the QNX SDP: only a manager with the runner runs it.
         runner = "runner" in (args.bridge_uses or "").split(",")
-        note = nbt_note(head)
+        if (not elf_of(args.platform, first, runner) or
+                first[16:18] not in (b"\x02\x00", b"\x03\x00")):
+            parser.error("executable must be a 32-bit little-endian %s ELF" %
+                         {"qnx6.5-x86": "x86", "linux3.12-armv7hf": "hard-float ARM"}.get(
+                             args.platform, "ARM"))
+        note = nbt_note(head, args.platform)
         if note and not runner:
             parser.error("the payload carries the NBT ABI note (a %s): declare --bridge 1.7 --bridge-uses runner"
                          % ("module" if note[2] == 1 else "guest"))
@@ -315,7 +360,7 @@ def main():
             stored_size = size
         manifest = (f"app={args.app}\npackage={secrets.token_hex(16)}\n"
                     f"version={args.version}\nsequence={args.sequence}\n"
-                    f"platform=qnx6.5-armv7le\ncompat={args.compat}\n"
+                    f"platform={args.platform}\ncompat={args.compat}\n"
                     f"size={size}\nsha256={digest.hexdigest()}\n" + stored_text + bridge_text +
                     "".join(f"setting={setting}\n" for setting in args.setting) +
                     "".join(f"property={prop}\n" for prop in args.property) +

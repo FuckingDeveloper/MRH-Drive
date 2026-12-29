@@ -299,7 +299,7 @@ the volume of the source being heard: `MIN` is that source's floor, 0 for the
 radio and 25 for navigation prompts, a phone call and the browser source
 (audio connection 0xb8, what applications and NBT-AAD's native audio play
 through). The floor is iDrive's own, per source, and the knob stops there;
-no way to lower it is known. (F30, NBT Evo ID6, captured by an
+no way to lower it is known. (F30, NBT EVO ID6, captured by an
 NBT-AAD contributor, 2026-11-21; NBT-AAD issue #181 and pull request #278.)
 
 ## The PluginApp framework
@@ -329,6 +329,66 @@ BMW's own plugins (`ActiveSeating`, `SecurityMenu`):
 
 This is build-level agreement with this firmware's libraries, not runtime
 proof.
+
+### Where a plugin's entry goes
+
+Static findings in `HmiMain3D` (NBTevo_Y21432J, Ghidra and Hopper).
+Only state 20 is confirmed in cars.
+
+- **Named types.** `data/ro/app/hmigenengine/hmigen_generationrules.pbg`
+  (protobuf) maps each `applicationType` to a state and an anchor focus id:
+  `Multimedia`, `Radio` 20 (Media/Radio list); `Phone`, `Addressbook` 30;
+  `Navigation` 40; `OnlineApps`, `OnlineServices`, `ConnectedDriveStore`,
+  `CarSharing` 50; `Settings`, `VehicleInformation` 60; `ServiceMenu` 10038,
+  `DebugApplication` 10036, `Settings__SpecialVehicle` 1711,
+  `OnlineEntertainment` 1557, `MMenu` 2179. A second set (`padMenuEntry`)
+  goes to state 2291, the choices of a main-menu tile's content. No type
+  names the main menu.
+- **`Custom`** ("entry button everywhere", `CAppStubManager`, `0x10aa324`):
+  `insertStateID` plus `insertAfterFocusID` or `replaceFocusID`. The one
+  check on the state: a menu provider registered for it in
+  `CHmiMenuProviderRegistry` ("No menu provider registered for StateID %d!").
+  The position comes from a static spec, state → focus id → order (built at
+  `0x25338f4`: 1651 states, 7393 entries); an anchor not in it puts the
+  entry first ("No spec found for FocusID"). An `entryButtonFocusID` outside
+  the spec is swapped for a managed id unless the developer menu
+  (`ENTWICKLER_MENU`) is on.
+- **The main menu** is state 1, `ST_Start_Main_Selection`. The BMW and MINI
+  main-menu activities (`0x30b224`, `0x31767c`) register a
+  `CHmiMenuProviderBase` for it, the class of the category lists. Spec:
+  focus ids 506, 507, 508, 509, 510, 1058 (orders 1-6, the six native
+  entries). Apple CarPlay's entry (focus id 9525, `CHmiCarPlayMainMenuEntry`,
+  shown by `onCarPlayStateChanged`) is not in the spec: other modules' entries
+  live in the same provider.
+- **The main menu takes no plugin entry.** Tried in a car (manager 0.47.0,
+  ID6 Light): iDrive starts cleanly with the entry at `insertStateID="1"`
+  after 1058, but draws nothing for it. Why, in `HmiMain3D`:
+  `getStartMainState()` (`0x3025f4`) picks the main menu from the coding
+  (0x5381 state 1, the ID5 list; 0x5382 state 5; 0x5383 state 3, ID6
+  Light), and every variant keeps its entries in the provider of state 1
+  (made at `0x30b224`). ID6 tiles are not drawn from that provider:
+  `CHmiActivityMainMenu::registerPlayer` (`0x305820`) makes one
+  `CHmiMainMenuEntry` per built-in player (types 1-17; `getEntryPadState`,
+  `0x3031a8`, asserts "invalid app added to main menu" for any other) and
+  takes its slot from a fixed focus-id table (`0x302f78`: 7306-7312, CarPlay
+  9525, CarLife 10877). `onMenuChangedDelegate` (`0x30bb80`) updates only
+  those. A plugin's `CAppStubMenuEntry` is a plain `CHmiMenuEntry` with no
+  player, so it never becomes a tile.
+- **`replaceFocusID` takes no place.** `CAppStubManager` reads
+  `lookupReplaceFocusId` (`0x10a71cc`) only for the position of that id in
+  the state's spec; the other entry stays, and the id is not passed on to
+  the entry it makes. Taking CarPlay's tile is not possible either: 9525 is
+  not in state 1's spec (so an `entryButtonFocusID` of 9525 is swapped for a
+  managed id) and belongs to CarPlay's entry already (`addMenuEntry`,
+  `0x251d160`, refuses a focus id twice). Its label, icon and visibility
+  come from the CarPlay player (`onCarPlayStateChanged`, `0x3055d4`).
+- The one other main-menu route BMW has is `padMenuEntry` (state 2291 after
+  50105, ID6 Light only): a choice of a tile's live content, not a tile.
+- **In NBT Manager** only `plugin/NbtManager.xml` names the state:
+  `insertStateID`, `insertAfterFocusID` and model 40 (`NativeStateID`, where
+  event 51 returns; `tests/test_plugin_resources.py` keeps it equal to
+  `insertStateID`). Ours sits after 2270 (order 17 of state 20), as NBT-AAD's,
+  NBTApps' and the EntryNav2 ports'.
 
 ### Actions from a plugin's entries
 
@@ -817,7 +877,15 @@ Android Auto connecting gives runtime facts the dump cannot:
   (`src/display/layer_manager.cpp`). A companion `RGBA8888` overlay window
   on surface 1292 renders the AudioMaster (`0x20`/`0x0C08`) volume pill above
   both surface 1290 and 1291 while the manager or an application holds the
-  panel (`src/gui/volume_osd.cpp`). Like NBT-AAD's windows its window is
+  panel (`src/gui/volume_osd.cpp`). It shows the driver's changes only, not
+  iDrive's around a navigation prompt, a call or an application's sound
+  (crash-intake #38, `VolumeIntent`): a level right after a volume key
+  (MFL 0x15 fkt 0x401 or 0xC01 pressed) shows at once; one whose floor
+  differs from the level before, one repeating it, or one within 200 ms of a
+  change of ConnectionMaster's table (0x03, 0xC03) is left out, so a first
+  level waits up to 200 ms (the debug log says `volume OSD: N% not shown
+  (why)`). Inferred from the facts above, not yet watched over a whole
+  announcement in a car. Like NBT-AAD's windows its window is
   panel-sized (`LayerManagerControl get screen 0`), with equal source and
   destination regions: NBT-AAD never relies on LayerManager scaling (its volume
   pill is panel-sized because a smaller buffer "showed a grey wash"), so the GUI
@@ -871,15 +939,20 @@ PolyForm Noncommercial), captured on a Supra (1280x480) and an F20 (1440x540):
   bytes. `type` 0xC5 starts a message, 0xC1 continues, 0xC3 ends it (bit 2
   start, bit 1 end); `seq` counts records (mod 256) across datagrams. A message
   is 12 records: one 112-byte datagram on the Supra, 2-4 datagrams of 24-64
-  bytes on a 1440x540 unit. Other idents (0xB5098004, 0xB5308005) are the
-  gesture camera's.
+  bytes on a 1440x540 unit. Other idents (0xB5098004, 0xB5308005, 0xB5308006)
+  are the camera's of BMW Gesture Control, from 160.48.199.16:30501, some 30 a
+  second while it sees a hand; iDrive turns them into volume and next track.
+  A touch socket connected to the touch controller gets its datagrams only and
+  leaves the camera's to iDrive (NBT-AAD, in a G11 since v1.8.47).
 - The data bytes of records 4.. form the stream: a counter, the contact count
   N (up to 5), then 6 bytes per contact: x (BE16), y (BE16), size,
   `state << 4 | id` (state 1 down, 2 move, 3 up; id a stable finger id).
 - x and y are panel pixels (0..1279 x 0..479, or 0..1439 x 0..539). MINI's
   round display needs an x offset (NBT-AAD's `defaultTouchOffsetX`).
-- The GUI binds the touch port while the manager or a touch-enabled app is
-  shown; a host, while iDrive is held for its touch-enabled application. The on-car check is in [the bench checklist](bench-checklist.md#11e-touch-screen).
+- The GUI binds the touch port while the manager or an application is
+  shown; a host, while iDrive is held for its touch-enabled application. Both
+  connect the socket to the touch controller once a datagram of the camera
+  arrives (`TouchSocket`). The on-car check is in [the bench checklist](bench-checklist.md#11e-touch-screen).
 
 ## Video decoding
 

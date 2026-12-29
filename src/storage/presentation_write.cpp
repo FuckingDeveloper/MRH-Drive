@@ -8,7 +8,10 @@ const size_t kHeader = 8 + 32 + 65;
 }
 bool savePresentation(nbt_fs *fs, int fd, const nbt_package &verified) {
     package::Presentation presentation;
-    if (!package::readPresentation(fd, verified, presentation).ok()) {
+    if (verified.assets_kept) { // a patch: the installed name and icon stay
+        installedName(fs, verified.app, presentation.name);
+        installedIcon(fs, verified.app, presentation.icon);
+    } else if (!package::readPresentation(fd, verified, presentation).ok()) {
         return false;
     }
     const size_t iconSize = presentation.icon.size();

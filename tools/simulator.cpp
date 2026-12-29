@@ -21,7 +21,8 @@
  * Applications: NBT_SIM_APPS lists the installed ones instead of media-player
  * and test, comma-separated, for captures: `id` or `id|status`, which runs it
  * with that status line (android-auto|Connected,gauges,doom). NBT_SIM_UPLOAD
- * names the application U uploads (default test).
+ * names the application U uploads (default test); NBT_SIM_RECEIVE_MS makes
+ * that upload take this long, named after its first tenth (default: at once).
  * Usage: nbt-simulator [scale] */
 #ifdef NBT_MACOS_PREVIEW
 #include "macos/home.hpp"
@@ -29,6 +30,8 @@
 #endif
 #include "nbt/core/system.hpp"
 #include "nbt/gui/frame.hpp"
+#include "nbt/gui/shortcut_ui.hpp"
+#include "nbt/gui/text.hpp"
 #include "nbt/gui/theme.hpp"
 #include "nbt/gui/ui_controller.hpp"
 #include "nbt/gui/ui_renderer.hpp"
@@ -83,9 +86,23 @@ static struct {
     int stopping; /* index being stopped, or -1 */
     uint64_t stop_ms;
     int started; /* 1 + the application a START started: the manager closes */
+    uint64_t started_ms;
     char message[64];
     int autostart[APPS_MAX]; /* Start with the car: 0 off, 1 on, 2 on but paused (media-player) */
-} w = {0, "", 1, 0, "", {1, 0}, -1, 0, 0, "-", {2, 0}};
+} w = {0, "", 1, 0, "", {1, 0}, -1, 0, 0, 0, "-", {2, 0}};
+
+/* NBT_SIM_RECEIVE_MS: how long U's upload takes to arrive, 0 for at once. */
+static uint64_t receive_ms(void) {
+    const char *value = getenv("NBT_SIM_RECEIVE_MS");
+    return value ? (uint64_t)strtoul(value, NULL, 10) : 0;
+}
+
+/* NBT_SIM_START_MS: how long a started application takes to show, the
+ * manager's wait on the screen meanwhile; 0 for at once. */
+static uint64_t start_ms(void) {
+    const char *value = getenv("NBT_SIM_START_MS");
+    return value ? (uint64_t)strtoul(value, NULL, 10) : 0;
+}
 
 /* What the test application declares in its package. */
 static const char kTestDeclared[] = "background|Background color|blue|blue,red,green,black";
@@ -100,7 +117,8 @@ static const char *const manager_declared[] = {
     "theme|Theme|apple|apple,aurum,orbit,slate,mint,nimbus,vector84,horizon,auto,bmw,mini,supra",
     "motion|Animations|on|off,on"
 #else
-    "theme|Theme|auto|auto,bmw,mini,supra,orbit"
+    "theme|Theme|auto|auto,bmw,mini,supra,orbit",
+    "motion|Animations|on|on,off"
 #endif
 };
 static nbt_settings manager_settings;
@@ -164,17 +182,28 @@ static nbt_settings *settings_of(const char *name) {
     return app_index(name) >= 0 ? &settings[app_index(name)] : NULL;
 }
 
+static void sim_status(nbt::gui::UiController &ui) {
+    nbt::gui::StatusFacts &f = ui.facts;
+    nbt::gui::textf(f.keys, sizeof(f.keys), nbt::gui::T_KEYS,
+                    nbt::gui::text(nbt::gui::T_KEYS_KEPT));
+    nbt::gui::textf(f.controller, sizeof(f.controller), nbt::gui::T_CONTROLLER,
+                    nbt::gui::text(nbt::gui::T_CONTROLLER_MOST));
+    nbt::gui::textf(f.pad, sizeof(f.pad), nbt::gui::T_PAD_NONE);
+}
+
 /* The language setting and iDrive's language, from the environment. */
 static void sim_language(nbt::gui::UiController &ui) {
     const char *setting = getenv("NBT_LANGUAGE"), *car = getenv("NBT_SIM_CAR_LANGUAGE");
     nbt::model::Language language = nbt::model::LangEn;
     if (setting && !nbt::model::languageSettingParse(setting, ui.languageChoice)) {
-        fprintf(stderr, "NBT_LANGUAGE is one of auto, en, fr, de, it, es, zh, ja, ru\n");
+        fprintf(stderr, "NBT_LANGUAGE is one of auto, en, fr, de, it, es, zh, ja, "
+                        "cs, pl, pt, ru, ko, zh-TW\n");
     }
     ui.carLanguage = car && nbt::model::languageFromCar(static_cast<unsigned>(atoi(car)), language)
                          ? language
                          : -1;
     ui.applyLanguage();
+    sim_status(ui);
 }
 
 /* The Theme setting `value` (NULL: NBT_THEME) and the car's make, shown at once. */
@@ -201,6 +230,7 @@ static void sim_theme(const char *value) {
     if (index >= 0) {
         strcpy(manager_settings.items[index].value, nbt::model::themeSettingCode(choice));
     }
+    nbt::gui::setCurrentCarTheme(car);
 #ifdef NBT_MACOS_PREVIEW
     if (index >= 0 && design != preview::Stock) {
         strcpy(manager_settings.items[index].value, preview::code(design));
@@ -365,6 +395,9 @@ static void worker(const char *command, char *reply, size_t size, uint64_t now) 
         w.stopping = -1;
         snprintf(w.message, sizeof(w.message), "Application stopped");
     }
+    if (w.state == 7 && now - w.since_ms >= receive_ms()) { /* the upload is in: its review */
+        w.state = 2;
+    }
     if (!strcmp(command, "LIST")) {
         size_t used = (size_t)snprintf(reply, size, "APPS\t%d", app_count);
         for (int i = 0; i < app_count && used < size; ++i) {
@@ -416,12 +449,21 @@ static void worker(const char *command, char *reply, size_t size, uint64_t now) 
         case 3:
             snprintf(reply, size, "STATUS\t%d\t%s\tv%u\tv%u\t%u\t%s\t%s", w.state, w.app,
                      w.installed, w.installed + 1, w.installed + 1, w.digest,
-                     w.state == 2 ? "Package verified; approve in iDrive"
-                                  : "Checking application health");
+                     w.state == 2              ? "Package verified; approve in iDrive"
+                     : now - w.since_ms < 1500 ? "Installing update"
+                                               : "Checking application health");
             break;
         case 4:
             snprintf(reply, size, "STATUS\t4\t%s\tv%u\t-\t0\t-\tUpdate installed", w.app,
                      w.installed);
+            break;
+        case 7: /* named once the start of the file is in */
+            if ((now - w.since_ms) * 10 < receive_ms()) {
+                snprintf(reply, size, "STATUS\t7\t-\t-\t-\t0\t-\tReceiving the package");
+            } else {
+                snprintf(reply, size, "STATUS\t7\t%s\tv%u\tv%u\t0\t-\tReceiving the package", w.app,
+                         w.installed, w.installed + 1);
+            }
             break;
         default:
             snprintf(reply, size, "STATUS\t0\t-\t-\t-\t0\t-\t%s", w.message);
@@ -430,6 +472,11 @@ static void worker(const char *command, char *reply, size_t size, uint64_t now) 
     } else if (!strcmp(command, "PROGRESS")) {
         /* The 4 s install: Decompress 1 s, Move 0.5 s, Test 2.5 s. */
         const uint64_t t = w.state == 3 ? now - w.since_ms : 0;
+        if (w.state == 7) {
+            snprintf(reply, size, "PROGRESS\t1\t%u",
+                     (unsigned)((now - w.since_ms) * 100 / receive_ms()));
+            return;
+        }
         const unsigned step = w.state != 3 ? 0 : t < 1000 ? 2 : t < 1500 ? 3 : 4;
         const unsigned percent = step == 2   ? (unsigned)(t / 10)
                                  : step == 3 ? (unsigned)((t - 1000) / 5)
@@ -528,7 +575,8 @@ static void worker(const char *command, char *reply, size_t size, uint64_t now) 
         } else {
             w.running[index] = 1;
             w.started = 1 + index;
-            snprintf(reply, size, "OK");
+            w.started_ms = now;
+            snprintf(reply, size, start_ms() ? "OK screen" : "OK");
         }
     } else if (!strncmp(command, "SELFTEST ", 9)) {
         /* Settings > Self test (docs/self-test.md): no bundled application
@@ -559,7 +607,9 @@ static void phone(void) {
     if (pairing) {
         phonePending = true;
     } else if (w.state == 1 || w.state == 0) {
-        w.state = 2;
+        w.state = receive_ms() ? 7 : 2;
+        const nbt::core::Result<uint64_t> at = nbt::core::monotonicMs();
+        w.since_ms = at.ok() ? at.value() : 0;
         if (!fixed_digest(w.digest)) {
             random_hex(w.digest, 32);
         }
@@ -869,7 +919,7 @@ int main(int argc, char **argv) {
         nbt::gui::Request request;
         char reply[nbt::gui::kReplyMax];
         fd_set readers;
-        struct timeval wait = {0, 50000};
+        struct timeval wait = {0, 16000}; /* a frame: what moves is smooth */
         const nbt::core::Result<uint64_t> nowResult = nbt::core::monotonicMs();
         if (!nowResult.get()) {
             break;
@@ -969,10 +1019,11 @@ int main(int argc, char **argv) {
                 dirty = 1;
             }
         }
-        if (ui.wantsExit() || w.started) {
+        const bool started = w.started && now - w.started_ms >= start_ms();
+        if (ui.wantsExit() || started) {
             /* A started application takes the screen and the manager closes;
              * here the manager simply opens again. */
-            if (!w.started) {
+            if (!started) {
                 break;
             }
             if (!strcmp(apps[w.started - 1], "test")) {
@@ -1016,6 +1067,8 @@ int main(int argc, char **argv) {
             }
             continue;
         }
+        nbt::gui::shortcutStartPoll(ui, now, "/nonexistent"); // a start's wait: its clock
+        sim_status(ui);
         if (!ui.view(view).ok()) {
             break;
         }

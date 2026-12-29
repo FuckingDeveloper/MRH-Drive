@@ -49,7 +49,7 @@ struct Scene {
         // Keep the right column clear of the dock even with both recent apps.
         const int left = x(536), right = x(696), room = right - left;
         const bool app = v.focus < v.appTiles;
-        const bool hasStatus = app && v.lineCount && v.appControls[0] && v.lines[0][0];
+        const bool hasStatus = app && v.lineCount && !v.holdWarn && v.lines[0][0];
         const char *name = v.items[v.focus];
         const auto *font = s.fonts.line;
         const int length = text_width(name, font), height = lv_font_get_line_height(font);

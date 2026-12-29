@@ -6,7 +6,6 @@
 #include "nbt/bridge.h"
 #include "nbt/bundled.h"
 #include "nbt/fs.h"
-#include "nbt/package/package_verifier.hpp"
 #include "nbt/signers.h"
 #include "nbt/transaction.h"
 
@@ -76,6 +75,7 @@ core::Status Worker::openSession(const char *app, uint64_t nowMs) {
     state_.generic = false;
     state_.newApp = false;
     state_.managerUpdate = false;
+    state_.patch = state_.patchRefused = false;
     if (!app) {
         if (!removeSessionUpload().ok() || !state_.session.start(nowMs).ok()) {
             return fail("cannot start session");
@@ -139,80 +139,6 @@ core::Status Worker::reject(const char *reason) {
     return core::Status::error(EINVAL, "package rejected");
 }
 
-core::Status Worker::bindUpload() {
-    state_.batch.naming[0] = 0;
-    if (uploadIsManagerRelease()) {
-        return batchAdmits("manager", 1).ok() ? bindManager()
-                                              : core::Status::error(EINVAL, "left out");
-    }
-    core::Result<core::UniqueFd> upload =
-        root_.open(NBT_FS_SESSION_UPLOAD, "manager", NULL, NBT_FS_READ);
-    if (!upload.get()) {
-        return reject("upload missing");
-    }
-    core::Result<nbt_package> named = package::PackageVerifier::peekApp(upload.value().get());
-    (void)upload.value().reset();
-    if (!named.get()) {
-        return reject(strstr(named.status().message(), NBT_NEWER_MANAGER)
-                          ? "this package " NBT_NEWER_MANAGER ": update NBT Manager first"
-                          : "not an NBT Manager package");
-    }
-    const char *app = named.value().app;
-    const int installed = nbt_fs_exists(root_.legacy(), NBT_FS_PROFILE, app, NULL);
-    if (!strcmp(app, "manager") || nbt_app_bundled(app) || installed < 0) {
-        return reject("not an application package");
-    }
-    const core::Status admitted = batchAdmits(app, installed);
-    if (!admitted.ok()) {
-        return admitted;
-    }
-    if (!installed) {
-        return bindNewApp(app);
-    }
-    if (!selectApp(app).ok()) {
-        char message[sizeof(state_.message)];
-        memcpy(message, state_.message, sizeof(message));
-        if (!removeSessionUpload().ok()) {
-            return fail("cannot remove rejected upload");
-        }
-        state_.generic = false;
-        snprintf(state_.message, sizeof(state_.message), "Package rejected: %.100s", message);
-        return core::Status::error(EBUSY, "application unavailable");
-    }
-    state_.generic = false;
-    if (!removeUpload().ok() ||
-        nbt_fs_rename(root_.legacy(), NBT_FS_SESSION_UPLOAD, NBT_FS_UPLOAD, state_.app, NULL)) {
-        state_.generic = true;
-        return reject("cannot stage upload");
-    }
-    return core::Status();
-}
-
-// A package for an application not installed here: a new application, checked
-// against the apps key and its own compatibility id (on the job's thread,
-// verified()), installed from scratch once approved (installNew). Its upload
-// stays the session's.
-core::Status Worker::bindNewApp(const char *app) {
-    core::Result<core::UniqueFd> upload =
-        root_.open(NBT_FS_SESSION_UPLOAD, "manager", NULL, NBT_FS_READ);
-    if (!upload.get()) {
-        return reject("upload missing");
-    }
-    core::Result<nbt_package> named = package::PackageVerifier::peekApp(upload.value().get());
-    if (!named.get()) {
-        return reject("not an NBT Manager package");
-    }
-    clearTask(task_);
-    task_.task = Task::VerifyNew;
-    snprintf(task_.app, sizeof(task_.app), "%s", app);
-    snprintf(task_.compatibility, sizeof(task_.compatibility), "%s", named.value().compatibility);
-    task_.fd = upload.value().release();
-    memcpy(state_.app, app, strlen(app) + 1);
-    state_.generic = false;
-    state_.newApp = true;
-    return core::Status();
-}
-
 /* The upload is bound to its application here; its verification runs on the
  * job's thread and ends in verified(): STATUS says "Checking the package"
  * meanwhile. A manager release was checked when bound. */
@@ -222,7 +148,26 @@ core::Status Worker::uploadEnd(uint64_t nowMs) {
         uploadAbort();
         return core::Status::error(EPERM, "upload unavailable");
     }
+    bool manager = false;
+    state_.patch = uploadIsPatch(manager);
+    if (manager) { // its release first, then checked as one that was sent
+        clearTask(task_);
+        task_.task = Task::RebuildManager;
+        snprintf(state_.message, sizeof(state_.message), "Checking the package");
+        startTask(nowMs);
+        return core::Status();
+    }
+    return checkUpload(nowMs);
+}
+
+core::Status Worker::checkUpload(uint64_t nowMs) {
     if (state_.generic && !bindUpload().ok()) {
+        if (state_.patch) {
+            char reason[sizeof(state_.message)];
+            memcpy(reason, state_.message, sizeof(reason));
+            refusePatch(reason);
+            return core::Status();
+        }
         batchLeaveOut(nowMs); // in a batch only
         return core::Status::error(EINVAL, "upload binding failed");
     }
@@ -243,6 +188,10 @@ core::Status Worker::uploadEnd(uint64_t nowMs) {
 }
 
 void Worker::verified() {
+    if (task_.result && state_.patch) {
+        refusePatch(task_.error[0] ? task_.error : "verification failed");
+        return;
+    }
     if (task_.result) {
         const bool fresh = state_.newApp;
         (void)reject(task_.error[0] ? task_.error : "verification failed");
@@ -258,20 +207,12 @@ void Worker::verified() {
         (void)reject("signing key removed from this car");
         return;
     }
-    // Before the car's review: the install would refuse it as "release
-    // sequence rejected" (dev71 in the car: the same test app sent again).
-    nbt_installed installed;
-    if (!state_.newApp && !nbt_tx_installed(root_.legacy(), state_.app, &installed) &&
-        state_.pending.sequence <= installed.highwater) {
-        char reason[2 * NBT_VERSION_MAX + 48];
-        snprintf(reason, sizeof(reason), "version %s is not newer than the installed %s",
-                 state_.pending.version, installed.version);
-        (void)reject(reason);
-        return;
-    }
+    // Any version goes to the car's review, an older or the same one too: it
+    // shows both, and the driver chooses (PROTOCOL.md, APPROVE).
     // What the driver approves (docs/permissions.md); for an update, what it adds.
     state_.permissions = nbt_permissions(&state_.pending.bridge);
     state_.newPermissions = state_.permissions;
+    nbt_installed installed;
     if (!state_.newApp && !nbt_tx_installed(root_.legacy(), state_.app, &installed)) {
         state_.newPermissions &= ~nbt_permissions(&installed.bridge);
     }
@@ -303,6 +244,7 @@ void Worker::cancel(uint64_t nowMs, Ended ended) {
     state_.generic = false;
     state_.newApp = false;
     state_.managerUpdate = false;
+    state_.patch = state_.patchRefused = false;
     memset(&state_.pending, 0, sizeof(state_.pending));
     state_.signer[0] = state_.developer[0] = 0;
     state_.permissions = state_.newPermissions = 0;

@@ -65,6 +65,11 @@ public:
     const char *exitReason() const {
         return exitReason_;
     }
+    /* The step a status-1 exit failed at (`start.worker`, `run.frame`,
+     * `main.lock`, ...): closeSession() writes `closing.done (<step>)` as the
+     * last stage, which a crash report keeps. The first one counts. A GUI
+     * told to stop names the step the signal found it in instead (guiStoppedIn()). */
+    void noteFailure(const char *step);
     /* The GUI ended for an approved manager update (NBT_MANAGER_GUI_EXIT_UPDATE). */
     bool updating() const {
         return updating_;
@@ -87,13 +92,19 @@ private:
      * application the phone brought it in front of (front()). */
     bool wantsExit();
     int showManager();
+    int firstFrame();
+    bool startShown() const;
     int showHandedOver();
     bool endForUpdate();
-    /* Route touch to the visible app or interpret it on the manager's own screen
-     * (gui_touch.cpp): taps choose an item, drags move the focus, a swipe to
-     * the right is BACK. */
+    /* Route touch to the visible app (dropped for one that takes none), or
+     * interpret it on the manager's own screen (gui_touch.cpp): taps choose an
+     * item, drags move the focus, a swipe to the right is BACK. */
+    enum TouchOwner { TouchIdrive, TouchManager, TouchApp, TouchKept };
     void serviceTouch();
     void endTouch();
+    void endAppTouch();
+    void beginAppTouch();
+    void setTouchOwner(TouchOwner owner);
     void forwardTouch(const TouchSample &sample);
     void connectAppTouch();
     void applyTouch(const TouchGesture &gesture);
@@ -104,14 +115,18 @@ private:
     /* iDrive took the screen from the application shown: its host pauses it
      * (nbt/process/app_pause.hpp). */
     /* `toReturn`: iDrive took the screen; the plugin brings it back
-     * (nbt/gui/app_return.hpp). */
-    void pauseShownApp(bool toReturn = false);
+     * (nbt/gui/app_return.hpp). False when the application has ended. */
+    bool pauseShownApp(bool toReturn = false);
+    void pauseStartingApp(); // the GUI closes while it starts one
+    void leaveAppOnMenu();   // iDrive did not take the screen for a MENU
     int servicePanel(bool &shouldExit);
     int stepWorkerAndUi();
     int sendReadyHeartbeat();
     void setStage(const char *stage);
     void refreshShutdownHeartbeat();
     int finishRun(int result);
+    /* noteFailure(step), then finishRun(1). */
+    int failRun(const char *step);
     /* Both heartbeats while a LayerManagerControl call blocks the loop. */
     static void beatWhileWaiting(void *session);
     int waitInput();
@@ -136,9 +151,11 @@ private:
     core::UniqueFd touchApp_;
     char touchTarget_[64];    // the application handed the panel, "" when none
     uint64_t touchConnectMs_; // when its touch channel is tried next
+    uint64_t menuMs_ = 0;     // a MENU over an application, iDrive's answer awaited
     uint64_t touchSinceMs_;   // when the panel was handed to it
     uint32_t touchSequence_;
     bool touchResetPending_;
+    TouchOwner touchOwner_ = TouchIdrive;
     TouchFrames touchFrames_;
     TouchTracker touchTracker_;
     uint64_t nowMs_;
@@ -148,12 +165,18 @@ private:
     FramePacer pacer_; // 30 fps
     int inputFd_;
     bool hidden_; // the manager's own screen is not wanted on the panel
+#if NBT_WAL_DISPLAY
+    bool shownBare_ = false; // asked to show with no window to show (showManager())
+    void closeBare();
+#endif
     char frontApp_[sizeof(UiController::target)] = {}; // the app the phone put the manager over
     bool updating_;
     bool readySent_;
     bool closing_;
     bool closed_;
     const char *exitReason_;
+    char screenFailure_[18] = {}; // start.screen. plus up to four digits
+    const char *failedAt_;        // static or session-owned, NULL while nothing failed
 };
 
 } // namespace gui

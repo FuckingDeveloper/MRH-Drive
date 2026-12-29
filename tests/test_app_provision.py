@@ -3,6 +3,7 @@ import fcntl
 import hashlib
 import os
 from pathlib import Path
+import shutil
 import socket
 import stat
 import subprocess
@@ -103,7 +104,7 @@ class AppProvisionTests(AppFixture):
 
     def test_application_limit_before_writing(self):
         profiles = self.root / "trust/apps"
-        for name in [f"demo{i}" for i in range(15)] + ["manager-selftest-native"]:
+        for name in [f"demo{i}" for i in range(63)] + ["manager-selftest-native"]:
             profile = profiles / f"{name}.conf"
             profile.write_bytes(b"NBTAPP1\ncompat=demo-1\n")
             profile.chmod(0o600)
@@ -123,7 +124,7 @@ class AppProvisionTests(AppFixture):
             self.assertEqual({p: p.read_bytes() for p in profiles.glob("*.conf")}, contents)
             self.assertEqual((self.root / "apps/test/bin/app").read_bytes(), self.payload)
 
-        expected = [f"demo{i}" for i in range(15)] + ["test"]
+        expected = [f"demo{i}" for i in range(63)] + ["test"]
         refused()
         self.assertEqual(inventory().stdout.decode().splitlines(), sorted(expected))
 
@@ -133,7 +134,11 @@ class AppProvisionTests(AppFixture):
         extra.chmod(0o600)
         refused()
         overfull = inventory()
-        self.assertEqual((overfull.returncode, overfull.stdout), (1, b""))
+        self.assertEqual(overfull.returncode, 0)
+        visible = overfull.stdout.decode().splitlines()
+        self.assertEqual(len(set(visible)), 64)
+        self.assertTrue(set(visible).issubset(expected + ["legacy"]))
+        self.assertTrue(extra.exists())
         extra.unlink()
         self.assertEqual(inventory().stdout.decode().splitlines(), sorted(expected))
 
@@ -372,6 +377,26 @@ class AppUninstallTests(AppFixture):
             fcntl.lockf(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.assertEqual(self.commands("REMOVE test"), ["OK"])
         self.assertEqual(self.app_paths(), [])
+
+    def test_more_applications_than_are_listed(self):
+        # 16 was the limit once: with 17 installed LIST failed and the manager closed at every start.
+        self.assertEqual(self.provision().returncode, 0)
+        for i in range(70):
+            name = f"copy-{i:02}"
+            for part in ("trust/apps/{}.conf", "apps/{}", "state/{}", "data/{}"):
+                source, copy = self.root / part.format("test"), self.root / part.format(name)
+                (shutil.copytree if source.is_dir() else shutil.copy2)(source, copy)
+            if i == 62:  # with "test": 64
+                self.assertEqual(self.commands("LIST")[0].split("\t")[1:],
+                                 ["64", *(f"copy-{j:02}" for j in range(63)), "test"])
+                self.assertEqual(self.commands("HIDDEN"), ["HIDDEN\t0"])
+        # More, as an operator could provision: the first by name, and one can go.
+        reply = self.commands("LIST", "REMOVE copy-10", "LIST", "RUNNING")
+        self.assertEqual(reply[0].split("\t")[1:], ["64", *(f"copy-{j:02}" for j in range(64))])
+        self.assertEqual(reply[1], "OK")
+        self.assertEqual(reply[2].split("\t")[1:], ["64", *(f"copy-{j:02}" for j in range(65) if j != 10)])
+        self.assertEqual(reply[3], "RUNNING\t0")
+        self.assertEqual(self.commands("HIDDEN"), ["HIDDEN\t6"])  # 71, one uninstalled
 
     def test_an_interrupted_uninstall_completes_when_run_again(self):
         self.assertEqual(self.provision().returncode, 0)

@@ -35,6 +35,10 @@ public:
     bool picked() const {
         return pickedFrom_ < kAppsMax;
     }
+    /* Picked up, not moved yet: where OPTION is iDrive's, a push opens its settings. */
+    bool settingsPush(size_t focus) const;
+    /* Holding the knob does something with so many applications. */
+    bool canPick(size_t apps) const;
     size_t items(size_t apps) const {
         return apps + (enabled_ ? 2u : 1u);
     }
@@ -44,6 +48,10 @@ public:
     bool tap(UiController &ui, size_t item, bool hold);
     bool icons() const {
         return icons_;
+    }
+    /* The list still says what OPTION and holding do (app_hint.hpp). */
+    bool hint() const {
+        return hint_;
     }
 
 private:
@@ -56,7 +64,7 @@ private:
     unsigned char order_[kAppsMax] = {};
     enum class Mode { Memory, ReadOnly, Writable };
     Mode mode_ = Mode::Memory;
-    bool enabled_ = false, icons_ = false;
+    bool enabled_ = false, icons_ = false, hint_ = true;
     size_t pickedFrom_ = kAppsMax;
     void loadNight();
     NightOptions night_ = {};

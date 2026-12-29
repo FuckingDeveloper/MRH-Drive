@@ -12,24 +12,33 @@
 #include "nbt/dsi_policy.h"
 #include "nbt/dsi_wire.h"
 #include "nbt/files_policy.h"
+#include "nbt/firewall.h"
 #include "nbt/mic/input.hpp"
 #include "nbt/mic_wire.h"
 #include "nbt/net_policy.h"
 #include "nbt/permissions.h"
+#include "nbt/platform/unit.hpp"
+#include "nbt/process/bt_gap_nbt.hpp"
 #include "nbt/process/capture_service.hpp"
 #include "nbt/process/car_link_services.hpp"
 #include "nbt/process/companion_files.hpp"
+#include "nbt/process/hud.hpp"
+#include "nbt/process/wireless_log.hpp"
 #include "nbt/someip_policy.h"
 #include "nbt/someip_wire.h"
 #include "nbt/spp_wire.h"
 #include "nbt/tap_policy.h"
 #include "nbt/tap_wire.h"
 #include "nbt/wifi_wire.h"
+#include "nbt/worker/access_point.hpp"
 #include "nbt/worker/wifi_direct.hpp"
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static void status_lines(void) {
@@ -365,7 +374,7 @@ static void cds_net_declarations(void) {
     assert(strstr(text, "new_bridge-cds=driving.gear,sensors.PDCStatus\n"
                         "new_bridge-net=tcp:5277@uap0+wfd0\n"));
     nbt_bridge_current(&provider);
-    assert(provider.versions[0].minor == 23);
+    assert(provider.versions[0].minor == 26);
     assert(!nbt_bridge_check(&need, &provider, NULL, &grant, error, sizeof(error)) &&
            !strcmp(grant.caps, "status,hold,car-data,net"));
     memset(&old, 0, sizeof(old));
@@ -401,6 +410,54 @@ static void cds_net_declarations(void) {
     assert(nbt_bridge_requirement_format(&need, "old_", text, sizeof(text)) > 0);
     p = text;
     assert(!nbt_bridge_requirement_parse(&p, "old_", &need) && !*p);
+}
+
+/* mhd-monitor (bridge 1.24): exactly 2C 88 01, to the units declaring it, while
+ * driving too; engine data for the driver. */
+static void diag_mhd_monitor(void) {
+    nbt_diag_policy policy;
+    const char *bad[] = {"12:mhd-monitor+read",        "12:clear+mhd-monitor",
+                         "12:mhd-monitor+drive",       "12:mhd",
+                         "12:mhd-monitor+mhd-monitor", "12:MHD-MONITOR"};
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
+        assert(nbt_diag_policy_parse(bad[i], NULL));
+    }
+    assert(!nbt_diag_policy_parse("12:mhd-monitor", &policy) && policy.count == 1 &&
+           policy.rules[0].classes == NBT_DIAG_MHD_MONITOR);
+    assert(!nbt_diag_policy_parse("12:read+codes+mhd-monitor+clear+drive,13:read", &policy) &&
+           policy.rules[0].classes == (NBT_DIAG_READ | NBT_DIAG_CODES | NBT_DIAG_MHD_MONITOR |
+                                       NBT_DIAG_CLEAR | NBT_DIAG_DRIVE));
+    const uint8_t monitor[] = {0x2c, 0x88, 0x01}, longer[] = {0x2c, 0x88, 0x01, 0x00},
+                  shorter[] = {0x2c, 0x88}, other[] = {0x2c, 0x88, 0x02},
+                  sub08[] = {0x2c, 0x08, 0x01}, define[] = {0x2c, 0x01, 0xf3, 0x00};
+    assert(nbt_diag_request_class(monitor, sizeof(monitor)) == NBT_DIAG_MHD_MONITOR);
+    assert(!nbt_diag_request_class(longer, sizeof(longer)));
+    assert(!nbt_diag_request_class(shorter, sizeof(shorter)));
+    assert(!nbt_diag_request_class(other, sizeof(other)));
+    assert(!nbt_diag_request_class(sub08, sizeof(sub08)));
+    assert(nbt_diag_request_class(define, sizeof(define)) == NBT_DIAG_READ);
+    // The unit declaring it, and only that request; read never covers it.
+    assert(nbt_diag_policy_allows(&policy, 0x12, monitor, sizeof(monitor)) ==
+           (NBT_DIAG_MHD_MONITOR | NBT_DIAG_DRIVE));
+    assert(!nbt_diag_policy_allows(&policy, 0x13, monitor, sizeof(monitor)));
+    assert(!nbt_diag_policy_allows(&policy, 0x12, other, sizeof(other)));
+    assert(!nbt_diag_policy_parse("12:mhd-monitor", &policy));
+    assert(nbt_diag_policy_allows(&policy, 0x12, monitor, sizeof(monitor)) ==
+           NBT_DIAG_MHD_MONITOR); // a read: no standstill asked
+    assert(!nbt_diag_policy_allows(&policy, 0x12, define, sizeof(define)));
+    nbt_bridge_requirement need;
+    char *p;
+    char old[] = "bridge=1.23\nbridge-uses=\nbridge-optional=diag\nbridge-diag=12:mhd-monitor\n";
+    p = old;
+    assert(nbt_bridge_requirement_parse(&p, "", &need)); /* came with 1.24 */
+    char good[] = "bridge=1.24\nbridge-uses=\nbridge-optional=diag\nbridge-diag=12:mhd-monitor\n";
+    p = good;
+    assert(!nbt_bridge_requirement_parse(&p, "", &need) &&
+           nbt_permissions(&need) == NBT_PERM_ENGINE);
+    char mixed[] = "bridge=1.23\nbridge-uses=\nbridge-optional=diag\n"
+                   "bridge-diag=12:read,13:read+mhd-monitor\n";
+    p = mixed;
+    assert(nbt_bridge_requirement_parse(&p, "", &need)); /* any rule with it */
 }
 
 /* Diagnostics (bridge 1.8): the policy, the request classes and the wire. */
@@ -534,6 +591,7 @@ static void diag_policy_and_wire(void) {
     char control19[] = "bridge=1.9\nbridge-uses=diag\nbridge-optional=\nbridge-diag=12:control\n";
     p = control19;
     assert(!nbt_bridge_requirement_parse(&p, "", &need));
+    diag_mhd_monitor();
 }
 
 /* The gateway other diagnostic tools on the head unit are set to. */
@@ -1640,7 +1698,355 @@ static void diag_standstill(void) {
     assert(!unlink(path) && !rmdir(dir));
 }
 
+static void bt_gap_nbt_translation_and_codecs(void) {
+    using namespace nbt::process;
+    nbt_dsi_rule rule;
+    memset(&rule, 0, sizeof(rule));
+    strcpy(rule.name, kBtGapServiceName);
+    rule.role_length = 7;
+    rule.major = 35;
+    rule.minor = 0;
+    nbt::platform::selectUnit(nbt::platform::kEvo);
+    assert(!btGapNbtApplies(rule));
+    nbt::platform::selectUnit(nbt::platform::kOriginalNbt);
+    assert(btGapNbtApplies(rule));
+    rule.major = 23;
+    rule.minor = 1;
+    assert(!btGapNbtApplies(rule));
+    rule.major = 35;
+    rule.minor = 0;
+    strcpy(rule.name, "Nuance_ATP_Audio_Service.DSCPSpeechHandsfreeAudio");
+    assert(!btGapNbtApplies(rule));
+
+    /* Original NBT Wi-Fi Direct is absent regardless of interface state. */
+    nbt_wifi_ap ap;
+    memset(&ap, 0x5a, sizeof(ap));
+    assert(wifiFacts(NBT_WIFI_DIRECT, &ap));
+    assert(ap.network == NBT_WIFI_DIRECT && ap.up == 0 && !ap.ssid[0] && ap.passes == 0);
+    nbt::platform::selectUnit(nbt::platform::kEvo);
+
+    assert(btGapNbtRequestId(0x13u) == 0x11u);
+    assert(btGapNbtRequestId(0x18u) == 0x16u);
+    assert(btGapNbtRequestId(0x2eu) == 0x2cu);
+    assert(btGapNbtRequestId(0x2fu) == 0x2du);
+    assert(btGapNbtRequestId(0x99u) == 0x99u);
+    assert(btGapNbtResponseId(0x80000022u) == 0x80000028u);
+    assert(btGapNbtResponseId(0x80000027u) == 0x8000002du);
+    assert(btGapNbtResponseId(0x8000003du) == 0x80000043u);
+    assert(btGapNbtResponseId(0x8000003eu) == 0x80000044u);
+    assert(btGapNbtResponseId(0x80000009u) == 0x80000009u);
+    assert(btGapNbtIsInternalResponse(0x80000029u));
+    assert(btGapNbtIsInternalResponse(0x8000002au));
+    assert(!btGapNbtIsInternalResponse(0x80000009u));
+
+    for (uint32_t e = 0; e <= 11u; ++e) {
+        assert(btGapNbtMapError(e) == e);
+    }
+    assert(btGapNbtMapError(12u) == 13u);
+    assert(btGapNbtMapError(13u) == 14u);
+    assert(btGapZeroPadCount(0) == 0 && btGapZeroPadCount(43) == 1 && btGapZeroPadCount(46) == 2 &&
+           btGapZeroPadCount(45) == 3 && btGapZeroPadCount(48) == 0 &&
+           btGapZeroPadCount(NBT_DSI_WIRE_BODY_MAX) == 0 &&
+           btGapZeroPadCount(NBT_DSI_WIRE_BODY_MAX - 1) == 1);
+
+    /* String codecs: padded intermediate, unpadded tail, bounds checks. */
+    uint8_t buf[256];
+    size_t off = 0;
+    assert(btGapWriteString(buf, sizeof(buf), &off, "AA"));
+    assert(off == 8u);
+    assert(!btGapWriteString(buf, 7u, &off, "AA"));
+    size_t roff = 0;
+    char out[32];
+    assert(btGapReadString(buf, off, &roff, out, sizeof(out)) && !strcmp(out, "AA") && roff == 8u);
+    roff = 0;
+    assert(!btGapReadString(buf, 7u, &roff, out, 2u)); /* too small for "AA" */
+    roff = 0;
+    assert(btGapReadString(buf, 7u, &roff, out, sizeof(out)) && !strcmp(out, "AA") && roff == 7u);
+    roff = 0;
+    assert(!btGapReadString(buf, 6u, &roff, out, sizeof(out))); /* truncated */
+    const uint8_t zeroLen[4] = {0, 0, 0, 0};
+    roff = 0;
+    assert(!btGapReadString(zeroLen, sizeof(zeroLen), &roff, out, sizeof(out)));
+
+    /* SPP register name filtering. */
+    off = 0;
+    assert(btGapWriteString(buf, sizeof(buf), &off, "AA"));
+    assert(btGapParseSppRegisterName(buf, off, out, sizeof(out)) && !strcmp(out, "AA"));
+    const char *const reserved[] = {"",          "HFPGW", "DUNGW",      "PAN_NAP", "A2DP_SOURCE",
+                                    "A2DP_SINK", "AVRCP", "OPP_CLIENT", "HID",     "IAP",
+                                    "SPP"};
+    for (size_t i = 0; i < sizeof(reserved) / sizeof(reserved[0]); ++i) {
+        off = 0;
+        assert(btGapWriteString(buf, sizeof(buf), &off, reserved[i]));
+        assert(!btGapParseSppRegisterName(buf, off, out, sizeof(out)));
+    }
+
+    /* ServiceRequest (unpadded final string, long phone name skipped). */
+    off = 0;
+    assert(
+        btGapWriteString(buf, sizeof(buf), &off,
+                         "A very long Bluetooth phone friendly name exceeding sixty-four bytes"));
+    assert(btGapWriteString(buf, sizeof(buf), &off, "AA:BB:CC:DD:EE:FF"));
+    const uint8_t aaTail[] = {3, 0, 0, 0, 'A', 'A', 0};
+    memcpy(buf + off, aaTail, sizeof(aaTail));
+    off += sizeof(aaTail);
+    char addr[32], svc[32];
+    assert(btGapParseServiceRequest(buf, off, addr, sizeof(addr), svc, sizeof(svc)) &&
+           !strcmp(addr, "AA:BB:CC:DD:EE:FF") && !strcmp(svc, "AA"));
+
+    /* ServiceConnect encode + response parse. */
+    const size_t enc =
+        btGapEncodeServiceConnect("btspp0", "AA:BB:CC:DD:EE:FF", "AA", buf, sizeof(buf));
+    assert(enc > 0);
+    roff = 0;
+    char dev[32], inst[32];
+    assert(btGapReadString(buf, enc, &roff, dev, sizeof(dev)) && !strcmp(dev, "BtCtrl") &&
+           btGapReadString(buf, enc, &roff, inst, sizeof(inst)) && !strcmp(inst, "btspp0") &&
+           btGapReadString(buf, enc, &roff, addr, sizeof(addr)) &&
+           !strcmp(addr, "AA:BB:CC:DD:EE:FF") &&
+           btGapReadString(buf, enc, &roff, svc, sizeof(svc)) && !strcmp(svc, "AA") && roff == enc);
+    assert(btGapEncodeServiceConnect("btspp0", "AA:BB:CC:DD:EE:FF", "AA", buf, enc - 1) == 0);
+    off = 0;
+    assert(btGapWriteString(buf, sizeof(buf), &off, "AA:BB:CC:DD:EE:FF"));
+    assert(btGapWriteString(buf, sizeof(buf), &off, "AA"));
+    const uint8_t err4[] = {5, 0, 0, 0};
+    memcpy(buf + off, err4, 4);
+    off += 4;
+    uint32_t err = 0;
+    assert(btGapParseServiceConnectResp(buf, off, svc, sizeof(svc), &err) && !strcmp(svc, "AA") &&
+           err == 5u);
+
+    /* State register / deregister / dedupe / FIFO / clear. */
+    BtGapNbtState st;
+    st.clear();
+    assert(st.registerName("AA") && st.isRegistered("AA") && !st.isRegistered("HFPGW"));
+    assert(st.registerName("AA"));
+    assert(st.queueAccept(0, "AA:BB:CC:DD:EE:FF", "AA"));
+    assert(!st.queueAccept(0, "AA:BB:CC:DD:EE:FF", "AA")); /* duplicate ignored */
+    assert(st.queueAccept(0, "11:22:33:44:55:66", "AA"));
+    unsigned c = 9;
+    assert(st.popAccept(&c, addr, sizeof(addr), svc, sizeof(svc)) && c == 0 &&
+           !strcmp(addr, "AA:BB:CC:DD:EE:FF") && !strcmp(svc, "AA"));
+    assert(st.popAccept(&c, addr, sizeof(addr), svc, sizeof(svc)) && c == 0 &&
+           !strcmp(addr, "11:22:33:44:55:66") && !strcmp(svc, "AA"));
+    assert(!st.popAccept(&c, addr, sizeof(addr), svc, sizeof(svc)));
+    st.deregisterName("AA");
+    assert(!st.isRegistered("AA"));
+    st.clear();
+
+    /* Which record a phone's ServiceRequest is for. */
+    const char *const stock[] = {"HFPGW", "DUNGW",      "PAN_NAP", "A2DP_SOURCE", "A2DP_SINK",
+                                 "AVRCP", "OPP_CLIENT", "HID",     "IAP"};
+    assert(!st.recordFor("SPP")); /* generic SPP with nothing registered: iDrive's */
+    assert(!st.recordFor("AndroidAuto") && !st.recordFor("") && !st.recordFor(NULL));
+    assert(st.registerName("AndroidAuto"));
+    size_t sppLen = 0;
+    uint8_t sppBody[16];
+    char sppName[32];
+    assert(btGapWriteString(sppBody, sizeof(sppBody), &sppLen, "SPP"));
+    assert(!btGapParseSppRegisterName(sppBody, sppLen, sppName, sizeof(sppName))); /* stock */
+    assert(!strcmp(st.recordFor("AndroidAuto"), "AndroidAuto")); /* its registered name */
+    assert(!strcmp(st.recordFor("SPP"), "AndroidAuto"));         /* generic SPP: its record */
+    for (size_t i = 0; i < sizeof(stock) / sizeof(stock[0]); ++i) {
+        assert(!st.recordFor(stock[i])); /* stock profiles stay iDrive's */
+    }
+    assert(!st.recordFor("spp") && !st.recordFor("SPP2"));
+    st.deregisterName("AndroidAuto");
+    assert(!st.recordFor("SPP"));
+    st.clear();
+}
+
+/* The original NBT's wireless log (docs/original-nbt.md): its parsers and helpers. */
+static void wireless_log_helpers(void) {
+    using namespace nbt::process;
+    using namespace nbt::worker;
+    nbt::platform::selectUnit(nbt::platform::kEvo);
+    assert(!wirelessLogOn());
+    nbt::platform::selectUnit(nbt::platform::kOriginalNbt);
+    assert(wirelessLogOn());
+    nbt::platform::selectUnit(nbt::platform::kEvo);
+
+    /* uaputl lines: "label = value", some aligned with spaces before '='. */
+    const char text[] = "SSID broadcast = enabled\nMode    = Manual\r\nChannel = 3\n"
+                        "Channels List = 1 6 11\nPROTOCOL = WPA2 \nPairwiseCipher =  None\n";
+    char value[16];
+    assert(accessPointField(text, strlen(text), "Mode", value, sizeof(value)) &&
+           !strcmp(value, "Manual"));
+    assert(accessPointField(text, strlen(text), "Channel", value, sizeof(value)) &&
+           !strcmp(value, "3"));
+    assert(accessPointField(text, strlen(text), "PROTOCOL", value, sizeof(value)) &&
+           !strcmp(value, "WPA2"));
+    assert(accessPointField(text, strlen(text), "PairwiseCipher", value, sizeof(value)) &&
+           !strcmp(value, " None"));
+    assert(!accessPointField(text, strlen(text), "SSID", value, sizeof(value)));
+    assert(!accessPointField("Mode=x\nMode =\n", 14, "Mode", value, sizeof(value)));
+    assert(!accessPointField(text, strlen(text), "Channels List", value, 6)); /* too long */
+
+    /* The details need the unit's tool (read in tests/test_app_host.py). */
+    const char *base = getenv("TMPDIR");
+    char dir[256], node[320];
+    snprintf(dir, sizeof(dir), "%s/nbt-wireless-XXXXXX", base && *base ? base : "/tmp");
+    assert(mkdtemp(dir));
+    AccessPointDetails d;
+    memset(&d, 0x5a, sizeof(d));
+    assert(!accessPointDetails(UINT64_MAX, &d) && !d.channel && !d.mode[0] && !d.cipher[0]);
+    assert(!accessPointDetails(UINT64_MAX, NULL));
+    FILE *f = NULL;
+
+    /* What lies at an SPP link's path. */
+    snprintf(node, sizeof(node), "%s/btspp0", dir);
+    assert(!strcmp(wirelessNodeKind(node), "absent"));
+    f = fopen(node, "w");
+    assert(f);
+    fclose(f);
+    assert(!strcmp(wirelessNodeKind(node), "file"));
+    assert(!strcmp(wirelessNodeKind(dir), "other"));
+    assert(!strcmp(wirelessNodeKind("/dev/null"), "chr"));
+    assert(!strcmp(wirelessNodeKind(NULL), "absent"));
+    assert(!remove(node) && !rmdir(dir));
+
+    /* GapErrorCode names (23.1) and SppUuidRegister's type. */
+    assert(!strcmp(btGapNbtErrorName(0), "NONE") && !strcmp(btGapNbtErrorName(6), "REFUSED"));
+    assert(!strcmp(btGapNbtErrorName(11), "ALREADY_CONNECTED"));
+    assert(!strcmp(btGapNbtErrorName(12), "NO_SLC") &&
+           !strcmp(btGapNbtErrorName(13), "PAGE_TIMEOUT"));
+    assert(!strcmp(btGapNbtErrorName(14), "?"));
+    uint8_t reg[128];
+    size_t at = 0;
+    assert(btGapWriteString(reg, sizeof(reg), &at, "AA") &&
+           btGapWriteString(reg, sizeof(reg), &at, "4DE17A00-52CB-11E6-BDF4-0800200C9A66") &&
+           btGapWriteString(reg, sizeof(reg), &at, "4DE17A00-52CB-11E6-BDF4-0800200C9A66"));
+    uint32_t type = 7;
+    assert(!btGapParseSppRegisterType(reg, at, &type) && type == 7); /* no type */
+    reg[at] = 1;
+    reg[at + 1] = reg[at + 2] = reg[at + 3] = 0;
+    assert(btGapParseSppRegisterType(reg, at + 4, &type) && type == 1);
+    assert(!btGapParseSppRegisterType(reg, at + 4, NULL));
+
+    /* The rule read back: QNX and host test builds only. */
+    unsigned index = 9, count = 9;
+    int running = -2;
+    errno = 0;
+    assert(nbt_firewall_app_find("aa", "uap0", 5277, &index, &count, &running) == -1);
+    assert(errno == ENOSYS && index == 0 && count == 0 && running == -1);
+    assert(nbt_firewall_app_find("aa", "uap0", 0, &index, &count, &running) == -1 &&
+           errno == EINVAL);
+    assert(nbt_firewall_app_find("", "uap0", 5277, &index, &count, &running) == -1);
+}
+
+static void hud_channel() {
+    using nbt::process::Hud;
+    char dir[] = "/tmp/hud-test-XXXXXX";
+    assert(mkdtemp(dir));
+    nbt_bridge_requirement need;
+    char old[] = "bridge=1.24\nbridge-uses=\nbridge-optional=hud\n";
+    char *badInput = old;
+    assert(nbt_bridge_requirement_parse(&badInput, "", &need));
+    char early[] = "bridge=1.25\nbridge-uses=runner\nbridge-optional=hud\n";
+    badInput = early;
+    assert(nbt_bridge_requirement_parse(&badInput, "", &need));
+    char module[] = "bridge=1.26\nbridge-uses=runner\nbridge-optional=hud\n";
+    char *moduleInput = module;
+    assert(!nbt_bridge_requirement_parse(&moduleInput, "", &need));
+    char declaration[] = "bridge=1.25\nbridge-uses=\nbridge-optional=hud\n";
+    char *input = declaration;
+    assert(!nbt_bridge_requirement_parse(&input, "", &need));
+    assert(nbt_permissions(&need) == NBT_PERM_MOST_SEND);
+    nbt_app_environment env;
+    memset(&env, 0, sizeof(env));
+    Hud gauges, nav, renderer, legacy;
+    gauges.prepare(dir, "gauges", need, "hud", &env);
+    nav.prepare(dir, "nav", need, "hud", &env);
+    assert(gauges.child() >= 0 && nav.child() >= 0);
+    strcpy(need.uses, "hud");
+    need.optional[0] = 0;
+    strcpy(need.someip, "kombi:b006:0002-0004");
+    renderer.prepare(dir, "renderer", need, "someip,hud", &env);
+    assert(renderer.child() < 0);
+    nbt_hud_packet copy = {};
+    Hud::Queue queue = {};
+    const auto pick = [&](uint64_t now) {
+        Hud::selectFrame(dir, now, copy, 31, queue);
+        return copy.frame.kind;
+    };
+    nbt_hud_frame drive = nbt_hud_make(NBT_HUD_DRIVE, 1000, 3200, 6);
+    nbt_hud_frame turn = nbt_hud_make(NBT_HUD_TURN, 1000, 200, 7);
+    strcpy(turn.label, "Avenue");
+    nbt_hud_frame features = nbt_hud_make(NBT_HUD_FEATURES, 1000, 0, 7);
+    const auto put = [](Hud &h, const nbt_hud_frame &f) {
+        assert(send(h.child(), &f, sizeof(f), 0) == sizeof(f));
+    };
+    const auto get = [](Hud &h) {
+        nbt_hud_frame f;
+        assert(recv(h.child(), &f, sizeof(f), 0) == sizeof(f));
+        return f;
+    };
+    assert(!nbt_hud_valid(drive, 999) && !nbt_hud_valid(drive, 2201));
+    nbt_hud_frame bad = turn;
+    bad.label[8] = 'x';
+    assert(!nbt_hud_valid(bad, 1000));
+    memset(bad.label, 'x', sizeof(bad.label));
+    assert(!nbt_hud_valid(bad, 1000));
+    put(gauges, drive);
+    put(gauges, bad);
+    put(gauges, nbt_hud_make(NBT_HUD_YIELD, 1000));
+    gauges.poll(1000, true);
+    assert(!get(gauges).detail);
+    char featurePath[256];
+    snprintf(featurePath, sizeof(featurePath), "%s/nbt-bridge1-display.features", dir);
+    FILE *fixture = fopen(featurePath, "wb");
+    assert(fixture && fwrite(&features, 1, sizeof(features), fixture) == sizeof(features));
+    fclose(fixture);
+    assert(pick(1000) == NBT_HUD_DRIVE);
+    gauges.poll(1200, true);
+    assert(get(gauges).detail == 7);
+    put(nav, turn);
+    nav.poll(1200, true);
+    assert(pick(1200) == NBT_HUD_TURN);
+    legacy.prepare(dir, "legacy", need, "someip", &env);
+    legacy.poll(1400, true);
+    assert(pick(1400) == NBT_HUD_YIELD);
+    legacy.stop();
+    nav.poll(1600, false);
+    assert(pick(1600) == NBT_HUD_DRIVE);
+    put(gauges, nbt_hud_make(NBT_HUD_CLEAR, 1800));
+    gauges.poll(1800, true);
+    assert(pick(1800) == NBT_HUD_CLEAR);
+    put(gauges, drive);
+    gauges.poll(2000, true);
+    assert(pick(2300) == NBT_HUD_CLEAR);
+    nbt_hud_packet image = nbt_hud_packet();
+    image.frame = nbt_hud_make(NBT_HUD_IMAGE, 2500);
+    memset(image.pixels, 0xab, sizeof(image.pixels));
+
+    put(nav, image.frame); // truncated map
+    nav.poll(2500, true);
+    assert(pick(2500) == NBT_HUD_CLEAR);
+    assert(send(nav.child(), &image, sizeof(image), 0) == sizeof(image));
+    nav.poll(2700, true);
+    assert(pick(2700) == NBT_HUD_IMAGE);
+    assert(!memcmp(&image, &copy, sizeof(image)));
+    queue = Hud::Queue();
+    for (unsigned t = 3000; t <= 11000; t += 500) {
+        put(gauges, nbt_hud_make(NBT_HUD_DRIVE, t, 3000));
+        put(nav, nbt_hud_make(NBT_HUD_DRIVE, t, 4000));
+        gauges.poll(t, true);
+        nav.poll(t, true);
+        assert(pick(t) == NBT_HUD_DRIVE);
+        assert(nbt_hud_number(copy.frame) == (t >= 7000 && t < 11000 ? 4000u : 3000u));
+    }
+    gauges.stop();
+    nav.stop();
+    renderer.stop();
+    unlink(featurePath);
+    char path[128];
+    snprintf(path, sizeof(path), "%s/hud.lock", dir);
+    unlink(path);
+    assert(!rmdir(dir));
+}
+
 int main(void) {
+    hud_channel();
     status_lines();
     companion_declarations_and_files();
     mic_declarations_and_wire();
@@ -1679,12 +2085,12 @@ int main(void) {
     assert(!nbt_bridge_caps_valid(text));
     nbt_bridge_current(&provider);
     assert(provider.count == 1 && provider.versions[0].major == 1 &&
-           provider.versions[0].minor == 23 &&
+           provider.versions[0].minor == 26 &&
            provider.versions[0].oldest == NBT_BRIDGE_OLDEST_MINOR &&
            !strcmp(provider.versions[0].caps, "show,status,live-settings,most,gamepad,controller,"
                                               "files,hold,car-data,net,runner,diag,service,"
                                               "companion,touch,mic,panel,someip,dsi,accessory,wifi,"
-                                              "spp,tap,capture"));
+                                              "spp,tap,capture,hud,number-keys"));
     /* Bridge 1.7: an application built without the QNX SDP requires runner. */
     memset(&need, 0, sizeof(need));
     need.major = 1;
@@ -1770,6 +2176,8 @@ int main(void) {
     files_declarations();
     cds_net_declarations();
     cds_net_policies();
+    bt_gap_nbt_translation_and_codecs();
+    wireless_log_helpers();
     puts("bridge checks passed");
     return 0;
 }

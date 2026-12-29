@@ -266,8 +266,7 @@ int filesReply(UiController &ui, int kind, const char *reply, uint64_t now) {
                                  : kind == R_FILES_USB ? parseUsb(f, reply)
                                                        : !strcmp(reply, "OK"));
     if (!valid) {
-        ui.fail(1, text(T_WORKER_PROTOCOL_ERROR));
-        return -1;
+        return ui.protocolError(kind);
     }
     switch (kind) {
     case R_FILES:
@@ -287,7 +286,9 @@ int filesReply(UiController &ui, int kind, const char *reply, uint64_t now) {
         if (error) {
             textf(ui.message, sizeof(ui.message), T_CANNOT_DELETE_FILE, f.names[f.selected]);
         } else {
-            textf(ui.message, sizeof(ui.message), T_FILE_DELETED, f.names[f.selected]);
+            char toast[kTextMax + 1];
+            textf(toast, sizeof(toast), T_FILE_DELETED, f.names[f.selected]);
+            ui.showToast(toast);
         }
         firstPage(ui);
         return 0;

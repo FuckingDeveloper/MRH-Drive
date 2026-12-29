@@ -100,12 +100,15 @@ bool validRequirement(const nbt_bridge_requirement *v) {
     }
     const bool before19 = minor < 9;
     const int touchFrom = declared(v, "show") ? 10 : declared(v, "hold") ? 14 : 1 << 16;
-    if ((declared(v, "service") && (before19 || !declared(v, "show"))) ||
+    if ((declared(v, "hud") && minor < (declared(v, "runner") ? 26 : 25)) ||
+        (declared(v, "service") && (before19 || !declared(v, "show"))) ||
         (declared(v, "companion") && (before19 || (declared(v, "runner") && minor < 11))) ||
         (declared(v, "touch") && minor < touchFrom) ||
         (declared(v, "mic") && (minor < 16 || !(declared(v, "show") || declared(v, "hold")))) ||
         (declared(v, "panel") && (minor < 17 || !declared(v, "hold"))) ||
-        (declared(v, "capture") && (minor < 22 || !declared(v, "panel")))) {
+        (declared(v, "capture") && (minor < 22 || !declared(v, "panel"))) ||
+        // Of any minor: an older manager leaves an optional one out.
+        (declared(v, "number-keys") && !declared(v, "show"))) {
         return false;
     }
     // `someip` came with bridge 1.18.
@@ -139,14 +142,17 @@ bool validRequirement(const nbt_bridge_requirement *v) {
     } else if (v->tap[0]) {
         return false;
     }
-    // `diag` came with bridge 1.8, its classes control and drive with 1.9.
+    // `diag` came with bridge 1.8, its classes control and drive with 1.9,
+    // mhd-monitor with 1.24.
     if (declared(v, "diag")) {
         nbt_diag_policy policy;
         if (!v->diag[0] || nbt_diag_policy_parse(v->diag, &policy) || minor < 8) {
             return false;
         }
         for (unsigned i = 0; i < policy.count; ++i) {
-            if ((policy.rules[i].classes & (NBT_DIAG_CONTROL | NBT_DIAG_DRIVE)) && before19) {
+            const unsigned classes = policy.rules[i].classes;
+            if (((classes & (NBT_DIAG_CONTROL | NBT_DIAG_DRIVE)) && before19) ||
+                ((classes & NBT_DIAG_MHD_MONITOR) && minor < 24)) {
                 return false;
             }
         }

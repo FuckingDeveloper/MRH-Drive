@@ -3,6 +3,7 @@
 
 #include "nbt/display/layer_manager.hpp"
 #include "nbt/log.h"
+#include "wal_layer.hpp"
 
 #include <errno.h>
 
@@ -36,6 +37,11 @@ void Placement::place(int surface, uint64_t nowMs) {
 }
 
 Placement::State Placement::service(uint64_t nowMs) {
+#if NBT_WAL_DISPLAY
+    if (state_ == Covered && nowMs >= nextMs_) {
+        state_ = OnPanel; // retry the placement check below, without another show()
+    }
+#endif
     if ((state_ != Waiting && state_ != OnPanel) || nowMs < nextMs_) {
         return state_;
     }
@@ -45,9 +51,18 @@ Placement::State Placement::service(uint64_t nowMs) {
         // A crashed application's surface stays in the render order after its
         // window closes (dev71: Doom; the screen stayed black), so the window
         // is checked too: twice in a row, as one failed query must not count.
+        // A query LayerManager did not answer (a slow tool) says nothing either way:
+        // the surface is never taken as lost for it, and the manager does not close.
         nextMs_ = nowMs + kCheckMs;
-        unbound_ = surfaceBound(surface_) ? 0 : unbound_ + 1;
+        const int window = surfaceWindow(surface_);
+        unbound_ = window > 0 ? 0 : (window < 0 ? unbound_ : unbound_ + 1);
         if (holds(surface_) == 0 || unbound_ >= 2) {
+#if NBT_WAL_DISPLAY
+            if (walScreen() && wal::covered() && unbound_ < 2) {
+                state_ = Covered;
+                return state_;
+            }
+#endif
             state_ = Lost;
             nbt_logf("surface %d: %s", surface_,
                      unbound_ >= 2 ? "its window is gone" : "no longer on the panel");
@@ -74,7 +89,7 @@ Placement::State Placement::service(uint64_t nowMs) {
     state_ = OnPanel;
     unbound_ = 0;
     nextMs_ = nowMs + kCheckMs;
-    if (replaced == 256) {
+    if (replaced == NBT_HMI_SURFACE) {
         nbt_logf("surface %d: on the panel in place of iDrive", surface_);
     } else {
         nbt_logf("surface %d: on the panel in place of surface %d", surface_, replaced);

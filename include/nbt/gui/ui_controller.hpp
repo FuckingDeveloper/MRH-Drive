@@ -5,6 +5,7 @@
 #include "nbt/core/secure.hpp"
 #include "nbt/core/span.hpp"
 #include "nbt/core/status.hpp"
+#include "nbt/display/wal.hpp"
 #include "nbt/gui/app_menu.hpp"
 #include "nbt/gui/files_state.hpp"
 #include "nbt/gui/restart_ui.hpp"
@@ -23,17 +24,22 @@
 namespace nbt {
 namespace gui {
 
-static const size_t kReplyMax = 2048;
+static const size_t kReplyMax = 4096;
 static const size_t kCommandMax = 192; // SHORTCUTS SET with three 48-character ids
 static const unsigned kPollMs = 1000;
+static const unsigned kDeferMs = 3000;       // a press kept while a poll is answered
 static const unsigned kProgressPollMs = 500; // the install screen's bars
 static const unsigned kPairingMs = 60000;
 static const unsigned kHoldMs = 1500;
 static const unsigned kHoldShowMs = 500;
+static const unsigned kHoldLineMs = 150;   // a held push shows on its tile from then on
+static const unsigned kLaunchShowMs = 250; // a start from the list shows its wait from then on
+static const unsigned kPairingUsbMs = 300000;
+static const unsigned kResultCloseMs = 8000; // an install's result closes by itself
+static const unsigned kToastMs = 2600;
+static const unsigned kStaleListMs = 5000; // LIST again for an unlisted application
 static const size_t kVersionMax = 23;
 static const size_t kShortcutEntries = 3; // iDrive's App shortcut entries (NBT_SHORTCUTS)
-/* An installed candidate counts as healthy after NBT_HEALTHY_MS ready. */
-static const unsigned kAppHealthMs = NBT_HEALTHY_MS;
 
 /* Worker STATUS state numbers; see PROTOCOL.md. */
 enum WorkerStateCode {
@@ -64,6 +70,7 @@ enum RequestKind {
     R_SERVICES,
     R_PROGRESS, // PROGRESS: the install screen's step and its percentage
     R_BATCH,    // BATCH: a phone's "Update all" batch, listed on its review
+    R_HIDDEN,   // HIDDEN: after a full LIST, how many applications it left out
     R_PHONE_STATUS,
     R_PHONE_OPEN,
     R_PHONE_USB_OFF,
@@ -158,7 +165,11 @@ public:
     int nextRequest(uint64_t nowMs, Request &request);
     /* The worker command for request `kind` (ui_commands.cpp): 0, else -1. */
     int formatCommand(int kind, char *command, size_t size);
+    /* 0: taken. 1: not understood, but to a request the GUI sends by itself (LIST, RUNNING,
+     * STATUS, PROGRESS, PHONE STATUS, SETUP, FILES USB): the worker answered, so it stays and
+     * the next one is asked. -1: a protocol error on the driver's own request, fatal. */
     int reply(const char *reply, uint64_t nowMs);
+    int protocolError(int kind);
     void requestFailed();
     /* Takes the worker's reply when it is there, else submits the next request. */
     void pump(WorkerChannel &channel);
@@ -175,8 +186,7 @@ public:
     bool takeHandover() {
         const bool requested = handover != 0;
         handover = 0;
-        appRun = requested ? 1 : appRun;
-        launching[0] = requested ? 0 : launching[0]; // the list again once the manager shows
+        appRun = requested ? 1 : appRun; // its wait stays until its picture shows (startShown)
         return requested;
     }
     /* True once when the application handed the panel was seen running in
@@ -193,6 +203,12 @@ public:
     /* Logs screen changes without credentials or request bodies. */
     void logChanges();
     void setNotice(const char *notice);
+    /* HIDDEN's answer: more installed than the list shows, said once (hidden_apps.cpp). */
+    void hiddenReply(const char *replyText);
+    void showToast(const char *msg);
+    bool resultCanLaunch() const;
+    void resetTransientState();
+    void noteSettingSaved();
     int home();
     bool installing() const;
     /* An install or update under way, from the session to the installation:
@@ -274,6 +290,8 @@ public:
     void fail(int isFatal, const char *msg);
     size_t itemCount() const;
     bool inputBusy() const;
+    bool pollBusy() const;
+    void replayDeferred(uint64_t nowMs);
 
     Screen screen;
     char interfaceName[16];
@@ -315,17 +333,41 @@ public:
     char message[kTextMax + 1];
     char detail[2 * kTextMax + 2]; // the worker's reason, shown on up to two lines
     char notice[kTextMax + 1];
+    bool hiddenDue = false;  // the last LIST was full: more may be installed
+    unsigned appsHidden = 0; // as last told in the notice
+    char toastText[kTextMax + 1] = {};
+    uint64_t toastUntilMs = 0;
+    bool themeDirty = false;
+    bool resetOrderConfirm = false;
+    size_t resetOrderFocus = 0;
     char captureNote[kTextMax + 1];      // CaptureWatch: when iDrive gets the keys too
     char captureSeen[kTextMax + 1] = {}; // the capture note last closed on the main menu
     int queued;
     int outstanding;
+    /* A press that came while only a poll was under way (a STATUS on the
+     * install question, each second): pressed again once it is answered, if
+     * the screen is still the one pressed (kDeferMs at most). */
+    unsigned viewSerial = 0; // counts go()
+    bool deferred = false;
+    Key deferredKey = KeySelect;
+    Screen deferredScreen = Loading;
+    size_t deferredFocus = 0;
+    unsigned deferredSerial = 0;
+    uint64_t deferredMs = 0;
     int fatal;
+    unsigned unreadReplies = 0; // replies not understood since the last one that was
     int exitRequested;
     int handover;
     int appRun = 0;             // the handed-over application: 1 started, 2 seen running, 3 ended
     bool targetRunning = false; // the last RUNNING listed `target`
-    // The manager opened for an App shortcut starting this application: "Starting
-    // <app>..." and a spinner instead of the list, until it starts (shortcut_ui.hpp).
+    // The last RUNNING named an application the last LIST did not have (installed
+    // since): not a protocol error, the list is read again (crash-intake #36).
+    bool listStale = false;
+    uint64_t listReloadMs = 0;   // ...not again before
+    bool startAfterList = false; // Open on an install's result: LIST, then START `target`
+    // This application starts, from the list or by an App shortcut the manager
+    // opened for: its icon, "Starting <app>..." and a spinner instead of the
+    // list, until it starts (shortcut_ui.hpp).
     char launching[kIdMax + 1] = {};
     uint64_t launchSinceMs = 0; // ...shown since
     uint64_t launchMs = 0;      // ...the clock its spinner turns with
@@ -349,6 +391,10 @@ public:
     char wifiSsid[33];
     char phoneAction[33] = {};
     bool phoneBusy = false; // a phone's transfer or archive under way: no closing for idling
+#if NBT_WAL_DISPLAY
+    // readInputFd() read a BACK or a MENU it did not apply; the session clears them
+    bool ignoredBack = false, ignoredMenu = false;
+#endif
     char phoneName[33] = {};
     char phoneCode[7] = {};
     char phoneApp[49] = {};
@@ -376,8 +422,17 @@ public:
     char shortcutApps[kShortcutEntries][kIdMax + 1] = {}; // App shortcuts, as SHORTCUTS read
     char shortcutNext[kShortcutEntries][kIdMax + 1] = {}; // ...as SHORTCUTS SET writes them
     size_t shortcutSlot = 0;                              // the entry whose page shows (0-based)
-    int shortcutsChanged = 0; // written during this visit: leaving asks to restart
-    int resultKind = 0;       // the Tools request whose result the Result screen shows, else 0
+    int shortcutsChanged = 0;   // written during this visit: leaving asks to restart
+    uint64_t resultSinceMs = 0; // the Result screen shows since, and a key said to keep it
+    int resultStay = 0;         // (screen_motion.hpp)
+    int resultPolled = 0;       // the status asked for on a result only looks for a package
+    // What the Result screen is about: a Tools request (its kind), a pairing that could not
+    // open (R_SESSION: Add Phone's title, OK goes back there), else 0, an install or update.
+    int resultKind = 0;
+    // An installation produced this Result (status_update.cpp, a batch's end): it closes by
+    // itself, offers Open and draws the install's card. Never read from `status`, which
+    // stays Installed long after (an error shown later closed by itself, 0.44.0 on).
+    bool resultInstalled = false;
     int faultStop = 0;
     char quarantinedApp[kIdMax + 1] = {};
     char stopNote[kTextMax + 1] = {};          // "Stopping <app>" while that is the message shown

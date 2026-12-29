@@ -121,8 +121,18 @@ class TransactionTests(unittest.TestCase):
             env["NBT_TEST_FAULT"] = fault
         return run(PROBE, self.root, "test", command, env=env)
 
+    def test_bridge_126_package_keeps_number_keys_on_update(self):
+        self.make_upload(self.new, 2, "--bridge", "1.26", "--bridge-uses", "show,number-keys")
+        result = self.command("begin")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = b"NBT_BRIDGE=1.26\nNBT_BRIDGE_CAPS=show,number-keys\n"
+        self.assertIn(expected, self.command("candidate-env").stdout)
+        self.assertEqual(self.command("confirm").returncode, 0)
+        self.assertIn(expected, self.command("env").stdout)
+        self.assertEqual((self.root / "data/test/preferences").read_bytes(), b"persistent app data")
+
     def test_bridge_dependency_rejection_precedes_executable_changes(self):
-        for args, reason in ((["--bridge", "1.24"], b"needs bridge 1.24"),
+        for args, reason in ((["--bridge", "1.27"], b"needs bridge 1.27"),
                              (["--bridge", "2.0"], b"does not serve"),
                              (["--bridge", "1.5", "--bridge-uses", "future"], b"not implemented"),
                              # older than this manager runs: an update must declare 1.5
@@ -149,7 +159,7 @@ class TransactionTests(unittest.TestCase):
         self.assertEqual(self.command("begin").returncode, 0)
         env = self.command("candidate-env")
         self.assertEqual(env.returncode, 0, env.stderr)
-        self.assertIn(b"NBT_BRIDGE=1.23\nNBT_BRIDGE_CAPS=show,status\n", env.stdout)
+        self.assertIn(b"NBT_BRIDGE=1.26\nNBT_BRIDGE_CAPS=show,status\n", env.stdout)
         self.assertNotIn(b"NBT_STATUS_FD=", env.stdout)  # candidate has no user status channel
         self.assertNotIn(b"NBT_BRIDGE=", self.command("env").stdout)  # previous executable's record
         self.assertEqual(self.command("confirm", fault="confirmed").returncode, 91)
@@ -157,7 +167,7 @@ class TransactionTests(unittest.TestCase):
         expected = (self.state / "installed").read_bytes()
         self.assertTrue(expected.startswith(b"NBTSTATE2\n"))
         self.assertIn(b"bridge-optional=show,status\n", expected)
-        self.assertIn(b"NBT_BRIDGE=1.23\n", self.command("env").stdout)
+        self.assertIn(b"NBT_BRIDGE=1.26\n", self.command("env").stdout)
         # A failed candidate without the bridge must restore the declaration
         # with the executable, including after a restart in recovery itself.
         self.make_upload(self.old, 3)
@@ -392,6 +402,8 @@ class TransactionTests(unittest.TestCase):
                      (["--bridge", "1.20", "--bridge-optional", "wifi"]),
                      (["--bridge", "1.20", "--bridge-optional", "spp"]),
                      (["--bridge", "1.21", "--bridge-optional", "hold,panel,capture"]),
+                     (["--bridge", "1.24", "--bridge-optional", "hud"]),
+                     (["--bridge", "1.25", "--bridge-uses", "runner", "--bridge-optional", "hud"]),
                      (["--bridge", "1.22", "--bridge-optional", "hold,capture"])):
             with self.subTest(args=args):
                 source = Path(self.tmp.name) / "source"
@@ -643,6 +655,26 @@ class TransactionTests(unittest.TestCase):
                     self.assertFalse(schema.exists())
                 self.assertFalse((self.state / "settings.schema.next").exists())
 
+    def test_an_older_version_from_the_phone_is_reviewed_and_installed(self):
+        """Regression: the phone's Versions page offers older releases, but the
+        upload was refused ("version v1 is not newer than the installed v2")
+        before the car's review, although the installation takes any version."""
+        self.write_private(self.state / "installed", (
+            "NBTSTATE1\nsequence=00000000000000000003\nhighwater=00000000000000000003\nversion=v3\n"
+            f"sha256={hashlib.sha256(self.old).hexdigest()}\n").encode())
+        for sequence in (2, 1, 3):  # back, further back, and forward again
+            with self.subTest(sequence=sequence):
+                payload = self.elf(b"version %d" % sequence)
+                package = Path(self.tmp.name) / "package"
+                package.write_bytes(self.package_for("test", sequence, payload=payload))
+                (self.state / "upload").unlink(missing_ok=True)
+                result = run(MANAGER, self.root, package, "healthy")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.active.read_bytes(), payload)
+                record = (self.state / "installed").read_bytes()
+                self.assertIn(b"\nsequence=%020d\nhighwater=%020d\nversion=v%d\n" % (sequence, 3, sequence), record)
+                self.assertEqual((self.root / "data/test/preferences").read_bytes(), b"persistent app data")
+
     def test_daemon_browser_session_and_in_car_approval_boundary(self):
         self.daemon_install("Update failed; previous application restored")
 
@@ -818,14 +850,21 @@ class TransactionTests(unittest.TestCase):
             self.assertEqual(upload(b"x" * 600)[0], 400)
             self.assertEqual(command("STATUS").split("\t")[7], "Package rejected: not an NBT Manager package")
             self.assertFalse(staging.exists())
+            # Another head unit's says so.
+            x86 = bytearray(self.new)
+            x86[18:20] = b"\x03\x00"  # e_machine: EM_386
+            foreign = self.package_for("foreign", payload=bytes(x86), extra=("--platform", "qnx6.5-x86"))
+            self.assertEqual(upload(foreign)[0], 400)
+            self.assertEqual(command("STATUS").split("\t")[7],
+                             "Package rejected: this application is for another head unit")
+            self.assertFalse(staging.exists())
             # The manager itself is never a session application.
             self.assertEqual(upload(self.package_for("manager"))[0], 400)
             self.assertFalse(staging.exists())
-            # The installed version again: refused before the car's review,
-            # naming both versions (dev71 in the car: "verification fails").
+            # The installed version again reaches the car's review too.
             self.assertEqual(upload(self.package_for("test", sequence=1))[0], 202)
-            self.assertEqual(settled(command)[7],
-                             "Package rejected: version v1 is not newer than the installed v1")
+            self.assertEqual(settled(command)[0:5], ["STATUS", "2", "test", "v1", "v1"])
+            self.assertEqual(command("CANCEL"), "OK")
             self.assertFalse((self.state / "upload").exists())
             # A package for the provisioned application selects it and verifies.
             package = self.package_for("test")
@@ -849,7 +888,7 @@ class TransactionTests(unittest.TestCase):
             calls = firewall.read_text().splitlines()
             self.assertEqual(calls[0], "close", calls)
             opens, closes = calls[1::2], calls[2::2]
-            self.assertEqual(len(opens), 7, calls)  # seven sessions above
+            self.assertEqual(len(opens), 8, calls)  # eight sessions above
             self.assertTrue(all(re.fullmatch(r"open lo 127\.0\.0\.1 [1-9][0-9]*", line) for line in opens), calls)
             self.assertEqual(closes, ["close"] * len(opens), calls)
         finally:
@@ -1124,6 +1163,20 @@ class TransactionTests(unittest.TestCase):
         result = run(CLIENT, "keepalive")
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_a_unit_that_stood_still_is_not_a_silent_worker(self):
+        # Simulator, NBT EVO (0.57.1): the unit stood still for 10 s with the
+        # menu open. The GUI ran first afterwards, found its RUNNING request
+        # older than its time limit and gave up on a worker that had not run
+        # either: the menu was closed, reported as a crash and started hidden.
+        result = run(CLIENT, "stall")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # A worker that runs and says nothing is given up on time, as before.
+        result = run(CLIENT, "silent")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_idle_list_error_keeps_a_ready_worker_alive(self):
+        result = run(CLIENT, "list-error")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_worker_channel_stops_promptly_while_busy(self):
         left, right = socket.socketpair()

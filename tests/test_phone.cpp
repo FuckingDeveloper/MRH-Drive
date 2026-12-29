@@ -2,8 +2,10 @@
 #include "nbt/core/text.hpp"
 #include "nbt/crypto/ec_public_key.hpp"
 #include "nbt/gui/phone_wake.hpp"
+#include "nbt/platform/unit.hpp"
 #include "nbt/util.h"
 #include "nbt/worker/phone_auth.hpp"
+#include "nbt/worker/phone_routes.hpp"
 #include "nbt/worker/self_test.hpp"
 #include "nbt/worker/worker.hpp"
 #include "phone_vectors.hpp"
@@ -158,6 +160,24 @@ static bool run() {
     TEST_CHECK(!phoneSurfaceHidden("  - visibility:         1\n"));
     TEST_CHECK(!phoneSurfaceHidden("  - visibility:         10\n"));
     TEST_CHECK(!phoneSurfaceHidden("failed to get surface"));
+    {
+        // The original NBT's launcher --screen-check: free, busy with the window, else unknown.
+        unsigned window = 7;
+        TEST_CHECK(phoneScreenCheck("SCREEN free\n", &window) == 1 && window == 0);
+        TEST_CHECK(phoneScreenCheck("SCREEN busy 0x41c\n", &window) == 0 && window == 0x41c);
+        TEST_CHECK(phoneScreenCheck("SCREEN busy 0x0\n", &window) == 0 && window == 0);
+        const char *const unknown[] = {"SCREEN unknown no log\n",
+                                       "SCREEN free",
+                                       "SCREEN busy 0x\n",
+                                       "SCREEN busy 0x-1\n",
+                                       "SCREEN busy 0x41c junk\n",
+                                       "SCREEN busy 0x1ffffffff\n",
+                                       "",
+                                       NULL};
+        for (size_t i = 0; i < sizeof(unknown) / sizeof(unknown[0]); ++i) {
+            TEST_CHECK(phoneScreenCheck(unknown[i], &window) == -1 && window == 0);
+        }
+    }
     TEST_CHECK(!phoneParking(3, 3) && !phoneParking(-1, -1) && !phoneParking(4, 0));
     // A menu title in the car's language: read with '?' in place of the rest.
     const unsigned short title[] = {'M', 0xe9, 'd', 'i', 'a', 10, 0};
@@ -249,7 +269,26 @@ static bool run() {
     unlink(path);
     return true;
 }
+// GET /v1/manager: Evo's four fields as released phones read them; the platform after them on
+// any other unit (PROTOCOL.md "Manager updates from a phone").
+static bool managerLine() {
+    using nbt::platform::selectUnit;
+    char out[96];
+    const char *formats = "NBTRLS1,NBTMGR1";
+    TEST_CHECK(nbt::worker::phoneManagerLine("0.48.0", 12, formats, Span<char>(out, sizeof(out))) ==
+                   200 &&
+               !strcmp(out, "MANAGER\t0.48.0\t12\tNBTRLS1,NBTMGR1\n"));
+    selectUnit(nbt::platform::kOriginalNbt);
+    TEST_CHECK(nbt::worker::phoneManagerLine("0.48.0", 12, formats, Span<char>(out, sizeof(out))) ==
+                   200 &&
+               !strcmp(out, "MANAGER\t0.48.0\t12\tNBTRLS1,NBTMGR1\tqnx6.5-x86\n"));
+    TEST_CHECK(nbt::worker::phoneManagerLine("0.48.0", 12, formats, Span<char>(out, 37)) == 500);
+    selectUnit(nbt::platform::kEvo);
+    TEST_CHECK(nbt::worker::phoneManagerLine("0.48.0", 12, formats, Span<char>(out, 26)) == 500);
+    return true;
+}
 int main() {
     TEST_RUN(run);
+    TEST_RUN(managerLine);
     return 0;
 }

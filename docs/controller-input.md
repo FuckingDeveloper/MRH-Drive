@@ -40,6 +40,7 @@ flowchart LR
 | `src/most/codec.cpp` | Bounded parsers for DSYSMOSTServer `MessageType` and Registry payloads; registration payload builders. | `tests/test_most_input.py` |
 | `src/most/ccs.cpp` | Controller decoder: MOST status messages to `nbt_input` (up, down, select, back, home). | `tests/test_most_input.py` |
 | `src/most/input.cpp` and `src/most/dsi_client.cpp` | Load the DSI library with `dlopen`, register the client, decode messages on the library's connection thread and write one byte per input to a non-blocking pipe. | Against `tests/fake_dsi.c`, a host library that exports the same symbol names. |
+| `src/most/dsi_functions.cpp` | The same client through BMW's C DSI functions (NBT, below). | Against `tests/fake_dsi.c` too. |
 | `apps/manager/main.cpp` | Reads the pipe and applies input to the GUI controller. | `tests/test_manager_gui.py` |
 
 ## Sequence
@@ -60,6 +61,73 @@ flowchart LR
 6. Attribute `0xC0000001` (Registry, subscribed in step 3) lists the FBlocks
    present in the car. It does not affect input; with the debug log on it is
    logged as `MOST registry` lines (layout in `head-unit-interfaces.md`).
+
+<a id="original-nbt-x86"></a>
+
+## NBT (x86)
+
+Same client, same messages, through BMW's C functions instead of its C++
+classes (`src/most/dsi_functions.cpp`, unit profile `kDsiFunctions`):
+
+- Library `/opt/sys/lib/libsys_dsi_base.so.2`: `DSIInit`, `DSIClientInit`,
+  `DSIClientRun` (one client's loop, on our detached thread),
+  `DSIClientSendRequest`, `DSIClientSetNotification`, `DSIOpen`, `DSIWrite`,
+  `DSIClose`, `DSICreateId`. Callbacks are three pointers in the client
+  object (attached, detached, data; `dsi_c_abi` in
+  `include/nbt/platform/dsi_abi.hpp`).
+- The C++ classes (`libsys_dsi_colibry.so.3`) need Dinkum's C++ runtime
+  (`libcpp-ne.so.4`), not ours. The C library still pulls it in: opened with
+  `RTLD_GROUP`, it binds within BMW's libraries. Without it, libcpp-ne took
+  our libstdc++'s same-named functions and the process crashed at exit (x86
+  VM).
+- Server `MOSTSubSystemIntel.DSYSMOSTServer` 4.4, as HmiMain3D asks for it
+  (`MOSTSubSystem` is an alias there). Requests, information ids, attributes
+  and the `MessageType` layout are NBT EVO's.
+- Controller: the older `CentralControlSystem` on FBlock 0xE5 (0xC10, 0xC20),
+  which `src/most/ccs.cpp` already decodes; HmiMain3D has no 35up handler.
+- No capture shim: HmiMain3D links the DSI code statically. iDrive receives
+  every key as well. The focus hold keeps the knob, pushes and press inert
+  (blank state 14) and holds 14 again after BACK pops it to 15; the manager
+  handles that BACK itself. OPTION, MENU and the hard keys reach iDrive, which
+  takes the screen: the manager steps aside. iDrive takes MENU on that state
+  only at times (emulator): the manager leaves on MENU itself, with or
+  without a window.
+- Closing: event 51 returns iDrive to native state 617, the Multimedia list
+  holding the entry (`plugin/make_resources.py --original-nbt`; NBT EVO's XML
+  keeps 20). Each unit's HMI generation rules
+  (`hmigen_generationrules.pbg`) give, per `applicationType`, the state
+  whose list takes its entries: NBT EVO's `Multimedia` record says 20, the value
+  that works in cars; the NBT's says 617. Its
+  `Settings__SpecialVehicle` record says 4542, the `NativeStateID` BMW's own
+  x86 plugin (SecurityMenu, that type) fires to leave. HmiMain3D (x86) has
+  617 as the target of transitions from several Multimedia states.
+- Checked: host fake (`test_original_nbt_through_the_c_functions`); x86 VM
+  with the unit's library: every offset in `dsi_c_abi`, client start, clean
+  exit; an emulator running the unit's HmiMain3D and MOST services: attach,
+  registration, rotation, push, BACK and MENU, the hold, event 51 landing on
+  the Multimedia list (`original-nbt.md`). Needs a unit: the same in a car.
+
+<a id="vmostd"></a>
+
+## EntryNav2 (vmostd)
+
+No DSI there: BMW's daemon `vmostd` has the MOST bus, and programs talk to it through
+`/usr/local/lib/libvmostclient.so.1` (`src/most/vmost.cpp`, `src/most/vmost_bus.cpp`, unit
+profile `kVmost`). They answer DSYSMOSTServer's requests in its payloads, so what is above them
+is the same on every unit.
+
+- Calls used: `vmostConnect` (with a thread of its own), `vmostFblockShadowRegister` (hand us
+  this FBlock's messages), `vmostMostMsgSend`, `vmostOwnAddrGet`, and the variable `connected`.
+- Every program has the unit's one address, iDrive's too. A request to end reports
+  (`Notification`, control 2 or 3) would end iDrive's: it is not sent.
+- The registry comes from the network master on request (`02.00.A01`, Get): asked at 0x0400,
+  then at 0x03C8, each second until it answers.
+- vmostd passes on a function's messages to the programs that asked for them alone. For each
+  registered controller in the registry the manager sends `Notification` Set with FFFF as the
+  address, as iDrive does: 0xC46, 0xC47 and 0xC4F, or 0xC10 and 0xC20 for instances 1 and 2.
+  Sent again with every registry.
+- The controller is E5.03 with the NBT EVO's messages. iDrive receives them as well; its focus
+  hold is the NBT EVO's.
 
 ## Controller mapping
 
@@ -130,7 +198,7 @@ on how iDrive holds its native CarPlay state; no NBT-AAD code was copied.
 - `plugin/NbtManager.xml` adds a blank state 14 with a parent state 15. Neither
   has a selectable component. Focus event 52 opens 15, event 50 enters 14 and
   event 51 returns to the list holding the entry (native state 20, its
-  `insertStateID`).
+  `insertStateID`; 617 on the NBT, below).
 - iDrive takes event 50 only while 15 is on top: fired from another list it
   is ignored, and a knob push meant for the manager then also selects the
   manager's entry underneath. NBT-AAD likewise fires its blank-state event only
@@ -268,17 +336,27 @@ too (`include/nbt/gui/touch_input.hpp`, `src/gui/gui_touch.cpp`):
 
 - **Source.** The touch controller's UDP datagrams to port 30567
   (`head-unit-interfaces.md`, "The touch screen"). The socket bound last takes
-  them all. The GUI binds it while its own screen or a touch-enabled app is
-  on the panel. Closing the socket gives iDrive its touches back.
-  The debug log says `touch: taken while the manager is shown` and `touch:
-  back with iDrive`.
+  them all. The GUI binds it while its own screen or an application is on the
+  panel. Closing the socket gives iDrive its touches back.
+  The debug log says `touch: taken while the manager is shown`, `touch: taken
+  for the shown application`, `touch: kept from iDrive` and `touch: back with
+  iDrive`.
 - **Gestures**, one finger (the first down): a tap on a row is a turn to it
   and a push (as the controller would, key by key); a tap anywhere answers a
   dialog's one button; a drag up or down moves the focus a row per row
   travelled; a swipe to the right over a quarter of the panel is BACK.
 - **Coordinates** are panel pixels, scaled to the frame the GUI draws.
 - **Applications** can opt into [touch input](app-bridge.md#touch-input) with
-  bridge 1.10. Input goes to the app while its surface is shown.
+  bridge 1.10. Input goes to the app while its surface is shown, again after
+  iDrive took its focus for a moment and gave it back (`pause`, then `show`,
+  the app on the panel throughout: its channel is found again). Without it,
+  touches do nothing from the application's start until iDrive has the screen:
+  iDrive works on under the application, and a finger there would open its
+  menus and leave the application (0.55.0 and older).
+- **Hand gestures** (BMW Gesture Control) share the port and stay iDrive's:
+  volume and next track work over the manager and applications once the screen
+  has been touched, over an application without touch at once
+  (`touch: hand gestures go on to iDrive`).
 - No setting; a unit without a touch screen sends nothing.
 
 ## Limits
@@ -366,6 +444,14 @@ popup, then event 54 from it): iDrive refuses that while its welcome screen
   visible screen changing for a second (a call, NAV, a warning, its popups)
   too. From the welcome screen, iDrive's first screen after the car switches
   on is no such change: it becomes the one watched.
+- A number key that the shown application leaves to iDrive (`number-keys`) and
+  whose favourite is the screen iDrive is on already changes nothing to watch:
+  a second after such a press (state 2, not a finger resting on the key) with
+  the screen unchanged, the manager steps aside all the same, so the driver
+  sees what the key chose (issue 17: shortcut 6, CarPlay, over iDrive's CarPlay
+  screen did nothing). With a hold nothing changes: iDrive leaving the blank
+  state tells the plugin. A shim that does not report presses (an older one
+  still loaded): as before, until iDrive starts again.
 - iDrive's welcome screen stays until iDrive gets a key, and Bluetooth waits
   for it: over that screen the capture shim hands iDrive one MENU press, so it
   goes on to its menu under the manager ("A key for iDrive" in
@@ -394,23 +480,36 @@ Every application of ours that left the screen for something that passes
 comes back by itself, the same way for all of them (`nbt/gui/app_return.hpp`,
 `plugin/app_return_poll.cpp`):
 
-- iDrive took the screen for the car: reverse gear, park assist, a camera view
-  (`hmi.graphicalContext`), a call (`communication.callStatus0/1`, "state" not
-  0). The application comes back 1 s after the car no longer needs the screen,
-  or as soon as iDrive returns to the manager's blank state by itself (it does
-  after reverse).
-- iDrive took the screen with no such car event within 2.5 s (NAV, MENU, a
-  warning): the driver's choice; it comes back only if iDrive returns to the
-  blank state by itself.
+- Reverse, park assist, a camera or a call can be reported up to 2.5 seconds
+  before the app steps aside or up to 5 seconds afterwards. Manager waits
+  for one second clear before bringing the app back.
+- After an interruption without a car signal, iDrive can restore the app by
+  returning to the plugin's blank state or refocusing its inert parent.
+  Manager waits while the car still needs the screen.
+- A key by which the driver chose another function of iDrive's, pressed within
+  1.5 seconds before the app steps aside or while it waits, suppresses automatic
+  recovery; iDrive can still return directly to the blank state. The capture shim
+  classes each key that reaches iDrive (`nbt_capture_native_key`, the record's
+  detail): only MENU and the mode keys (COM, MEDIA, NAV, MAP: a hard key slot that
+  is neither BACK nor OPTION) are such a choice. A number key pressed and the
+  centre stack's AM/FM and MODE keys are one unless the car needed the screen
+  at that poll or the one before (a station chosen during a call is none). The
+  knob's push, turn and tilt, BACK, OPTION, any release and a finger resting on
+  a number key never are: a call accepted or ended with the knob, or a camera
+  view moved with it, brings the app back (0.55.0 to 0.57.1: any key that reached
+  iDrive kept it away, an app's own push a second before the call included). A
+  key from a shim that does not class it (an older one still loaded) is no
+  choice either, as up to 0.54.
 - The phone opened the manager over it: it comes back once the manager closed.
 - Shown by the manager (`show`): the GUI paused it and named it in
-  `/dev/shmem/nbt-manager.app-return`; the manager opens and starts it again
-  as an App shortcut does, which continues it. Within 110 s: its host stops a
-  paused application after 2 minutes.
+  `/dev/shmem/nbt-manager.app-return`, unless it had just ended; the manager
+  opens and starts it again as an App shortcut does, which continues it.
+  Within 110 s: its host stops a paused application after 2 minutes.
 - Holding iDrive itself (`hold`, Android Auto): held again on its request and
   its host asked to show it (`--return-app`). Within 30 minutes.
 - The driver opening the manager, or an application taking iDrive, ends the
   wait.
 
 Log (plugin): `<app> left the screen (iDrive took it)`, `<app> comes back: the
-car no longer needs the screen`, `call on line <n>: started`.
+car no longer needs the screen`, `call on line <n>: started`, `phone wake: a
+number key ran in iDrive on the same screen; the manager aside`.

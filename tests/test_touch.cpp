@@ -3,6 +3,7 @@
  * (include/nbt/gui/touch_input.hpp). */
 #include "nbt/gui/touch_input.hpp"
 #include "nbt/touch/input.hpp"
+#include "touch_camera.hpp"
 
 #include <stdio.h>
 #include <string.h>
@@ -226,6 +227,16 @@ static int test_gestures(void) {
     CHECK(tracker.feed(at(1, 400, 200)).kind == TouchGesture::None);
     tracker.reset();
     CHECK(tracker.feed(at(3, 400, 200)).kind == TouchGesture::None);
+    /* poll(): fires Hold live without waiting for lift, and lift emits None. */
+    CHECK(tracker.feed(at(1, 200, 200), 1000, 1500).kind == TouchGesture::None);
+    int hx = 0, hy = 0;
+    uint64_t elapsed = 0;
+    CHECK(tracker.holding(hx, hy, 1500, elapsed) && hx == 200 && hy == 200 && elapsed == 500);
+    CHECK(tracker.poll(2499, 1500).kind == TouchGesture::None);
+    g = tracker.poll(2500, 1500);
+    CHECK(g.kind == TouchGesture::Hold && g.x == 200 && g.y == 200);
+    CHECK(tracker.poll(2600, 1500).kind == TouchGesture::None);
+    CHECK(tracker.feed(at(3, 200, 200), 2700, 1500).kind == TouchGesture::None);
     return 0;
 }
 
@@ -273,8 +284,41 @@ static int app_pointer() {
     return 0;
 }
 
+// The gesture camera's datagrams go on to iDrive (volume, next track), a finger never does.
+static int test_camera() {
+    const int probe = socket(AF_INET, SOCK_DGRAM, 0);
+    if (probe < 0) {
+        puts("touch-test: camera skipped (no sockets here)");
+        return 0;
+    }
+    close(probe);
+    const char *fault = touch_camera::fault();
+    if (fault) {
+        fprintf(stderr, "FAIL touch_camera: %s\n", fault);
+        return 1;
+    }
+    // Under an application without touch the address known from cars is taken, which is
+    // not this unit's: the manager itself still has its touches afterwards.
+    touch_camera::Unit unit;
+    nbt::gui::TouchSocket kept;
+    kept.setPort(unit.port());
+    CHECK(kept.own(true));
+    kept.keepOnly(true);
+    CHECK(unit.finger(kept) == 'm');
+    CHECK(kept.own(false));
+    nbt::gui::TouchSocket early;
+    early.setPort(unit.port());
+    CHECK(early.own(true));
+    early.keepOnly(true);
+    CHECK(unit.gesture(early) == 'm');
+    (void)unit.gesture(early); // iDrive's, given a route to that address
+    early.keepOnly(false);
+    CHECK(early.owned() && unit.finger(early) == 'm');
+    return 0;
+}
+
 int main(void) {
-    if (test_frames() || test_four_corners() || test_gestures() || app_pointer()) {
+    if (test_camera() || test_frames() || test_four_corners() || test_gestures() || app_pointer()) {
         return 1;
     }
     puts("touch-test: OK");

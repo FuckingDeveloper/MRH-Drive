@@ -15,8 +15,12 @@ namespace plugin {
 struct CaptureDiagLogState {
     uint32_t cursor;
     bool initialized;
-    unsigned logFile; /* nbt_log_file() when the context was last logged */
-    uint64_t mediaMs, keyMs;
+    unsigned logFile;        /* nbt_log_file() when the context was last logged */
+    uint64_t mediaMs, keyMs; /* the last Bluetooth media update, the last key for iDrive */
+    /* Of those keys (NBT_CAPTURE_NATIVE_*; an older shim classes none): the last
+     * press of MENU or a mode key, the last key that may have chosen a screen (a
+     * number key, the centre stack's source keys), the last number key pressed. */
+    uint64_t modeMs, maybeMs, pressMs;
     bool live; /* the last poll read the shim's ring: its keys are known */
 };
 
@@ -68,6 +72,11 @@ inline void captureDiagSink(const nbt_capture_diag_slot *slot, void *user) {
                                             "not sent: no envelope in time"};
         snprintf(held, sizeof(held), " slot %u %s", static_cast<unsigned>(slot->flags),
                  kWhat[slot->detail < 5u ? slot->detail : 0u]);
+    } else if (slot->fblock == NBT_CAPTURE_FBLOCK_CENTER_STACK && slot->detail &&
+               (slot->kind == NBT_CAPTURE_DIAG_OBSERVE ||
+                slot->kind == NBT_CAPTURE_DIAG_SUPPRESS)) {
+        snprintf(held, sizeof(held), " key %u %s", static_cast<unsigned>(slot->detail >> 4),
+                 (slot->detail & 15u) == 2u ? "pressed" : "touched");
     } else if (slot->kind == NBT_CAPTURE_DIAG_BACK || slot->kind == NBT_CAPTURE_DIAG_OPTION) {
         snprintf(held, sizeof(held), " %s",
                  slot->detail == NBT_CAPTURE_BACK_KEPT ? "press held"
@@ -89,6 +98,15 @@ inline void captureDiagEvent(const nbt_capture_diag_slot *slot, void *user) {
         state.mediaMs = slot->timestamp_ms;
     } else if (slot->kind == NBT_CAPTURE_DIAG_NATIVE_KEY) {
         state.keyMs = slot->timestamp_ms;
+        if (slot->detail == NBT_CAPTURE_NATIVE_MODE) {
+            state.modeMs = slot->timestamp_ms;
+        } else if (slot->detail == NBT_CAPTURE_NATIVE_FAVOURITE ||
+                   slot->detail == NBT_CAPTURE_NATIVE_SOURCE) {
+            state.maybeMs = slot->timestamp_ms;
+            if (slot->detail == NBT_CAPTURE_NATIVE_FAVOURITE) {
+                state.pressMs = slot->timestamp_ms;
+            }
+        }
     } else if (nbt_log_enabled()) {
         captureDiagSink(slot, NULL);
     }
@@ -97,8 +115,7 @@ inline void captureDiagEvent(const nbt_capture_diag_slot *slot, void *user) {
 inline void pollCaptureDiag(CaptureDiagLogState &state) {
     nbt_capture_diag_shm snap;
     if (nbt_capture_diag_read(NBT_CAPTURE_DIAG_PATH, &snap) != 0) {
-        state.mediaMs = 0;
-        state.keyMs = 0;
+        state.mediaMs = state.keyMs = state.modeMs = state.maybeMs = state.pressMs = 0;
         state.live = false;
         return;
     }

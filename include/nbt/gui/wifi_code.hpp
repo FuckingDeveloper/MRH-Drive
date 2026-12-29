@@ -16,7 +16,9 @@ static const size_t kWifiPassMax = 63;
  * backslash. Clears `out` on failure. */
 core::Status wifiCodeText(const char *ssid, const char *pass, core::Span<char> out);
 
-/* 1..32 printable ASCII for the name, 8..63 for the WPA2 passphrase. */
+/* The name: 1..32 bytes of printable ASCII or well-formed UTF-8 ("BMW Müller": the worker
+ * passes on what the car is called), no control character. The WPA2 passphrase: 8..63
+ * printable ASCII. */
 bool wifiSsidValid(const char *ssid);
 bool wifiPassValid(const char *pass);
 

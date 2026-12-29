@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "nbt/gui/status_update.hpp"
+#include "nbt/gui/app_icons.hpp"
 #include "nbt/gui/batch_ui.hpp"
 #include "nbt/gui/reply_parser.hpp"
 #include "nbt/gui/view_builder.hpp"
@@ -72,40 +73,45 @@ void receivingUpdate(UiController &ui, const WorkerStatus &s) {
         ui.review = s;
         ui.installStep = NBT_STEP_DECOMPRESS;
         ui.stepPercent = 0;
-        textf(ui.message, sizeof(ui.message), T_INSTALLING_APP, s.app, s.proposed);
+        textf(ui.message, sizeof(ui.message), T_INSTALLING_APP, appDisplayName(s.app), s.proposed);
         ui.detail[0] = 0;
         return;
     }
     if (s.state == W_FAILED) {
+        // No CANCEL: the worker is done with it, and the phone's next package
+        // may be on its way already.
         result(ui, T_UPLOAD_REJECTED, s.message);
-        ui.queued = R_CANCEL;
         return;
     }
     ui.showResult(text(T_UPLOAD_INTERRUPTED), ""); // the phone stopped sending it
 }
+/* Screens a phone's package takes over. */
+bool givesWay(const UiController &ui) {
+    return ui.screen == Apps || ui.screen == Waiting || ui.screen == Settings ||
+           ui.screen == Choice || (ui.screen == Result && ui.resultPolled);
+}
 } // namespace
+bool packageWaits(const UiController &ui, const WorkerStatus &s) {
+    return (batchReviewStatus(s) && !ui.inBatch()) || s.state == W_RECEIVING ||
+           (s.state == W_VERIFIED && s.app[0] && !ReplyParser::samePackage(s, ui.review));
+}
 bool runPending(const UiController &ui) {
     return ui.review.runTotal && ui.review.runIndex < ui.review.runTotal;
 }
 void updateUiStatus(UiController &ui) {
     const WorkerStatus &s = ui.status;
-    if ((ui.screen == Apps || ui.screen == Waiting || ui.screen == Settings ||
-         ui.screen == Choice) &&
-        batchReviewStatus(s)) {
+    if (givesWay(ui) && batchReviewStatus(s)) {
         enterBatchReview(ui, s);
         return;
     }
-    if ((ui.screen == Apps || ui.screen == Waiting || ui.screen == Settings ||
-         ui.screen == Choice) &&
-        s.state == W_VERIFIED && s.app[0]) {
+    if (givesWay(ui) && s.state == W_VERIFIED && s.app[0]) {
         strcpy(ui.app, s.app);
         ui.review = s;
         ui.go(Review);
         return;
     }
-    // A run's next package follows its result without a push.
-    if ((ui.screen == Apps || ui.screen == Waiting || ui.screen == Pairing ||
-         ui.screen == Settings || ui.screen == Choice || (ui.screen == Result && runPending(ui))) &&
+    // Over a result too: a run's next package, or one sent right after pairing.
+    if ((givesWay(ui) || ui.screen == Pairing || (ui.screen == Result && runPending(ui))) &&
         s.state == W_RECEIVING) {
         startReceiving(ui);
         return;
@@ -121,15 +127,22 @@ void updateUiStatus(UiController &ui) {
         if (!ui.stopping) {
             return;
         }
-        if (s.state == W_FAILED) {
-            if (ui.screen == Settings || stopShown) {
-                textf(ui.message, sizeof(ui.message), T_CANNOT_STOP, ui.target);
-            }
-        } else if (!strcmp(s.message, "Application stopped")) {
+        // The worker's state is not the stop's: it stays Failed after a rejected
+        // package until the next session, and a stop that goes well sets only
+        // the message (Worker::stop). So the stop's own words first; Failed
+        // with any other message is its failure ("cannot stop application").
+        if (!strcmp(s.message, "Application stopped")) {
             if (ui.screen == Settings) {
-                textf(ui.message, sizeof(ui.message), T_APP_STOPPED, ui.target);
+                char toast[kTextMax + 1];
+                textf(toast, sizeof(toast), T_APP_STOPPED, appDisplayName(ui.target));
+                ui.message[0] = 0;
+                ui.showToast(toast);
             } else if (stopShown) {
                 ui.message[0] = 0; // on the menu, its row no longer says "running"
+            }
+        } else if (s.state == W_FAILED && strcmp(s.message, "Stopping application")) {
+            if (ui.screen == Settings || stopShown) {
+                textf(ui.message, sizeof(ui.message), T_CANNOT_STOP, appDisplayName(ui.target));
             }
         } else {
             return;
@@ -197,7 +210,9 @@ void updateUiStatus(UiController &ui) {
         }
         if (s.state == W_INSTALLED && ours) {
             if (strcmp(s.app, "manager")) {
-                ui.showResult(text(T_UPDATE_INSTALLED), s.installed);
+                ui.showResult(text(ui.review.installed[0] ? T_UPDATE_INSTALLED : T_W_APP_INSTALLED),
+                              s.installed);
+                ui.resultInstalled = true;
             } else { // "NBT Manager <version> starts in a moment": the GUI ends then
                 char why[sizeof(ui.detail)];
                 workerText(why, sizeof(why), s.message);

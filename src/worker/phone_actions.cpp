@@ -2,6 +2,7 @@
 #include "nbt/worker/phone_actions.hpp"
 #include "nbt/app_remove.h"
 #include "nbt/crypto/ec_public_key.hpp"
+#include "nbt/gui/phone_wake.hpp"
 #include "nbt/util.h"
 #include "nbt/worker/phone_auth.hpp"
 #include "nbt/worker/worker.hpp"
@@ -220,7 +221,11 @@ int PhoneActions::status(const char *key, uint64_t now, const char *bssid, const
     const char *message = result_[0] ? resultMessage_ : state.message;
     const UpdateBatch &batch = state.batch;
     char batchMessage[sizeof(state.message) + 16];
-    if (!result_[0] && batch.phase == BatchPhase::Receiving && !batch.uploading && batch.received) {
+    if (!result_[0] && state.patchRefused) {
+        code = "full"; // the patch it sent is of no use here
+        message = kSendFullPackage;
+    } else if (!result_[0] && batch.phase == BatchPhase::Receiving && !batch.uploading &&
+               batch.received) {
         code = state.state == State::Failed ? "failed" : "staged"; // kept, or left out
     } else if (!result_[0] && batch.phase == BatchPhase::Installing) {
         // One install after the other: "installing" until the batch's end.
@@ -244,6 +249,9 @@ int PhoneActions::status(const char *key, uint64_t now, const char *bssid, const
         } else if (state.ended == Ended::Expired) {
             code = "expired";
         }
+    }
+    if (!result_[0] && !strcmp(code, "installed") && !strcmp(state.app, "manager")) {
+        (void)gui::flagRecordSet(gui::updateToldPath()); // the GUI waits for this to end
     }
     if (!strcmp(code, "pairing") || !strcmp(code, "removal") || !strcmp(code, "key") ||
         !strcmp(code, "unkey")) {

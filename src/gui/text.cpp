@@ -4,40 +4,33 @@
 namespace nbt {
 namespace gui {
 
-static bool russian;
-static const char *const ru[] = {
-#include "text_ru.inc"
-};
-static_assert(sizeof(ru) / sizeof(*ru) == kTextCount, "Russian catalog");
-static_assert(model::kLanguageCount == ui::kLanguages + 1 &&
+static_assert(model::kLanguageCount == ui::kLanguages &&
                   static_cast<int>(model::LangZh) == ui::kChinese &&
-                  static_cast<int>(model::LangJa) == ui::kJapanese,
+                  static_cast<int>(model::LangJa) == ui::kJapanese &&
+                  static_cast<int>(model::LangRu) == ui::kRussian &&
+                  static_cast<int>(model::LangZhTw) == ui::kChineseTaiwan,
               "model::Language follows nbt::ui::Language");
 
 model::Language currentLanguage() {
-    return russian ? model::LangRu : static_cast<model::Language>(ui::language());
+    return static_cast<model::Language>(ui::language());
 }
 
 void setCurrentLanguage(model::Language language) {
     if (model::languageCode(language)) {
-        russian = language == model::LangRu;
-        ui::set_language(russian ? ui::kEnglish : static_cast<ui::Language>(language));
+        ui::set_language(static_cast<ui::Language>(language));
     }
 }
 
 const char *text(TextId id) {
-    return textIn(currentLanguage(), id);
+    return tr(id);
 }
 
 const char *textIn(model::Language language, TextId id) {
-    if (language == model::LangRu && static_cast<unsigned>(id) < kTextCount) {
-        return ru[id];
-    }
     return ui::text_in(kTexts, static_cast<unsigned>(id), static_cast<ui::Language>(language));
 }
 
 void textf(char *out, size_t size, TextId id, const char *a, const char *b) {
-    ui::textf(out, size, text(id), a, b);
+    ui::textf(out, size, tr(id), a, b);
 }
 
 void utf8TrimEnd(char *s) {

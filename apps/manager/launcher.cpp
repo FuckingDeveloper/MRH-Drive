@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "nbt/app_provision.h"
+#include "nbt/display/kd_probe.hpp"
+#include "nbt/display/screen_check.hpp"
 #include "nbt/fs.h"
 #include "nbt/launcher/capture_selftest.hpp"
+#include "nbt/launcher/display_gate.hpp"
 #include "nbt/launcher/door.hpp"
 #include "nbt/launcher/hmi_restart.hpp"
+#include "nbt/launcher/idrive_watch.hpp"
+#include "nbt/launcher/phone_pair.hpp"
 #include "nbt/launcher/plugin_status.hpp"
 #include "nbt/launcher/shim_trial.hpp"
 #include "nbt/log.h"
@@ -11,6 +16,8 @@
 #include "nbt/manager_receive.h"
 #include "nbt/manager_refresh.h"
 #include "nbt/manager_supervisor.h"
+#include "nbt/platform/build.hpp"
+#include "nbt/platform/unit.hpp"
 #include "nbt/storage/capture_install.hpp"
 #include "nbt/util.h"
 #include "nbt/worker/shortcut_dispatch.hpp"
@@ -23,10 +30,11 @@
 
 namespace {
 
-/* iDrive's plugin folder and starter.cfg; 1 when a test left them unset. */
+/* iDrive's plugin folder and starter.cfg (NULL where the unit has no capture
+ * shim); 1 when a test left them unset. */
 int capturePaths(const char **hmi, const char **starterCfg) {
-    *hmi = "/opt/hmi/ID5/data/ro";
-    *starterCfg = "/opt/sys/etc/starter.cfg";
+    *hmi = nbt::platform::unit().hmiRoot;
+    *starterCfg = nbt::platform::unit().starterCfg;
 #ifdef NBT_TESTING
     *hmi = getenv("NBT_TEST_HMI_ROOT");
     *starterCfg = getenv("NBT_TEST_STARTER_CFG");
@@ -41,6 +49,14 @@ int capturePaths(const char **hmi, const char **starterCfg) {
 
 int main(int argc, char **argv) {
     const char *root = "/var/opt/nbt-manager";
+#ifdef NBT_TESTING
+    if (!nbt::platform::selectUnitFromEnvironment()) {
+        return 2;
+    }
+    if (getenv("NBT_TEST_MANAGER_ROOT")) {
+        root = getenv("NBT_TEST_MANAGER_ROOT");
+    }
+#endif
     nbt_fs fs;
     char error[160];
     int bootstrap = argc == 6 && !strcmp(argv[1], "--bootstrap-manager");
@@ -77,8 +93,42 @@ int main(int argc, char **argv) {
         if (capturePaths(&hmi, &starterCfg)) {
             return 1;
         }
-        return nbt::launcher::pluginStatusReport(hmi, stdout);
+        return nbt::launcher::pluginStatusReport(root, hmi, stdout);
     }
+#if !defined(NBT_ENTRYNAV2)
+    /* --watch-idrive: the plugin's, as iDrive starts (src/launcher/idrive_watch.cpp). */
+    if (argc == 2 && !strcmp(argv[1], "--watch-idrive")) {
+        return nbt::launcher::watchIdriveMain(root);
+    }
+#endif
+#if NBT_WAL_CODE
+    /* --display-probe [options]: the original NBT's display stack, read-only unless asked
+     * (src/display/kd_probe.cpp, docs/original-nbt.md); the installer's Display test runs it.
+     * Not in NBT Evo's launcher, which answers 2 as for any unknown verb. */
+    if (argc >= 2 && !strcmp(argv[1], "--display-probe")) {
+        return nbt::display::displayProbeMain(argc - 2, argv + 2, stdout);
+    }
+    /* --screen-check: whether a camera or a video is on the screen, for the plugin's
+     * open from the phone (src/display/wal_check.cpp). */
+    if (argc == 2 && !strcmp(argv[1], "--screen-check")) {
+        return nbt::display::screenCheckMain(stdout);
+    }
+    /* --display-status|--display-enable|--display-disable|--display-retry: whether the GUI
+     * uses the car screen, the installer's switch (src/launcher/display_gate.cpp). */
+    if (argc == 2 && nbt::launcher::isDisplayVerb(argv[1])) {
+        return nbt::launcher::displayVerb(argv[1], root, stdout);
+    }
+#endif
+#if !NBT_EVO_ONLY
+    /* --pair-phone usb|wifi [--timeout S], --pair-phone-answer <id> yes|no: pairing a phone
+     * with the installer showing what the car's screen would (src/launcher/phone_pair.cpp). */
+    if (argc >= 2 && !strcmp(argv[1], "--pair-phone")) {
+        return nbt::launcher::pairPhoneMain(argc - 2, argv + 2, stdout);
+    }
+    if (argc >= 2 && !strcmp(argv[1], "--pair-phone-answer")) {
+        return nbt::launcher::pairPhoneAnswer(argc - 2, argv + 2, stdout);
+    }
+#endif
     /* --capture-selftest <shim> <dir>: the install's live test of the capture
      * shim (src/launcher/capture_selftest.cpp), run in a child process. */
     if (argc == 4 && !strcmp(argv[1], "--capture-selftest")) {
@@ -97,9 +147,10 @@ int main(int argc, char **argv) {
     const int autostart = argc == 2 && !strcmp(argv[1], "--autostart");
     const unsigned shortcut = argc == 2 ? nbt::worker::shortcutSlot(argv[1]) : 0;
     const bool returnApp = argc == 2 && !strcmp(argv[1], "--return-app");
+    const bool stopAll = argc == 2 && !strcmp(argv[1], "--stop-all");
     if (!(argc == 2 && !strcmp(argv[1], "--open")) && !(argc == 2 && !strcmp(argv[1], "--door")) &&
-        !autostart && !shortcut && !returnApp && !transfer && !bootstrap && !provision &&
-        !refresh && !removeCapture && !tryShim && !shimCheck && !shimSwitch) {
+        !autostart && !shortcut && !returnApp && !stopAll && !transfer && !bootstrap &&
+        !provision && !refresh && !removeCapture && !tryShim && !shimCheck && !shimSwitch) {
         return 2;
     }
     /* --provision-app <app> <compat> <key-size> <package-size> <package-sha256> */
@@ -143,6 +194,9 @@ int main(int argc, char **argv) {
     if (nbt_fs_init(&fs, root, error, sizeof(error))) {
         fprintf(stderr, "nbt-manager-launcher: %s\n", error);
         return 1;
+    }
+    if (stopAll) {
+        return nbt::launcher::stopAll(&fs, stdout);
     }
     if (tryShim || shimCheck || shimSwitch) {
         const char *hmi = NULL, *starterCfg = NULL;

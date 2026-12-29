@@ -5,6 +5,8 @@
 #include "nbt/gui/gamepad_input.hpp"
 #include "nbt/gui/ui_controller.hpp"
 #include "nbt/gui/view_builder.hpp"
+#include "nbt/platform/build.hpp"
+#include "nbt/platform/unit.hpp"
 
 #include <string.h>
 
@@ -53,7 +55,16 @@ void gamepadTest(const StatusFacts &f, UiView &v) {
         percents(v, T_RIGHT_STICK, s.rx, 32767, s.ry, 32767);
         percents(v, T_TRIGGERS, s.lt, 65535, s.rt, 65535);
     }
-    line(v, text(T_BACK_LEAVES));
+    textf(v.hint, sizeof(v.hint), T_BACK_LEAVES);
+    v.padConnected = s.connected != 0;
+    v.padLx = static_cast<int8_t>(s.lx * 100L / 32767L);
+    v.padLy = static_cast<int8_t>(s.ly * 100L / 32767L);
+    v.padRx = static_cast<int8_t>(s.rx * 100L / 32767L);
+    v.padRy = static_cast<int8_t>(s.ry * 100L / 32767L);
+    v.padLt = static_cast<uint8_t>(s.lt * 100UL / 65535UL);
+    v.padRt = static_cast<uint8_t>(s.rt * 100UL / 65535UL);
+    v.padButtons = static_cast<uint16_t>(s.buttons & 0x7fffu);
+    v.padFamily = static_cast<uint8_t>(f.padFamily);
 }
 
 } // namespace
@@ -93,6 +104,11 @@ void gatherStatus(UiController &ui, const CaptureWatch &capture, const GamepadIn
     StatusFacts &f = ui.facts;
     ViewBuilder::formatText(ui.captureNote, sizeof(ui.captureNote), "%s", capture.note());
     textf(f.keys, sizeof(f.keys), T_KEYS, capture.describe());
+#if !NBT_EVO_ONLY // NBT EVO's car build stays as it was
+    if (!platform::unit().starterCfg) {
+        f.keys[0] = 0; // no capture shim on this unit: no line for it
+    }
+#endif
     textf(f.controller, sizeof(f.controller), T_CONTROLLER,
           text(controllerInput ? T_CONTROLLER_MOST : T_CONTROLLER_NONE));
     const gamepad::Service::Report report = gamepad.report();
@@ -141,7 +157,14 @@ void statusView(const UiController &ui, UiView &v) {
         return;
     }
     textf(v.title, sizeof(v.title), T_STATUS);
+#if !NBT_EVO_ONLY // NBT EVO's car build stays as it was
+    // None on a unit with no capture shim.
+    if (f.keys[0]) {
+        line(v, f.keys);
+    }
+#else
     line(v, f.keys);
+#endif
     line(v, f.controller);
     line(v, f.pad);
     if (f.pad2[0]) {
@@ -153,6 +176,11 @@ void statusView(const UiController &ui, UiView &v) {
     char shown[kTextMax + 1];
     textf(shown, sizeof(shown), T_LAST_ERROR, f.lastError[0] ? f.lastError : text(T_NO_ERROR));
     line(v, shown);
+    v.statusOk[0] = strstr(f.keys, text(T_KEYS_KEPT)) != NULL;
+    v.statusOk[1] = strstr(f.controller, text(T_CONTROLLER_MOST)) != NULL;
+    v.statusOk[2] = f.padState.connected != 0;
+    v.statusOk[3] = !f.lastError[0];
+    ViewBuilder::formatText(v.statusVersion, sizeof(v.statusVersion), "%s", ui.version);
     textf(v.items[v.itemCount++], sizeof(v.items[0]), T_TEST_GAMEPAD);
 }
 

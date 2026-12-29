@@ -2,6 +2,7 @@
 #include "nbt/lifecycle/transactions.hpp"
 
 #include "nbt/core/fault.hpp"
+#include "nbt/lifecycle/patch_upload.hpp"
 #include "nbt/lifecycle/transaction_journal.hpp"
 #include "nbt/model/installed_record.hpp"
 #include "nbt/signers.h"
@@ -24,8 +25,9 @@ using nbt::model::InstalledRecord;
 // An update is signed by the key that signed the application's first package
 // (nbt/signers.h): the apps key bundled with the manager, or the developer key
 // its profile names. The profile also fixes the application's compatibility id.
-int verifyUploadFd(nbt_fs *fs, const char *app, int upload, nbt_package *package, char *error,
-                   unsigned errorSize) {
+// A patch of the installed version fills `patch` too (segments 0: none).
+int verifyUploadFd(nbt_fs *fs, const char *app, int upload, nbt_package *package,
+                   nbt::package::Patch *patch, char *error, unsigned errorSize) {
     char compat[NBT_ID_MAX + 1], signer[NBT_SIGNER_MAX + 1];
     if (InstalledRecord::profileRead(fs, app, compat, signer)) {
         return TransactionJournal::errorOut(error, errorSize, "invalid application profile");
@@ -36,7 +38,21 @@ int verifyUploadFd(nbt_fs *fs, const char *app, int upload, nbt_package *package
                                             signer[0] ? "signing key removed from this car"
                                                       : "no apps key in this manager");
     }
-    const bool ok = !nbt_package_verify(upload, key, app, compat, package, error, errorSize);
+    bool ok = true;
+    memset(patch, 0, sizeof(*patch));
+    if (nbt::package::isPatch(upload)) {
+        nbt::core::Result<nbt::package::Patch> checked =
+            nbt::lifecycle::verifyPatchUpload(fs, app, compat, upload, key);
+        ok = checked.ok();
+        if (ok) {
+            *patch = checked.value();
+            *package = patch->target;
+        } else {
+            (void)TransactionJournal::errorOut(error, errorSize, checked.status().message());
+        }
+    } else {
+        ok = !nbt_package_verify(upload, key, app, compat, package, error, errorSize);
+    }
     close(key);
     if (!ok) {
         return -1;
@@ -78,7 +94,8 @@ int beginLocked(nbt_fs *fs, const char *app, const unsigned char approvedHash[32
     if (upload < 0) {
         return TransactionJournal::errorOut(error, errorSize, "no staged package");
     }
-    if (verifyUploadFd(fs, app, upload, package, error, errorSize)) {
+    nbt::package::Patch patch;
+    if (verifyUploadFd(fs, app, upload, package, &patch, error, errorSize)) {
         close(upload);
         return -1;
     }
@@ -91,11 +108,12 @@ int beginLocked(nbt_fs *fs, const char *app, const unsigned char approvedHash[32
     // the highest sequence installed.
     // The asset archive's entries each take a block at most once extracted
     // (one 512-byte header each, NBT_ASSETS_MAX at most).
-    const uint64_t entries =
-        package->assets_size / 512 < NBT_ASSETS_MAX ? package->assets_size / 512 : NBT_ASSETS_MAX;
+    const bool keeps = package->assets_kept != 0; // they stay where they are
+    const uint64_t archive = keeps ? 0 : package->assets_size;
+    const uint64_t entries = archive / 512 < NBT_ASSETS_MAX ? archive / 512 : NBT_ASSETS_MAX;
     if (statvfs(fs->root, &space) || !space.f_frsize ||
-        space.f_bavail < (package->payload_size / space.f_frsize + 2) +
-                             (package->assets_size / space.f_frsize + entries)) {
+        space.f_bavail <
+            (package->payload_size / space.f_frsize + 2) + (archive / space.f_frsize + entries)) {
         close(upload);
         return TransactionJournal::errorOut(error, errorSize, "insufficient staging space");
     }
@@ -109,7 +127,8 @@ int beginLocked(nbt_fs *fs, const char *app, const unsigned char approvedHash[32
         return TransactionJournal::errorOut(error, errorSize, "invalid payload digest");
     }
     if (nbt_fs_random_tx(journal.txMutable()) || nbt_fs_create_tx(fs, app, journal.tx()) ||
-        InstalledRecord::copyCandidate(fs, app, journal.tx(), upload, package)) {
+        InstalledRecord::copyCandidate(fs, app, journal.tx(), upload, package,
+                                       patch.segments ? &patch : NULL)) {
         close(upload);
         (void)nbt_fs_assets_remove(fs, NBT_FS_ASSETS_CANDIDATE, app, journal.tx());
         return TransactionJournal::errorOut(error, errorSize, "cannot stage executable");
@@ -121,7 +140,7 @@ int beginLocked(nbt_fs *fs, const char *app, const unsigned char approvedHash[32
     }
     NBT_FAULT_POINT("NBT_TEST_FAULT", "prepared");
     if (nbt_fs_rename(fs, NBT_FS_ACTIVE, NBT_FS_BACKUP, app, journal.tx()) ||
-        (oldRecord.assets[0] &&
+        (oldRecord.assets[0] && !keeps &&
          nbt_fs_assets_move(fs, NBT_FS_ASSETS, NBT_FS_ASSETS_BACKUP, app, journal.tx())) ||
         nbt_fs_barrier(fs, app, journal.tx())) {
         return TransactionJournal::errorOut(error, errorSize, "cannot retain previous executable");
@@ -132,7 +151,7 @@ int beginLocked(nbt_fs *fs, const char *app, const unsigned char approvedHash[32
     }
     NBT_FAULT_POINT("NBT_TEST_FAULT", "backed-up");
     if (nbt_fs_rename(fs, NBT_FS_CANDIDATE, NBT_FS_ACTIVE, app, journal.tx()) ||
-        (package->assets_size &&
+        (archive &&
          nbt_fs_assets_move(fs, NBT_FS_ASSETS_CANDIDATE, NBT_FS_ASSETS, app, journal.tx())) ||
         nbt_fs_barrier(fs, app, journal.tx())) {
         return TransactionJournal::errorOut(error, errorSize, "cannot install executable");
@@ -173,7 +192,15 @@ int nbt_tx_verify(nbt_fs *fs, const char *app, nbt_package *package, char *error
     if (upload < 0) {
         return TransactionJournal::errorOut(error, error_size, "no staged package");
     }
-    const int result = verifyUploadFd(fs, app, upload, package, error, error_size);
+    nbt::package::Patch patch;
+    int result = verifyUploadFd(fs, app, upload, package, &patch, error, error_size);
+    if (!result && patch.segments) { // tried whole before the driver is asked
+        const nbt::core::Status tried =
+            nbt::lifecycle::applyPatchUpload(fs, app, upload, patch, -1);
+        if (!tried.ok()) {
+            result = TransactionJournal::errorOut(error, error_size, tried.message());
+        }
+    }
     close(upload);
     return result;
 }
@@ -191,107 +218,3 @@ int nbt_tx_begin(nbt_fs *fs, const char *app, const unsigned char approved_hash[
     }
     return result;
 }
-
-namespace nbt {
-namespace lifecycle {
-namespace {
-
-core::Status operationFailed(const char *message) {
-    return core::Status::error(errno ? errno : EIO, message);
-}
-
-} // namespace
-
-core::Result<storage::AppTxLock> AppTransactions::lock(const storage::ManagedRoot &root,
-                                                       const char *app) {
-    core::Result<core::UniqueFd> fd = root.open(NBT_FS_LOCK, app, NULL, NBT_FS_OPEN_LOCK);
-    if (!fd.ok()) {
-        return core::Result<storage::AppTxLock>::failure(fd.status());
-    }
-    return storage::AppTxLock::acquire(std::move(fd.value()));
-}
-
-core::Result<nbt_installed> AppTransactions::installed(const storage::ManagedRoot &root,
-                                                       const char *app) {
-    nbt_installed record;
-    memset(&record, 0, sizeof(record));
-    if (!root.valid() || nbt_tx_installed(const_cast<nbt_fs *>(root.legacy()), app, &record)) {
-        return core::Result<nbt_installed>::failure(
-            operationFailed("installed record load failed"));
-    }
-    return core::Result<nbt_installed>::success(record);
-}
-
-core::Status AppTransactions::verify(const storage::AppTxLock &lock,
-                                     const storage::ManagedRoot &root, const char *app,
-                                     nbt_package *package) {
-    (void)&lock;
-    char error[256];
-    if (!root.valid() || !package) {
-        return core::Status::error(EINVAL, "invalid transaction arguments");
-    }
-    if (nbt_tx_verify(const_cast<nbt_fs *>(root.legacy()), app, package, error, sizeof(error))) {
-        return operationFailed("package verification failed");
-    }
-    return core::Status();
-}
-
-core::Status AppTransactions::begin(const storage::AppTxLock &lock,
-                                    const storage::ManagedRoot &root, const char *app,
-                                    const unsigned char approvedHash[32], nbt_package *package) {
-    (void)&lock;
-    char error[256];
-    if (!root.valid() || !approvedHash || !package) {
-        return core::Status::error(EINVAL, "invalid transaction arguments");
-    }
-    if (nbt_tx_begin(const_cast<nbt_fs *>(root.legacy()), app, approvedHash, package, error,
-                     sizeof(error))) {
-        return operationFailed("application transaction failed");
-    }
-    return core::Status();
-}
-
-core::Status AppTransactions::confirm(const storage::AppTxLock &lock,
-                                      const storage::ManagedRoot &root, const char *app) {
-    (void)&lock;
-    char error[256];
-    if (!root.valid() ||
-        nbt_tx_confirm(const_cast<nbt_fs *>(root.legacy()), app, error, sizeof(error))) {
-        return operationFailed("transaction confirmation failed");
-    }
-    return core::Status();
-}
-
-core::Status AppTransactions::recover(const storage::AppTxLock &lock,
-                                      const storage::ManagedRoot &root, const char *app) {
-    (void)&lock;
-    char error[256];
-    if (!root.valid() ||
-        nbt_tx_recover(const_cast<nbt_fs *>(root.legacy()), app, error, sizeof(error))) {
-        return operationFailed("transaction recovery failed");
-    }
-    return core::Status();
-}
-
-core::Result<nbt_bridge_requirement>
-AppTransactions::candidateBridge(const storage::AppTxLock &lock, const storage::ManagedRoot &root,
-                                 const char *app) {
-    (void)&lock;
-    nbt_bridge_requirement bridge;
-    memset(&bridge, 0, sizeof(bridge));
-    if (!root.valid() ||
-        nbt_tx_candidate_bridge(const_cast<nbt_fs *>(root.legacy()), app, &bridge)) {
-        return core::Result<nbt_bridge_requirement>::failure(
-            operationFailed("candidate bridge unavailable"));
-    }
-    return core::Result<nbt_bridge_requirement>::success(bridge);
-}
-
-#ifdef NBT_TESTING
-core::Status AppTransactions::parseJournalForTesting(core::Span<const char> text) {
-    return TransactionJournal::parseForTesting(text);
-}
-#endif
-
-} // namespace lifecycle
-} // namespace nbt

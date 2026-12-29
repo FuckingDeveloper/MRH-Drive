@@ -17,6 +17,15 @@ namespace plugin {
  * (gui::SignalFront). An application the manager opens over comes back once
  * it closed (nbt/gui/app_return.hpp). */
 enum PhoneStep { PhoneNothing, PhoneOpen, PhoneGiveUp, PhoneShowBare, PhoneAside, PhoneFront };
+/* NBT and EntryNav2 have no capture shim: iDrive takes the controller too, so a
+ * manager opened for the phone holds iDrive as the entry's does (nbt/gui/hmi_hold.hpp).
+ * One shown over iDrive's screen moved that screen with the knob, unseen; it still is
+ * when iDrive answers none of the hold's focus events. */
+#if defined(NBT_PLUGIN_ORIGINAL_NBT) || defined(NBT_ENTRYNAV2)
+const bool kKeysReachIdrive = true;
+#else
+const bool kKeysReachIdrive = false;
+#endif
 struct PhoneRuntime {
     bmw::PluginApp *app;
     uint64_t nextOrbit, nextOutside;
@@ -44,8 +53,10 @@ struct PhoneRuntime {
     /* Once a second, every 100 ms while probing, every 250 ms while a hold
      * runs. `hold`, `running`: the manager's hold and whether its GUI runs.
      * `heldApp`: the application of ours holding iDrive (its window on the
-     * panel), else NULL. */
-    PhoneStep poll(uint64_t now, const gui::HmiHold &hold, bool running, const char *heldApp);
+     * panel), else NULL. `pressMs`: the last number key press iDrive got
+     * (gui::PhoneShow), 0 none. */
+    PhoneStep poll(uint64_t now, const gui::HmiHold &hold, bool running, const char *heldApp,
+                   uint64_t pressMs);
     bool probing() const {
         return display.fd >= 0;
     }

@@ -2,7 +2,9 @@
 /* The panel's layer as LayerManagerControl prints it, for the phone wake's
  * display probe (plugin/phone_display.cpp; nbt/gui/phone_wake.hpp). */
 #include "nbt/gui/phone_wake.hpp"
+#include "nbt/platform/build.hpp"
 
+#include <ctype.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,7 +28,7 @@ int phoneRenderOthers(const char *output, int *others, int max) {
         if (end == p) {
             break;
         }
-        if (id == 256) {
+        if (id == NBT_HMI_SURFACE) {
             iDrive = true;
         } else if (id <= 0 || count == max) {
             return -1;
@@ -65,6 +67,31 @@ bool phoneSurfaceHidden(const char *output) {
     v += strspn(v, " \t");
     return v[0] == '0' && (v[1] < '0' || v[1] > '9');
 }
+
+#if NBT_WAL_CODE
+int phoneScreenCheck(const char *output, unsigned *window) {
+    *window = 0;
+    if (!output) {
+        return -1;
+    }
+    if (!strcmp(output, "SCREEN free\n")) {
+        return 1;
+    }
+    const char busy[] = "SCREEN busy 0x";
+    const size_t length = sizeof(busy) - 1;
+    if (strncmp(output, busy, length) || !isxdigit(static_cast<unsigned char>(output[length]))) {
+        return -1;
+    }
+    char *end = NULL;
+    errno = 0;
+    const unsigned long id = strtoul(output + length, &end, 16);
+    if (errno || id > 0xffffffffUL || strcmp(end, "\n")) {
+        return -1;
+    }
+    *window = static_cast<unsigned>(id);
+    return 0;
+}
+#endif
 
 } // namespace gui
 } // namespace nbt

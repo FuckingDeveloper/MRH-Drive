@@ -2,6 +2,7 @@
 #include "nbt/core/system.hpp"
 #include "nbt/gui/phone_wake.hpp"
 #include "nbt/log.h"
+#include "nbt/platform/unit.hpp"
 #include "nbt/storage/path_open.hpp"
 #include "nbt/util.h"
 #include "nbt/worker/daemon.hpp"
@@ -19,9 +20,13 @@ volatile sig_atomic_t doorStopping = 0;
 void stopDoor(int) {
     doorStopping = 1;
 }
+int stopped(const char *why) {
+    nbt_logf("door: not started: %s", why);
+    return 1;
+}
 } // namespace
 int doorMain(const char *rootPath, int argc, char **argv) {
-    const char *iface = "wfd0";
+    const char *iface = platform::unit().phoneWifi;
     unsigned port = 8081;
     int readyFd = -1;
     for (int i = 2; i < argc; i += 2) {
@@ -57,6 +62,8 @@ int doorMain(const char *rootPath, int argc, char **argv) {
     if (!root.initialize(rootPath).ok()) {
         return 1;
     }
+    // From here every early stop says why (the launcher only sees the exit status).
+    (void)nbt_log_open(root.legacy(), "door");
     char livePath[1024];
     snprintf(livePath, sizeof(livePath), "%s", gui::kDoorLivePath);
 #ifdef NBT_TESTING
@@ -68,62 +75,76 @@ int doorMain(const char *rootPath, int argc, char **argv) {
     core::UniqueFd lifetime(
         storage::SafePathOpen::lockNonBlocking(root.legacy(), NBT_FS_DOOR_LOCK, "manager"));
     if (!lifetime.valid()) {
-        return 1;
+        return stopped("another door holds the lock");
     }
     process::RealChildRunner children;
     process::RealHostControl hosts;
     Worker worker(root, children, hosts);
     WebServer web(worker);
     if (!web.initialize(true).ok()) {
-        return 1;
+        return stopped("web server setup failed");
     }
     gui::PhoneWake live;
     live.state = gui::WakeOpen;
     if (nbt_fs_random_tx(live.id)) {
-        return 1;
+        return stopped("no random id");
     }
     struct sigaction action;
     memset(&action, 0, sizeof(action));
     action.sa_handler = stopDoor;
     sigemptyset(&action.sa_mask);
     if (sigaction(SIGTERM, &action, NULL) || sigaction(SIGINT, &action, NULL)) {
-        return 1;
+        return stopped("signal setup failed");
     }
     action.sa_handler = SIG_IGN;
     if (sigaction(SIGPIPE, &action, NULL)) {
-        return 1;
+        return stopped("signal setup failed");
     }
     if (readyFd >= 0) {
         if (write(readyFd, "READY\n", 6) != 6 || close(readyFd)) {
-            return 1;
+            return stopped("ready pipe closed");
         }
     }
-    (void)nbt_log_open(root.legacy(), "door");
     // From boot, for phones and phone-started applications: its own MOST
-    // client, open only until the group is up (the worker has "wfd").
+    // client, open only until the group is up (the worker has "wfd"). Under
+    // Connection USB only / Off it is never registered; switching back to
+    // Automatic / Wi-Fi only registers it then. An access point (the original
+    // NBT) is iDrive's to switch: no MOST client, only its listener.
     WifiDirectController wfd;
     WifiDirectJob wfdJob(wfd);
     PhoneGroup group(wfdJob);
-    wfdJob.initialize("wfdboot");
-    bool closed = false;
+    // Group up or given up, or none on this unit: MOST client done for this session.
+    bool closed = !platform::unit().phoneGroup;
+    bool registered = false;
     uint64_t nextListen = 0, nextAlso = 0, nextLive = 0;
     while (!doorStopping) {
         core::Result<uint64_t> now = core::monotonicMs();
         if (!now.ok()) {
             return 1;
         }
-        group.poll(now.value(), iface, !closed);
+        const bool wifi = web.wifiAllowed(now.value());
+        if (!closed && wifi && !registered) {
+            wfdJob.initialize("wfdboot");
+            registered = true;
+        }
+        group.poll(now.value(), iface, !closed && wifi);
         if (!closed && (group.up() || group.gaveUp())) {
             wfdJob.shutdown(); // closes the MOST client; the group stays on
             closed = true;
+            registered = false;
+        } else if (!closed && !wifi && registered && !wfdJob.running()) {
+            wfdJob.shutdown(); // mode now forbids Wi-Fi: drop the MOST client
+            registered = false;
         }
-        if (!web.listening() && now.value() >= nextListen) {
+        if (web.wifiAllowed(now.value()) && !web.listening() && now.value() >= nextListen) {
             (void)web.listen(iface, port);
             nextListen = now.value() + 1000;
         }
         // The CarPlay hotspot too, once up: a phone wireless projection keeps on it.
-        if (strcmp(iface, "lo") && !web.listeningOn("uap0") && now.value() >= nextAlso) {
-            (void)web.listenAlso("uap0", port);
+        const char *also = platform::unit().phoneWifiAlso;
+        if (also && web.wifiAllowed(now.value()) && strcmp(iface, "lo") && !web.listeningOn(also) &&
+            now.value() >= nextAlso) {
+            (void)web.listenAlso(also, port);
             nextAlso = now.value() + 1000;
         }
         if (now.value() >= nextLive) {

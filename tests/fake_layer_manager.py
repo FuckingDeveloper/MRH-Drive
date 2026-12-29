@@ -8,12 +8,18 @@ manager's and the application's) and after how many `get surface` queries
 they exist. Each call is logged to NBT_FAKE_LM_LOG as "<ppid> <args>".
 NBT_FAKE_LM_HANG_S makes calls wait that long first (only those whose
 arguments start with NBT_FAKE_LM_HANG_ON, if set), as LayerManager answered
-nothing for 28 s after a boot on the car (dev79). In the state, `layer_hang_s`
+nothing for 28 s after a boot on the car (dev79); `hang_s` and `hang_on` in the
+state do the same from when a test writes them. In the state, `layer_hang_s`
 delays each `get layer`, `layer_fails` makes it answer nothing (status 1) and
 `unplaceable` lists surfaces a render order leaves out and `native` gives a
 surface's native surface (default 4242). `dump surface 256 to <file>` writes a
 1440x540 32-bit BMP, bottom row first, each row's bytes its row from the top
 modulo 200 plus one (`dump_fails`: status 1, no file).
+`linger_s` in the state (or NBT_FAKE_LM_LINGER_S) makes a call answer, close its output and end
+only that many seconds later: what the manager cannot see coming, as its read of the answer
+is over. Only calls whose arguments start with `linger_on` (NBT_FAKE_LM_LINGER_ON), if set, and
+with `linger_once` (a file's path) only the one call that removes that file. Each such call adds
+its pid to <state>.lingering.
 The output formats are those NBT-AAD parses on the car."""
 import json
 import os
@@ -29,19 +35,27 @@ with open(os.environ["NBT_FAKE_LM_LOG"], "a") as log:
 if os.environ.get("NBT_FAKE_LM_ENV_LOG"):
     with open(os.environ["NBT_FAKE_LM_ENV_LOG"], "a") as env_log:
         env_log.write("LD_PRELOAD=%s\n" % ("present" if "LD_PRELOAD" in os.environ else "absent"))
-if " ".join(args).startswith(os.environ.get("NBT_FAKE_LM_HANG_ON", "")):
-    time.sleep(float(os.environ.get("NBT_FAKE_LM_HANG_S", "0")))
+if " ".join(args).startswith(state.get("hang_on", os.environ.get("NBT_FAKE_LM_HANG_ON", ""))):
+    time.sleep(float(state.get("hang_s", os.environ.get("NBT_FAKE_LM_HANG_S", "0"))))
 print("unknown symbol: kdMain referenced from libKD.so.1", file=sys.stderr)
 if args[:2] == ["get", "layer"]:
     time.sleep(float(state.get("layer_hang_s", 0)))
     if state.get("layer_fails"):
         sys.exit(1)
 if args[:2] == ["get", "surface"]:
-    state["queries"] = state.get("queries", 0) + 1
+    # Counted beside the state: a query that wrote the state would put back the order it read
+    # over one a test wrote meanwhile (test_gui_leaves_android_auto_alone, CI, 25 Dec).
+    with open(state_path + ".queries", "ab") as count:
+        count.write(b".")
+        count.flush()
+        queries = os.fstat(count.fileno()).st_size
     bound = (int(args[2]) in state.get("windows", [1290, 1291])
-             and state["queries"] >= state.get("bound_after", 1))
+             and queries >= state.get("bound_after", 1))
     native = state.get("native", {}).get(args[2], 4242)  # a new window: another number
     print("surface %s:\n    - native surface:       %s" % (args[2], native if bound else 4294967295))
+elif args == ["get", "surfaces"]:  # the EntryNav2's: those with a window
+    listed = state.get("windows", [1290, 1291])
+    print("%d Surface(s):\n%s" % (len(listed), "".join("- Surface %d (0x%x)\n" % (i, i) for i in listed)))
 elif args == ["get", "screen", "0"]:
     print("screen 0 (0x0)\n---------------------------------------\n"
           "    - resolution:           x=1440, y=540")
@@ -66,9 +80,33 @@ elif args[:3] == ["dump", "surface", "256"] and args[3:4] == ["to"]:
 elif args[:2] == ["set", "surface"] and args[3] == "visibility":
     state["visible"][args[2]] = int(args[4])
 # Atomic, so a test reading the state never sees it half written. A query
-# that changed nothing leaves the file alone: a slow one would otherwise put
-# back the state it read over one a test wrote meanwhile.
-if args[:1] == ["set"] or args[:2] == ["get", "surface"]:
+# leaves the file alone: a slow one would otherwise put back the state it read
+# over one a test wrote meanwhile.
+if args[:1] == ["set"]:
     with open(state_path + ".next", "w") as handle:
         json.dump(state, handle)
     os.replace(state_path + ".next", state_path)
+
+
+def lingers():
+    if not " ".join(args).startswith(state.get("linger_on", os.environ.get("NBT_FAKE_LM_LINGER_ON", ""))):
+        return False
+    if "linger_once" not in state:
+        return True
+    try:
+        os.unlink(state["linger_once"])
+    except OSError:
+        return False
+    return True
+
+
+linger = float(state.get("linger_s", os.environ.get("NBT_FAKE_LM_LINGER_S", "0")))
+if linger > 0 and lingers():
+    with open(state_path + ".lingering", "a") as pids:
+        pids.write("%d\n" % os.getpid())
+    sys.stdout.flush()
+    sys.stderr.flush()
+    closed = os.open(os.devnull, os.O_WRONLY)  # the manager reads the end of the answer
+    os.dup2(closed, 1)
+    os.dup2(closed, 2)
+    time.sleep(linger)

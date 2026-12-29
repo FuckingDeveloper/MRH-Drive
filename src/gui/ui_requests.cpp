@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+#include "nbt/gui/app_icons.hpp"
 #include "nbt/gui/status_update.hpp"
 #include "nbt/gui/ui_controller.hpp"
 #include "nbt/gui/worker_channel.hpp"
@@ -29,7 +30,8 @@ int UiController::reply(const char *replyText, uint64_t nowMs) {
     const int kind = outstanding;
     outstanding = R_NONE;
     if (kind >= R_PHONE_STATUS) {
-        return phoneReply(*this, kind, replyText, nowMs);
+        const int taken = phoneReply(*this, kind, replyText, nowMs);
+        return taken < 0 && !fatal ? protocolError(kind) : taken;
     }
     switch (kind) {
     case R_LIST:
@@ -40,8 +42,17 @@ int UiController::reply(const char *replyText, uint64_t nowMs) {
         if (ReplyParser::parseApps(*this, replyText)) {
             break;
         }
+        appIconsRefresh();
         appMenu.reconcile(*this);
+        hiddenDue = appCount == kAppsMax;
         queued = R_RUNNING;
+        if (startAfterList && !strcmp(launching, target)) { // Open on an install's result
+            const size_t i = appIndex(target);
+            queued = i < appCount ? R_START : R_RUNNING; // on the list now: started
+            focus = i < appCount ? appMenu.positionOf(i, appCount) : focus;
+            launching[0] = i < appCount ? launching[0] : 0;
+        }
+        startAfterList = false;
         return 0;
     case R_RUNNING:
         if (ReplyParser::isError(replyText)) {
@@ -62,6 +73,10 @@ int UiController::reply(const char *replyText, uint64_t nowMs) {
         if (focus >= itemCount()) {
             focus = itemCount() - 1;
         }
+        if (listStale && !queued && nowMs >= listReloadMs) { // installed since the last LIST
+            listReloadMs = nowMs <= UINT64_MAX - kStaleListMs ? nowMs + kStaleListMs : nowMs;
+            queued = R_LIST;
+        }
         if (screen == Apps && !queued && !holding) {
             // SETUP first, so a manager on trial shows its check at once, the
             // menu busy until the answer (setup_ui.hpp); else which applications
@@ -76,40 +91,29 @@ int UiController::reply(const char *replyText, uint64_t nowMs) {
             memset(service, 0, sizeof(service));
         }
         if (screen == Apps && !queued && !holding) {
-            queued = R_PHONE_STATUS;
+            // One notice at a time: the count is asked for once the last one is closed.
+            queued = hiddenDue && !notice[0] ? R_HIDDEN : R_PHONE_STATUS;
         }
+        return 0;
+    case R_HIDDEN:
+        hiddenReply(replyText);
         return 0;
     case R_SESSION:
-        if (ReplyParser::isError(replyText)) {
-            pairRequested = 0;
-            textf(message, sizeof(message),
-                  strcmp(replyText, "ERR network-unavailable") ? T_CANNOT_OPEN_SESSION
-                                                               : T_WIFI_UNAVAILABLE);
+        if (!sessionReply(*this, replyText, nowMs)) {
             return 0;
         }
-        if (ReplyParser::parseSession(*this, replyText)) {
-            break;
-        }
-        nextPollMs = nowMs;
-        pairingDeadlineMs = nowMs <= UINT64_MAX - kPairingMs ? nowMs + kPairingMs : nowMs;
-        pairingLeftS = kPairingMs / 1000u;
-        connected = 0;
-        if (pairRequested) { // from Settings: straight to the Wi-Fi code
-            pairRequested = 0;
-            if (hasWifi()) {
-                queued = R_PHONE_OPEN;
-            } else {
-                showResult(text(T_CANNOT_PAIR), text(T_CAR_WIFI_UNAVAILABLE));
-                queued = R_CANCEL;
-            }
-        }
-        return 0;
+        break;
     case R_STATUS:
         if (ReplyParser::parseStatus(replyText, workerStatus)) {
             break;
         }
+        if (resultPolled && screen == Result && !packageWaits(*this, workerStatus)) {
+            resultPolled = 0; // the result keeps what it says
+            return 0;
+        }
         status = workerStatus;
         updateUiStatus(*this);
+        resultPolled = 0;
         if (!queued && screen == Progress) { // its bars
             queued = R_PROGRESS;
         }
@@ -165,7 +169,7 @@ int UiController::reply(const char *replyText, uint64_t nowMs) {
               : !strcmp(replyText, "ERR incompatible") ? T_APP_NEEDS_UPDATE
               : !strcmp(replyText, "ERR usb-busy")     ? T_USB_PHONE_RELEASE
                                                        : T_CANNOT_START,
-              target);
+              appDisplayName(target));
         queued = R_RUNNING;
         return 0;
     case R_STOP:
@@ -177,14 +181,17 @@ int UiController::reply(const char *replyText, uint64_t nowMs) {
         if (!ReplyParser::isError(replyText)) {
             break;
         }
-        textf(message, sizeof(message), T_CANNOT_STOP, target);
+        textf(message, sizeof(message), T_CANNOT_STOP, appDisplayName(target));
         queued = R_RUNNING;
         return 0;
     case R_REMOVE:
         if (!strcmp(replyText, "OK") || !strcmp(replyText, "ERR missing")) {
+            char toast[kTextMax + 1];
+            textf(toast, sizeof(toast), T_APP_UNINSTALLED_NAMED, appDisplayName(target));
             queued = R_LIST; // reload the list without it
             mainMenu(0);
-            textf(message, sizeof(message), T_APP_UNINSTALLED_NAMED, target);
+            message[0] = 0;
+            showToast(toast);
             return 0;
         }
         if (!ReplyParser::isError(replyText)) {
@@ -196,7 +203,7 @@ int UiController::reply(const char *replyText, uint64_t nowMs) {
               !strcmp(replyText, "ERR running") ? T_STOP_FIRST
               : !strcmp(replyText, "ERR busy")  ? T_BUSY_UNINSTALL_LATER
                                                 : T_CANNOT_UNINSTALL,
-              target);
+              appDisplayName(target));
         queued = R_RUNNING;
         return 0;
     case R_APPROVE:
@@ -223,7 +230,7 @@ int UiController::reply(const char *replyText, uint64_t nowMs) {
             }
             textf(message, sizeof(message),
                   managerSettings() ? T_CANNOT_READ_SETTINGS : T_CANNOT_READ_APP_SETTINGS,
-                  settingsApp);
+                  appDisplayName(settingsApp));
             return 0;
         }
         if (ReplyParser::parseSettings(*this, replyText)) {
@@ -233,7 +240,7 @@ int UiController::reply(const char *replyText, uint64_t nowMs) {
             go(managerSettings() ? SettingsSections : Settings);
         }
         if (settingsUpdate && !message[0]) { // its page opens, to uninstall it
-            textf(message, sizeof(message), T_APP_NEEDS_UPDATE, settingsApp);
+            textf(message, sizeof(message), T_APP_NEEDS_UPDATE, appDisplayName(settingsApp));
         }
         if (focus >= itemCount()) {
             focus = 0;
@@ -246,54 +253,30 @@ int UiController::reply(const char *replyText, uint64_t nowMs) {
         go(Settings);
         focus = settingIndex;
         if (strcmp(replyText, "OK")) {
-            textf(message, sizeof(message), T_CANNOT_SAVE_SETTING);
+            showToast(text(T_CANNOT_SAVE_SETTING));
+        } else {
+            noteSettingSaved();
         }
         queued = R_SETTINGS;
         return 0;
     case R_UNBLOCK:
         if (!strcmp(replyText, "OK")) {
+            char toast[kTextMax + 1];
             quarantinedApp[0] = 0;
             go(Settings);
-            textf(message, sizeof(message), T_APP_UNBLOCKED, settingsApp);
+            textf(toast, sizeof(toast), T_APP_UNBLOCKED, appDisplayName(settingsApp));
+            showToast(toast);
             return 0;
         }
         if (!ReplyParser::isError(replyText)) {
             break;
         }
-        textf(message, sizeof(message), T_CANNOT_UNBLOCK, settingsApp);
+        textf(message, sizeof(message), T_CANNOT_UNBLOCK, appDisplayName(settingsApp));
         return 0;
     default:
         break;
     }
-    fail(1, text(T_WORKER_PROTOCOL_ERROR));
-    clearSecrets();
-    return -1;
-}
-
-void UiController::abortApp(TextId why) {
-    if (selfTestAbort(*this)) { // stopped, then the self test goes on
-        return;
-    }
-    appRun = 0;
-    handover = 0;
-    launching[0] = 0;
-    const size_t i = appIndex(target);
-    mainMenu(i < appCount ? i : 0);
-    if (why == T_STOPPING_APP) { // its row says "stopping"
-        message[0] = 0;
-        textf(stopNote, sizeof(stopNote), why, target);
-    } else {
-        textf(message, sizeof(message), why, target);
-    }
-    if (target[0] && !stopping) {
-        faultStop = 1;
-        queued = R_STOP;
-    }
-}
-
-void UiController::requestFailed() {
-    fail(1, text(T_WORKER_UNAVAILABLE));
-    clearSecrets();
+    return protocolError(kind);
 }
 
 void UiController::pump(WorkerChannel &channel) {
@@ -301,14 +284,22 @@ void UiController::pump(WorkerChannel &channel) {
     char command[kCommandMax];
     bool ok = false;
     if (channel.take(replyText, sizeof(replyText), &ok, command, sizeof(command))) {
-        if (ok) {
-            const core::Result<uint64_t> replyTime = core::monotonicMs();
-            if (replyTime.get() && !reply(replyText, replyTime.value())) {
-                return;
-            }
+        const core::Result<uint64_t> replyTime = core::monotonicMs();
+        const int taken = ok && replyTime.get() ? reply(replyText, replyTime.value()) : -1;
+        if (!taken) {
+            unreadReplies = 0;
+            return;
         }
-        nbt_logf("worker request %.*s failed", static_cast<int>(strcspn(command, " ")), command);
-        channel.stop(); // a failed or garbled reply ends the channel, as it did the client
+        if (taken > 0) { // answered, so alive: said once, until a reply is read again
+            if (!unreadReplies++) {
+                nbt_logf("worker request %.*s: its reply not understood; the worker stays",
+                         static_cast<int>(strcspn(command, " ")), command);
+            }
+            return;
+        }
+        nbt_logf("worker request %.*s failed%s", static_cast<int>(strcspn(command, " ")), command,
+                 ok ? ": its reply not understood" : "");
+        channel.stop(); // no reply, or a garbled one to the driver's request: both end
         requestFailed();
         return;
     }

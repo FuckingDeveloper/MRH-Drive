@@ -80,7 +80,16 @@ int nbt_capture_classify_bytes(const unsigned char *bytes, size_t length,
      * stored favourite in iDrive. */
     if (out->fblock == NBT_CAPTURE_FBLOCK_CENTER_STACK) {
         if (out->fkt == NBT_CAPTURE_FKT_FAVOURITES && data_len >= 1u) {
+            uint32_t i;
+            uint8_t state = 0;
             out->is_candidate = 1u;
+            for (i = 0; i < data_len && i < 8u; ++i) {
+                out->favourites_down |= (uint8_t)(data[i] != 0u);
+                if (data[i] > state) { /* touched 1, pressed 2 */
+                    state = data[i] < 15u ? data[i] : 15u;
+                    out->favourite = (uint8_t)((i + 1u) << 4 | state);
+                }
+            }
         }
         return 0;
     }
@@ -101,7 +110,11 @@ int nbt_capture_classify_bytes(const unsigned char *bytes, size_t length,
             }
         } else if (out->fkt == 0x0C47u || out->fkt == 0x0C4Fu) {
             if (data_len >= 1u) {
+                uint32_t i;
                 out->is_candidate = 1u;
+                for (i = 0; i < data_len && i < NBT_CCS_SLOTS; ++i) {
+                    out->hard_keys |= (uint8_t)(data[i] != 0u ? 1u << i : 0u);
+                }
                 if (data_len > knob_back) {
                     out->has_hard_back = 1u;
                     out->hard_back_held = (uint8_t)(data[knob_back] != 0u);
@@ -119,6 +132,10 @@ int nbt_capture_classify_bytes(const unsigned char *bytes, size_t length,
                 const uint8_t cluster = data[5];
                 const uint8_t sensor = data[6];
                 out->is_candidate = 1u;
+                if (cluster == 0u && (data[3] == 1u || data[3] == 2u)) {
+                    out->hard_keys =
+                        (uint8_t)(sensor & 0x7Fu); /* the key cluster: a bit per slot */
+                }
                 if (cluster == 0u && sensor == (uint8_t)(1u << ccs_back)) {
                     out->has_hard_back = 1u;
                     out->hard_back_held = (uint8_t)(data[3] == 1u || data[3] == 2u);
@@ -142,6 +159,27 @@ int nbt_capture_inspect_stream(const nbt_dsi_c_stream *stream, const nbt_capture
     }
     avail = stream->populated - stream->read_pos;
     return nbt_capture_classify_bytes(stream->buffer + stream->read_pos, avail, ctrl, out);
+}
+
+uint8_t nbt_capture_native_key(const nbt_capture_packet *p, uint8_t plain_slots) {
+    if (!p || !p->has_most || p->op != MOST_OP_STATUS) {
+        return NBT_CAPTURE_NATIVE_PLAIN;
+    }
+    if (p->fblock == NBT_CAPTURE_FBLOCK_CENTER_STACK) {
+        if (p->fkt == NBT_CAPTURE_FKT_FAVOURITES) {
+            return (p->favourite & 0x0Fu) == 2u ? NBT_CAPTURE_NATIVE_FAVOURITE
+                                                : NBT_CAPTURE_NATIVE_PLAIN;
+        }
+        /* 0xC03 AM/FM and 0xC06 MODE show a source's screen; their payload is
+         * not known, so a release counts as its press. */
+        return p->fkt == 0x0C03u || p->fkt == 0x0C06u ? NBT_CAPTURE_NATIVE_SOURCE
+                                                      : NBT_CAPTURE_NATIVE_PLAIN;
+    }
+    /* A hard key down that is neither BACK nor OPTION: MENU or a mode key. The
+     * push and the tilts are no hard keys, and a release has none down. */
+    return p->fblock == MOST_FBLOCK_CONTROLLER && (p->hard_keys & (uint8_t)~plain_slots) != 0u
+               ? NBT_CAPTURE_NATIVE_MODE
+               : NBT_CAPTURE_NATIVE_PLAIN;
 }
 
 static int escape_latched(const nbt_capture_escape_state *e, const nbt_capture_control *c) {

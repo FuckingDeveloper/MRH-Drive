@@ -24,21 +24,9 @@
 
 namespace nbt {
 namespace worker {
-namespace {
-
-bool terminateLine(char *list, size_t capacity, size_t used) {
-    if (used + 2 > capacity) {
-        return false;
-    }
-    list[used] = '\n';
-    list[used + 1] = 0;
-    return true;
-}
-
-} // namespace
-
 ControlProtocol::ControlProtocol(int fd)
-    : fd_(fd), quitting_(false), negotiated_(false), inputSize_(0) {
+    : fd_(fd), quitting_(false), negotiated_(false), closed_(false), broken_(false), replies_(0),
+      inputSize_(0) {
 }
 
 core::Status ControlProtocol::respond(const char *message) {
@@ -53,9 +41,15 @@ core::Status ControlProtocol::respond(const char *message) {
     if (!core::checkedAdd(now.value(), UINT64_C(15000), &deadline)) {
         return core::Status::error(ERANGE, "control deadline overflow");
     }
-    return core::writeWithDeadline(
+    const core::Status written = core::writeWithDeadline(
         fd_, core::Span<const uint8_t>(reinterpret_cast<const uint8_t *>(message), strlen(message)),
         deadline);
+    if (written.ok()) {
+        ++replies_;
+    } else {
+        broken_ = true;
+    }
+    return written;
 }
 
 core::Status ControlProtocol::read(ControlHandler &handler, uint64_t nowMs) {
@@ -66,11 +60,26 @@ core::Status ControlProtocol::read(ControlHandler &handler, uint64_t nowMs) {
     if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
         return core::Status();
     }
-    if (count <= 0) {
+    if (count < 0) {
+        return core::Status::fromErrno("control channel read failed");
+    }
+    if (!count) {
+        closed_ = true;
         return core::Status::error(ECONNRESET, "control channel closed");
     }
     inputSize_ += static_cast<size_t>(count);
     return process(handler, nowMs);
+}
+
+core::Status ControlProtocol::answerFailure(const core::Status &failed, const char *command,
+                                            unsigned repliesBefore, bool replyPending) {
+    if (failed.ok() || broken_) {
+        return failed;
+    }
+    // Its first word only: what follows may be a code or a digest.
+    nbt_logf("command %.*s failed: %s (errno %d); the worker goes on",
+             static_cast<int>(strcspn(command, " ")), command, failed.message(), failed.code());
+    return replies_ == repliesBefore && !replyPending ? respond("ERR internal\n") : core::Status();
 }
 
 core::Status ControlProtocol::process(ControlHandler &handler, uint64_t nowMs) {
@@ -79,7 +88,9 @@ core::Status ControlProtocol::process(ControlHandler &handler, uint64_t nowMs) {
         const unsigned char c = static_cast<unsigned char>(input_[i]);
         if (c == '\n') {
             input_[i] = 0;
+            const unsigned before = replies_;
             core::Status status = handler.command(input_ + start, nowMs);
+            status = answerFailure(status, input_ + start, before, handler.replyPending());
             if (!status.ok()) {
                 return status;
             }
@@ -207,111 +218,6 @@ core::Status IpcDispatcher::handleUnblock(const char *app) {
         return control_.respond("ERR invalid-command\n");
     }
     return control_.respond(nbt_app_fault_clear(root_.legacy(), app) ? "ERR unblock\n" : "OK\n");
-}
-
-core::Status IpcDispatcher::handleList() {
-    char names[NBT_APP_LIST_MAX][NBT_APP_NAME_MAX + 1];
-    char list[1024];
-    const int count = nbt_fs_list_apps(root_.legacy(), names);
-    if (count < 0) {
-        return control_.respond("ERR list\n");
-    }
-    int length = snprintf(list, sizeof(list), "APPS\t%d", count);
-    if (length < 0 || length >= static_cast<int>(sizeof(list))) {
-        return core::Status::error(ERANGE, "list too large");
-    }
-    size_t used = static_cast<size_t>(length);
-    for (int i = 0; i < count; ++i) {
-        // "|update": disabled until updated (app_compat.h); an unreadable record
-        // is listed as is, and starting it says so.
-        const bool update = nbt_app_compatible(root_.legacy(), names[i], NULL, 0) == 1;
-        length =
-            snprintf(list + used, sizeof(list) - used, "\t%s%s", names[i], update ? "|update" : "");
-        if (length < 0 || static_cast<size_t>(length) >= sizeof(list) - used) {
-            return core::Status::error(ERANGE, "list too large");
-        }
-        used += static_cast<size_t>(length);
-    }
-    if (!terminateLine(list, sizeof(list), used)) {
-        return core::Status::error(ERANGE, "list too large");
-    }
-    return control_.respond(list);
-}
-
-// The applications whose service runs (docs/service-bridge.md), as RUNNING names them.
-core::Status IpcDispatcher::handleServices() {
-    char names[NBT_APP_LIST_MAX][NBT_APP_NAME_MAX + 1];
-    char list[1024];
-    const int count = nbt_fs_list_apps(root_.legacy(), names);
-    if (count < 0) {
-        return control_.respond("ERR list\n");
-    }
-    int running = 0;
-    for (int i = 0; i < count; ++i) {
-        core::Result<bool> service = worker_.serviceRunning(names[i]);
-        if (service.get() && service.value()) {
-            memmove(names[running++], names[i], sizeof(names[i]));
-        }
-    }
-    int length = snprintf(list, sizeof(list), "SERVICES\t%d", running);
-    size_t used = length > 0 ? static_cast<size_t>(length) : 0;
-    for (int i = 0; length >= 0 && i < running; ++i) {
-        length = snprintf(list + used, sizeof(list) - used, "\t%s", names[i]);
-        if (length < 0 || static_cast<size_t>(length) >= sizeof(list) - used) {
-            length = -1;
-        } else {
-            used += static_cast<size_t>(length);
-        }
-    }
-    if (length < 0 || !terminateLine(list, sizeof(list), used)) {
-        return core::Status::error(ERANGE, "list too large");
-    }
-    return control_.respond(list);
-}
-
-core::Status IpcDispatcher::handleRunning(char *cursor) {
-    // The manager's own applications too, while a self test runs them (nbt/bundled.h).
-    char names[NBT_APP_LIST_MAX + NBT_BUNDLED_COUNT][NBT_APP_NAME_MAX + 1];
-    char list[2048];
-    const bool withStatus = cursor != NULL;
-    const int count = nbt_fs_list_apps(root_.legacy(), names);
-    int runningCount = 0;
-    if (count < 0) {
-        return control_.respond("ERR list\n");
-    }
-    for (int i = 0; i < count; ++i) {
-        core::Result<bool> running = worker_.running(names[i]);
-        if (running.get() && running.value()) {
-            memmove(names[runningCount++], names[i], sizeof(names[i]));
-        }
-    }
-    for (unsigned i = 0; i < NBT_BUNDLED_COUNT; ++i) {
-        core::Result<bool> running = worker_.running(nbt_bundled_apps[i].app);
-        if (running.get() && running.value()) {
-            snprintf(names[runningCount++], sizeof(names[0]), "%s", nbt_bundled_apps[i].app);
-        }
-    }
-    int length = snprintf(list, sizeof(list), "RUNNING\t%d", runningCount);
-    if (length < 0 || length >= static_cast<int>(sizeof(list))) {
-        return core::Status::error(ERANGE, "list too large");
-    }
-    size_t used = static_cast<size_t>(length);
-    for (int i = 0; i < runningCount; ++i) {
-        char appStatus[NBT_BRIDGE_STATUS_MAX + 1] = "";
-        if (withStatus) {
-            (void)nbt_app_host_status(root_.legacy(), names[i], appStatus);
-        }
-        length = snprintf(list + used, sizeof(list) - used, "\t%s%s%s", names[i],
-                          appStatus[0] ? "|" : "", appStatus);
-        if (length < 0 || static_cast<size_t>(length) >= sizeof(list) - used) {
-            return core::Status::error(ERANGE, "list too large");
-        }
-        used += static_cast<size_t>(length);
-    }
-    if (!terminateLine(list, sizeof(list), used)) {
-        return core::Status::error(ERANGE, "list too large");
-    }
-    return control_.respond(list);
 }
 
 } // namespace worker

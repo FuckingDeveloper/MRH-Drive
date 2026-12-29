@@ -1,18 +1,37 @@
 # SPDX-License-Identifier: MPL-2.0
 # Signed manager release from a vMAJOR.MINOR.PATCH tag (docs/manager-release.md, "CI
-# releases"). Each job holds only what it needs:
-#   build    private QNX image, no secret; produces the unsigned components
-#   sign     environment "release" (tag-only, approved by a maintainer): the manager
-#            key; runs only tools/package_release.py from the tag, never build output
-#   verify   runs the build's verifier on the signed release; holds nothing
-#   publish  contents:write; runs nothing from the build
-#   catalog  environment "catalog": starts the catalog's rebuild, so the phone app
-#            and the site list the release at once (.github/actions/update-catalog)
+# releases"): one release per head unit, same version and sequence, on one GitHub
+# release: nbt-manager-<version>.nbtr (NBT EVO, ARMv7),
+# nbt-manager-<version>-x86.nbtr (the NBT, docs/original-nbt.md) and
+# nbt-manager-<version>-entrynav2.nbtr (docs/entrynav2.md), with each one's
+# unstripped programs for crash triage (nbt-manager-<version>[-x86|-entrynav2]-symbols.tar.gz).
+# Nothing is signed unless the gates pass (docs/manager-release.md, "Gates"): ci, every
+# test and the last release's tests, none unstable or skipped (ci.yml, release: true); simulator,
+# the recorded check of exactly these sources on every unit, every step (tools/simulator_check.py).
+# Each job holds only what it needs:
+#   build         private QNX image (EntryNav2's: no image, the NBT toolchain alone), no
+#                 secret; per unit, the unsigned components
+#   sign          environment "release" (tag-only, approved by a maintainer): the manager
+#                 key; runs only ci/sign_release.sh and tools/ from the tag, never build output
+#   verify        runs the build's verifier on the signed releases, and its nbt-apply-patch on
+#                 every patch (tools/release_patches.py); holds nothing
+#   publish       contents:write; runs nothing from the build
+#   catalog       environment "catalog": starts the catalog's rebuild, so the phone app
+#                 and the site list the release at once (.github/actions/update-catalog)
+# Run by hand (workflow_dispatch) it is a dry run: the same build, signed in
+# sign-dry-run with a throwaway key made in that job instead of the release
+# environment, verified against it; nothing is published.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to build as (MAJOR.MINOR.PATCH; release/notes/<version>.md must exist). A dry run, never published.
+        type: string
+        required: true
 
 permissions: {}
 
@@ -21,29 +40,111 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # The compatibility token the car's trust/manager.conf carries (release/README.md).
+  # The compatibility token the car's trust/manager.conf carries (release/README.md),
+  # the same for both units: the releases' platform= separates them.
   MANAGER_COMPAT: nbt-evo-dev
+  # A fetch from GitHub that stalls for a minute fails instead of hanging until the job's limit.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
 
 defaults:
   run:
     shell: bash
 
 jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sequence: ${{ steps.version.outputs.sequence }}
+      sdk: ${{ steps.sdk.outputs.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            sdk.ref
+            release/notes
+          sparse-checkout-cone-mode: false
+      - name: SDK commit
+        id: sdk
+        run: |
+          ref="$(cat sdk.ref)"
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sdk.ref must hold one SDK commit"; exit 1; }
+          echo "ref=$ref" >>"$GITHUB_OUTPUT"
+      - name: Version and sequence
+        id: version
+        env:
+          DRY_RUN_VERSION: ${{ inputs.version }}
+        run: |
+          # From the tag; a dry run's from its input.
+          tag="$GITHUB_REF_NAME"
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] && tag="v$DRY_RUN_VERSION"
+          # vX.Y.Z, each part below 1000: sequence X*1000000 + Y*1000 + Z, so a
+          # later tag always updates an earlier release.
+          if [[ ! "$tag" =~ ^v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
+            echo "::error::release tags are vMAJOR.MINOR.PATCH, each part below 1000"
+            exit 1
+          fi
+          sequence=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
+          (( sequence > 0 )) || { echo "::error::v0.0.0 is not a release"; exit 1; }
+          # What changed for cars, written before the tag (release/notes/README.md).
+          [[ -s "release/notes/${tag#v}.md" ]] \
+            || { echo "::error::release/notes/${tag#v}.md is missing or empty"; exit 1; }
+          echo "version=${tag#v}" >>"$GITHUB_OUTPUT"
+          echo "sequence=$sequence" >>"$GITHUB_OUTPUT"
+
+  ci:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+    permissions:
+      contents: read
+
+  simulator:
+    if: github.event_name == 'push'
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The simulator's main branch: the record's commit must be on it (the repository is small).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: NBTFoundry/simulator
+          path: simulator
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 tools/simulator_check.py verify --simulator simulator
+
   build:
+    name: build (${{ matrix.cpu }})
+    needs: version
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
       packages: read
+    strategy:
+      matrix:
+        # QNX_CPU: armle-v7, NBT EVO; x86, the NBT.
+        cpu: [armle-v7, x86]
     container:
       # ci/qnx/README.md: built from a local toolchain by ci/qnx/build-image.sh.
-      image: ghcr.io/nbtfoundry/qnx65-build@sha256:6645eaa8b6783e343ade90fefcb22ecfdb0faf9f1004b154e292da0aaef2f7f0
+      image: ghcr.io/nbtfoundry/qnx65-build@sha256:36f6707c54e63b1a6c32dc46a07bf03335059c4d694aa7dcd727723dd9bda499
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      sequence: ${{ steps.version.outputs.sequence }}
+    env:
+      CPU: ${{ matrix.cpu }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,80 +153,152 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --depth 1 third_party/zstd
-      - name: SDK commit for nbt-runner
-        id: sdk
-        run: |
-          ref="$(cat sdk.ref)"
-          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sdk.ref must hold one SDK commit"; exit 1; }
-          echo "ref=$ref" >>"$GITHUB_OUTPUT"
       # nbt-runner, the release's runner component, is the SDK's (make qnx-runner).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: NBTFoundry/sdk
-          ref: ${{ steps.sdk.outputs.ref }}
+          ref: ${{ needs.version.outputs.sdk }}
           path: sdk
           persist-credentials: false
       - name: Fetch the SDK's submodules
         run: |
           git config --global --add safe.directory '*'
           git -C sdk -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive --depth 1
-      # The test applications (qnx-check builds them) need no QNX SDP: the
-      # SDK's NBT toolchain release, checked against the SDK's SHA256SUMS.
+      # The test applications (qnx-check builds them on Evo) need no QNX SDP: the
+      # SDK's NBT toolchain release, checked against the SDK's SHA256SUMS. The
+      # NBT's release carries none.
       - name: The SDK's NBT toolchain
+        if: matrix.cpu == 'armle-v7'
         run: make -C sdk toolchain
-      - name: Version and sequence from the tag
-        id: version
-        run: |
-          # vX.Y.Z, each part below 1000: sequence X*1000000 + Y*1000 + Z, so a
-          # later tag always updates an earlier release.
-          if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
-            echo "::error::release tags are vMAJOR.MINOR.PATCH, each part below 1000"
-            exit 1
-          fi
-          sequence=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
-          (( sequence > 0 )) || { echo "::error::v0.0.0 is not a release"; exit 1; }
-          # What changed for cars, written before the tag (release/notes/README.md).
-          [[ -s "release/notes/${GITHUB_REF_NAME#v}.md" ]] \
-            || { echo "::error::release/notes/${GITHUB_REF_NAME#v}.md is missing or empty"; exit 1; }
-          echo "version=${GITHUB_REF_NAME#v}" >>"$GITHUB_OUTPUT"
-          echo "sequence=$sequence" >>"$GITHUB_OUTPUT"
       - name: Build for the head unit
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          make -j"$(nproc)" qnx qnx-plugin qnx-capture qnx-runner qnx-check "$PWD/build/nbt-verify-release" \
-            MANAGER_VERSION="$VERSION" APPS_PUBLIC_KEY=release/apps-public.pem NBT_SDK_DIR="$PWD/sdk"
+          # NBT EVO in build/ (as ever), the NBT in build/x86 against its own
+          # libraries (the image's car/x86, docs/original-nbt.md).
+          if [[ "$CPU" == x86 ]]; then
+            build=build/x86
+            unit=(QNX_SCREEN_LIBDIR="$QNX_SCREEN_LIBDIR_X86" RHMI_LIBDIR="$RHMI_LIBDIR_X86")
+          else
+            build=build
+            unit=()
+          fi
+          make -j"$(nproc)" qnx qnx-plugin qnx-capture qnx-runner qnx-check "$PWD/$build/nbt-verify-release" "$PWD/$build/nbt-apply-patch" \
+            MANAGER_VERSION="$VERSION" APPS_PUBLIC_KEY=release/apps-public.pem NBT_SDK_DIR="$PWD/sdk" \
+            QNX_CPU="$CPU" BUILD_DIR="$build" "${unit[@]}"
           # A worker without the apps key would accept no application package.
           key_line="$(sed -n 2p release/apps-public.pem)"
-          grep -qF "$key_line" build/nbt-managerd-qnx || { echo "::error::the worker lacks the apps key"; exit 1; }
-          mkdir -p out/unsigned/NbtManager out/verifier
-          cp build/nbt-manager-launcher build/nbt-manager-gui build/nbt-managerd-qnx build/libnbt-capture.so \
-            build/nbt-runner out/unsigned/
-          # The self test's applications (qnx-check builds them), signed in the
-          # sign job with the manager key (docs/self-test.md).
-          mkdir -p out/unsigned/selftest
-          cp build/selftest/selftest-native build/selftest/selftest-guest.guest \
-            build/selftest/selftest-module.so out/unsigned/selftest/
-          cp build/NbtManager/{libNbtManager.so,NbtManager.manifest,NbtManager.xml,NbtManager_ALL_Texts.zip,NbtManager_ALL_Images.zip} out/unsigned/NbtManager/
-          cp build/nbt-verify-release out/verifier/
+          grep -qF "$key_line" "$build/nbt-managerd-qnx" || { echo "::error::the worker lacks the apps key"; exit 1; }
+          out="out/unsigned/$CPU"
+          mkdir -p "$out/NbtManager" out/verifier out/symbols
+          cp "$build"/{nbt-manager-launcher,nbt-manager-gui,nbt-managerd-qnx,nbt-runner} "$out/"
+          cp "$build"/NbtManager/{libNbtManager.so,NbtManager.manifest,NbtManager.xml,NbtManager_ALL_Texts.zip,NbtManager_ALL_Images.zip} "$out/NbtManager/"
+          # Crash triage's symbols: what the release ships, unstripped, under
+          # its names (the crash-intake repository's triage reads them).
+          shipped=(nbt-manager-launcher nbt-manager-gui nbt-managerd-qnx nbt-runner libNbtManager.so)
+          symbols="nbt-manager-$VERSION-symbols.tar.gz"
+          if [[ "$CPU" == armle-v7 ]]; then
+            # The capture shim, and the self test's applications (qnx-check
+            # builds them), signed in the sign job with the manager key
+            # (docs/self-test.md): NBT EVO's only.
+            cp "$build/libnbt-capture.so" "$out/"
+            mkdir -p "$out/selftest"
+            cp "$build"/selftest/{selftest-native,selftest-guest.guest,selftest-module.so} "$out/selftest/"
+            shipped+=(libnbt-capture.so)
+            cp "$build"/{nbt-verify-release,nbt-apply-patch} out/verifier/
+          else
+            symbols="nbt-manager-$VERSION-x86-symbols.tar.gz"
+          fi
+          tar -C "$build/qnx-unstripped" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
+            -cf - "${shipped[@]}" | gzip -9n >"out/symbols/$symbols"
           (cd out/unsigned && find . -type f | sort | xargs sha256sum)
+          sha256sum "out/symbols/$symbols"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: unsigned
+          name: unsigned-${{ matrix.cpu }}
           path: out/unsigned
           if-no-files-found: error
           retention-days: 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: symbols-${{ matrix.cpu }}
+          path: out/symbols
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.cpu == 'armle-v7'
         with:
           name: verifier
           path: out/verifier
           if-no-files-found: error
           retention-days: 3
 
-  sign:
-    needs: build
+  # The EntryNav2 (docs/entrynav2.md): built with the NBT toolchain alone.
+  build-entrynav2:
+    name: build (entrynav2)
+    needs: version
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch zstd
+        run: |
+          git -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --depth 1 third_party/zstd
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: NBTFoundry/sdk
+          ref: ${{ needs.version.outputs.sdk }}
+          path: sdk
+          persist-credentials: false
+      - name: Fetch the SDK's submodules
+        run: |
+          git -C sdk -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive --depth 1
+      - name: The SDK's NBT toolchain
+        run: make -C sdk toolchain
+      - name: Build for the head unit
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          toolchain="$(echo "$PWD"/sdk/toolchain/nbt-toolchain-*)"
+          [[ -d "$toolchain" ]] || { echo "::error::no single NBT toolchain in sdk/toolchain"; exit 1; }
+          make -j"$(nproc)" linux NBT_TOOLCHAIN="$toolchain" MANAGER_VERSION="$VERSION" \
+            APPS_PUBLIC_KEY=release/apps-public.pem NBT_SDK_DIR="$PWD/sdk"
+          built=build/entrynav2
+          key_line="$(sed -n 2p release/apps-public.pem)"
+          grep -qF "$key_line" "$built/nbt-managerd" || { echo "::error::the worker lacks the apps key"; exit 1; }
+          out=out/unsigned/entrynav2
+          mkdir -p "$out/NbtManager" out/symbols
+          cp "$built"/{nbt-manager-launcher,nbt-manager-gui,nbt-managerd,nbt-runner} "$out/"
+          cp "$built"/NbtManager/{libNbtManager.so,NbtManager.manifest,NbtManager.xml,NbtManager_ALL_Texts.zip,NbtManager_ALL_Images.zip} "$out/NbtManager/"
+          cp build/sdk/nbt-runner-linux "$built/unstripped/nbt-runner"
+          symbols="nbt-manager-$VERSION-entrynav2-symbols.tar.gz"
+          tar -C "$built/unstripped" --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
+            -cf - nbt-manager-launcher nbt-manager-gui nbt-managerd nbt-runner libNbtManager.so \
+            | gzip -9n >"out/symbols/$symbols"
+          (cd out/unsigned && find . -type f | sort | xargs sha256sum)
+          sha256sum "out/symbols/$symbols"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-entrynav2
+          path: out/unsigned
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: symbols-entrynav2
+          path: out/symbols
+          if-no-files-found: error
+          retention-days: 3
+
+  sign:
+    if: github.event_name == 'push'
+    needs: [version, ci, simulator, build, build-entrynav2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     environment: release
     permissions:
       contents: read
@@ -134,23 +307,36 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
+            ci/sign_release.sh
             tools/package_release.py
             tools/package.py
             tools/presentation.py
             tools/bundled_apps.py
             tools/bridge.py
+            tools/patch_package.py
+            tools/release_patches.py
             apps/selftest/*.args
             release/manager-public.pem
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: unsigned
+          pattern: unsigned-*
           path: unsigned
+          merge-multiple: true
+      # Before the key is there: what each patch starts from, checked for the manager's signature
+      # before it is read. Only managers after 0.58.1 take patches; a dry run tries older ones.
+      - name: Earlier releases, for the patches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python3 tools/release_patches.py fetch --repository "$GITHUB_REPOSITORY" --name nbt-manager \
+            --version "$VERSION" --after 0.58.1 --output earlier
       - name: Sign
         env:
           MANAGER_SIGNING_KEY: ${{ secrets.MANAGER_SIGNING_KEY }}
-          VERSION: ${{ needs.build.outputs.version }}
-          SEQUENCE: ${{ needs.build.outputs.sequence }}
+          VERSION: ${{ needs.version.outputs.version }}
+          SEQUENCE: ${{ needs.version.outputs.sequence }}
         run: |
           # The key exists only in this step, as a mode-600 file outside the
           # workspace that is removed on exit; it is never printed or uploaded.
@@ -165,31 +351,7 @@ jobs:
             echo "::error::the signing key is not the pair of release/manager-public.pem"
             exit 1
           fi
-          mkdir -p signed
-          # The bundled applications as packages signed with the same key:
-          # named components of the release (docs/self-test.md).
-          mapfile -t bundled < <(python3 tools/bundled_apps.py --programs unsigned/selftest \
-            --version "$VERSION" --sequence "$SEQUENCE" --key "$key" --output "$RUNNER_TEMP/bundled")
-          (( ${#bundled[@]} == 3 )) || { echo "::error::the bundled applications were not signed"; exit 1; }
-          python3 tools/package_release.py --launcher unsigned/nbt-manager-launcher \
-            --gui unsigned/nbt-manager-gui --worker unsigned/nbt-managerd-qnx \
-            --plugin-dir unsigned/NbtManager --capture-lib unsigned/libnbt-capture.so \
-            --component runner=unsigned/nbt-runner "${bundled[@]}" \
-            --key "$key" --output "signed/nbt-manager-$VERSION.nbtr" \
-            --version "$VERSION" --sequence "$SEQUENCE" --compat "$MANAGER_COMPAT"
-          # No line of the private key may appear in the output, nor in what
-          # went into it: a compressed component would hide it.
-          python3 -I - "$key" signed unsigned "$RUNNER_TEMP/bundled" <<'EOF'
-          import os, sys
-          key = open(sys.argv[1], "rb").read()
-          lines = [l for l in key.splitlines() if len(l) >= 40 and not l.startswith(b"-----")]
-          for top in sys.argv[2:]:
-              for folder, _, names in os.walk(top):
-                  for path in (os.path.join(folder, name) for name in names):
-                      data = open(path, "rb").read()
-                      if any(l in data for l in lines):
-                          sys.exit(f"private key material in {path}")
-          EOF
+          ci/sign_release.sh "$key" unsigned signed earlier
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed
@@ -197,41 +359,127 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  verify:
-    needs: [build, sign]
+  # A dry run's signing: a throwaway key, made here and never kept; no environment,
+  # no secret. Its public half goes to verify as the artifact dry-run-key.
+  sign-dry-run:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [version, build, build-entrynav2]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
-    outputs:
-      sha256: ${{ steps.verify.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: release/manager-public.pem
+          sparse-checkout: |
+            ci/sign_release.sh
+            tools/package_release.py
+            tools/package.py
+            tools/presentation.py
+            tools/bundled_apps.py
+            tools/bridge.py
+            tools/patch_package.py
+            tools/release_patches.py
+            apps/selftest/*.args
+            release/manager-public.pem
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "{signed,verifier}"
-      - name: Verify the signed release
+          pattern: unsigned-*
+          path: unsigned
+          merge-multiple: true
+      # Before the key is there: what each patch starts from, checked for the manager's signature
+      # before it is read. Only managers after 0.58.1 take patches; a dry run tries older ones.
+      - name: Earlier releases, for the patches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python3 tools/release_patches.py fetch --repository "$GITHUB_REPOSITORY" --name nbt-manager \
+            --version "$VERSION" --after 0.0.0 --output earlier
+      - name: Sign with a throwaway key
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          SEQUENCE: ${{ needs.version.outputs.sequence }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/dry-run.pem"
+          trap 'rm -f "$key"' EXIT
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$key" 2>/dev/null
+          mkdir -p dry-run-key
+          openssl pkey -in "$key" -pubout -out dry-run-key/dry-run-public.pem
+          ci/sign_release.sh "$key" unsigned signed earlier
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: signed
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dry-run-key
+          path: dry-run-key
+          if-no-files-found: error
+          retention-days: 3
+
+  verify:
+    needs: [version, sign, sign-dry-run]
+    # One of the two signing jobs ran (the other is skipped).
+    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.sign.result == 'success' || needs.sign-dry-run.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      sha256sums: ${{ steps.verify.outputs.sha256sums }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            release/manager-public.pem
+            tools/patch_package.py
+            tools/release_patches.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{signed,verifier,dry-run-key}"
+      - name: Verify the signed releases
         id: verify
         env:
-          VERSION: ${{ needs.build.outputs.version }}
-          SEQUENCE: ${{ needs.build.outputs.sequence }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          SEQUENCE: ${{ needs.version.outputs.sequence }}
         run: |
-          chmod +x verifier/nbt-verify-release
-          release="signed/nbt-manager-$VERSION.nbtr"
-          out="$(verifier/nbt-verify-release "$release" release/manager-public.pem "$MANAGER_COMPAT")"
-          echo "$out"
-          [[ "$(head -2 <<<"$out")" == "version=$VERSION"$'\n'"sequence=$SEQUENCE" ]] \
-            || { echo "::error::$release does not carry version $VERSION, sequence $SEQUENCE"; exit 1; }
-          echo "sha256=$(sha256sum "$release" | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
+          chmod +x verifier/nbt-verify-release verifier/nbt-apply-patch
+          key=release/manager-public.pem
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] && key=dry-run-key/dry-run-public.pem
+          declare -A platforms=([.nbtr]=qnx6.5-armv7le [-x86.nbtr]=qnx6.5-x86 [-entrynav2.nbtr]=linux3.12-armv7hf)
+          for suffix in "${!platforms[@]}"; do
+            release="signed/nbt-manager-$VERSION$suffix"
+            out="$(verifier/nbt-verify-release --platform "${platforms[$suffix]}" "$release" "$key" "$MANAGER_COMPAT")"
+            echo "$out"
+            [[ "$(head -2 <<<"$out")" == "version=$VERSION"$'\n'"sequence=$SEQUENCE" ]] \
+              || { echo "::error::$release does not carry version $VERSION, sequence $SEQUENCE"; exit 1; }
+            # A manager of another unit refuses it.
+            for other in "${platforms[@]}"; do
+              [[ "$other" == "${platforms[$suffix]}" ]] && continue
+              ! verifier/nbt-verify-release --platform "$other" "$release" "$key" "$MANAGER_COMPAT" \
+                || { echo "::error::a $other head unit would take $release"; exit 1; }
+            done
+          done
+          # Every patch, applied with the car's own code to the release it is from.
+          python3 tools/release_patches.py check --tool verifier/nbt-apply-patch --public "$key" \
+            --repository "$GITHUB_REPOSITORY" signed
+          { echo "sha256sums<<EOF"; (cd signed && sha256sum *); echo EOF; } >>"$GITHUB_OUTPUT"
 
   publish:
-    needs: [build, verify]
+    needs: [version, verify]
+    # (Explicit: the skipped dry-run signing job would otherwise skip this one.)
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.version.result == 'success' && needs.verify.result == 'success' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
@@ -244,37 +492,45 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: signed
+          pattern: "{signed,symbols-*}"
           path: dist
+          merge-multiple: true
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.build.outputs.version }}
-          SEQUENCE: ${{ needs.build.outputs.sequence }}
-          VERIFIED: ${{ needs.verify.outputs.sha256 }}
+          VERSION: ${{ needs.version.outputs.version }}
+          SEQUENCE: ${{ needs.version.outputs.sequence }}
+          VERIFIED: ${{ needs.verify.outputs.sha256sums }}
         run: |
-          [[ "$(ls dist)" == "nbt-manager-$VERSION.nbtr" ]] \
+          expected="$(printf "nbt-manager-$VERSION%s\n" {,-x86,-entrynav2}{.nbtr,-symbols.tar.gz} | LC_ALL=C sort)"
+          [[ "$(ls dist | grep -v '\.nbtd$' | LC_ALL=C sort)" == "$expected" ]] \
             || { echo "::error::unexpected files to publish: $(ls dist)"; exit 1; }
-          [[ "$(sha256sum "dist/nbt-manager-$VERSION.nbtr" | cut -d' ' -f1)" == "$VERIFIED" ]] \
-            || { echo "::error::nbt-manager-$VERSION.nbtr differs from the verified one"; exit 1; }
+          [[ "$(cd dist && find . -name '*.nbt[rd]' -printf '%P\n' | LC_ALL=C sort | xargs sha256sum)" == "$(LC_ALL=C sort -k2 <<<"$VERIFIED")" ]] \
+            || { echo "::error::a release differs from the verified one"; exit 1; }
           cp release/manager-public.pem dist/nbt-manager-public.pem
-          (cd dist && sha256sum nbt-manager-*.nbtr nbt-manager-public.pem >SHA256SUMS)
+          (cd dist && sha256sum nbt-manager-*.nbt[rd] nbt-manager-*-symbols.tar.gz nbt-manager-public.pem >SHA256SUMS)
           fingerprint="$(openssl pkey -pubin -in release/manager-public.pem -outform DER | sha256sum | cut -d' ' -f1)"
           cat >built.md <<EOF
           NBT Manager $VERSION: release sequence $SEQUENCE, compatibility \`$MANAGER_COMPAT\`.
+
+          - \`nbt-manager-$VERSION.nbtr\`: NBT EVO.
+          - \`nbt-manager-$VERSION-x86.nbtr\`: NBT (x86).
+          - \`nbt-manager-$VERSION-entrynav2.nbtr\`: EntryNav2.
+          - \`.nbtd\`: the changes from an earlier version alone, for the phone app.
 
           Signed with the manager key \`nbt-manager-public.pem\` (SHA-256 of its DER: \`$fingerprint\`), built from $GITHUB_SHA by [this workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).
           Install it with the desktop installer, or update a car's manager from the phone app.
           EOF
           { cat "release/notes/$VERSION.md"; printf '\n---\n\n'; cat built.md; } >notes.md
-          prerelease=()
-          [[ "$VERSION" == 0.* ]] && prerelease=(--prerelease)
+          # Every release is a beta (pre-release); stable is set by hand later.
+          prerelease=(--prerelease)
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "NBT Manager $VERSION" \
             --notes-file notes.md "${prerelease[@]}" dist/*
 
   catalog:
     needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: catalog

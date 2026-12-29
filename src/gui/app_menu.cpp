@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "nbt/gui/app_menu.hpp"
 
+#include "nbt/gui/app_hint.hpp"
 #include "nbt/gui/app_icons.hpp"
+#include "nbt/gui/menu_keys.hpp"
 #include "nbt/gui/theme.hpp"
 #include "nbt/gui/ui_controller.hpp"
 #include "nbt/log.h"
+#include "nbt/platform/unit.hpp"
 #include "nbt/storage/durable_text.hpp"
 #include "nbt/util.h"
 
@@ -48,12 +51,14 @@ void AppMenu::loadPreferences(const char *root) {
     enabled_ = icons_ = true;
     savedCount_ = 0;
     pickedFrom_ = kAppsMax;
+    hint_ = true;
     night_ = NightOptions();
     nightMode_ = mode_ = root ? Mode::ReadOnly : Mode::Memory;
     if (!root || !root_.initialize(root).ok()) {
         return;
     }
     loadNight();
+    hint_ = appHintDue(root_);
     auto file = root_.open(NBT_FS_MANAGER_APP_MENU, "manager", NULL, NBT_FS_READ);
     if (!file.get()) {
         if (file.status().code() == ENOENT) {
@@ -163,8 +168,16 @@ bool AppMenu::reset(UiController &ui) {
     return true;
 }
 
+bool AppMenu::settingsPush(size_t focus) const {
+    return !platform::unit().starterCfg && pickedFrom_ == focus;
+}
+
+bool AppMenu::canPick(size_t apps) const {
+    return apps >= (platform::unit().starterCfg ? 2u : 1u);
+}
+
 bool AppMenu::pick(UiController &ui) {
-    if (!enabled_ || ui.appCount < 2 || ui.focus >= ui.appCount || picked()) {
+    if (!enabled_ || !canPick(ui.appCount) || ui.focus >= ui.appCount || picked()) {
         return false;
     }
     pickedFrom_ = ui.focus;
@@ -226,6 +239,7 @@ bool AppMenu::press(UiController &ui, Key key) {
             focus = pickedFrom_;
             leave(old);
         } else if (key == KeySelect) {
+            const bool settings = settingsPush(focus);
             if (pickedFrom_ != focus && !save(icons_, &ui)) {
                 move(focus, pickedFrom_);
                 focus = pickedFrom_;
@@ -233,6 +247,9 @@ bool AppMenu::press(UiController &ui, Key key) {
             }
             pickedFrom_ = kAppsMax;
             dock.normalize(ui);
+            if (settings) {
+                (void)optionKey(ui);
+            }
         }
         return true;
     }

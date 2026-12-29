@@ -11,6 +11,7 @@
 #include "nbt/install_progress.h"
 #include "nbt/log.h"
 #include "nbt/manager_settings.h"
+#include "nbt/storage/phone_store.hpp"
 #include "nbt/transaction.h"
 #include "nbt/util.h"
 #include "nbt/worker/wifi_direct.hpp"
@@ -178,6 +179,15 @@ core::Status IpcDispatcher::handleSession(char *cursor, uint64_t nowMs) {
     ) {
         return control_.respond("ERR invalid-command\n");
     }
+    // USB only / Off: no Wi-Fi Direct preparation for a session that may not
+    // listen; the car says which mode is set instead of "Wi-Fi unavailable".
+    const storage::ConnectionMode mode = storage::PhoneStore(root_).connectionMode();
+    if (!storage::connectionAllowsWifi(mode)) {
+        char refused[32];
+        snprintf(refused, sizeof(refused), "ERR connection-%s\n",
+                 storage::connectionModeCode(mode));
+        return control_.respond(refused);
+    }
     web_.close(worker_);
     if (!worker_.openSession(app, nowMs).ok()) {
         return control_.respond("ERR session\n");
@@ -276,6 +286,9 @@ core::Status IpcDispatcher::dispatch(char *line, uint64_t nowMs) {
     }
     if (!strcmp(name, "SERVICES") && !cursor) {
         return handleServices();
+    }
+    if (!strcmp(name, "HIDDEN") && !cursor) {
+        return handleHidden();
     }
     if (!strcmp(name, "AUTOSTART")) {
         return handleAutostart(cursor);

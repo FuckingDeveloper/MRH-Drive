@@ -20,6 +20,9 @@ int UiController::formatCommand(int kind, char *command, size_t size) {
     case R_SERVICES:
         n = snprintf(command, size, "SERVICES");
         break;
+    case R_HIDDEN:
+        n = snprintf(command, size, "HIDDEN");
+        break;
     case R_STATUS:
         n = snprintf(command, size, "STATUS");
         break;

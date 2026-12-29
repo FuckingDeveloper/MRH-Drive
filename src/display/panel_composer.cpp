@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "layer_tool.hpp"
 #include "nbt/display/layer_manager.hpp"
+#include "wal_layer.hpp"
 
 #include <stdio.h>
 #include <string.h>
@@ -46,6 +47,26 @@ bool PanelComposer::known(int index, int surface) {
 }
 
 PanelComposer::Result PanelComposer::apply(View view) {
+#if NBT_WAL_DISPLAY
+    if (walScreen()) {
+        // A private KD picture, no overlay. Peek yields to iDrive.
+        if (view != kShown) {
+            if (composed_ && !wal::restore()) {
+                return kWaiting;
+            }
+            composed_ = false;
+            return kDone;
+        }
+        if (composed_ && wal::holds(kPanelPicture)) {
+            return kDone;
+        }
+        if (composed_ && !wal::restore()) {
+            return kWaiting;
+        }
+        composed_ = wal::show(kPanelPicture, NULL, 0).ok();
+        return composed_ ? kDone : kBusy;
+    }
+#endif
     long ids[8];
     const int count = renderOrder(ids, 8);
     if (count < 0 || count > 8) {
@@ -95,12 +116,12 @@ PanelComposer::Result PanelComposer::apply(View view) {
         }
         appendOrder(order, sizeof(order), kPanelPicture);
         if (view == kPeek) {
-            appendOrder(order, sizeof(order), 256);
+            appendOrder(order, sizeof(order), NBT_HMI_SURFACE);
         }
         // What appears goes up before the order changes, what leaves after,
         // so no step shows an empty panel.
         if (view == kPeek) {
-            run("set", "surface", "256", "visibility", "1");
+            run("set", "surface", NBT_HMI_SURFACE_ID, "visibility", "1");
         }
         if (!pictureVisible_) {
             setVisibility(kPanelPicture, true);
@@ -108,7 +129,7 @@ PanelComposer::Result PanelComposer::apply(View view) {
         }
         run("set", "layer", kLayer, "render", "order", order);
         if (view == kShown) {
-            run("set", "surface", "256", "visibility", "0");
+            run("set", "surface", NBT_HMI_SURFACE_ID, "visibility", "0");
         }
         composed_ = true;
         long now[8];
@@ -145,7 +166,7 @@ PanelComposer::Result PanelComposer::hide(const long *ids, int count) {
     for (int i = 0; i < count; ++i) {
         if (panelSurface(ids[i])) {
             placed = true;
-        } else if (ids[i] != 256) {
+        } else if (ids[i] != NBT_HMI_SURFACE) {
             onlyPanel = false;
         }
     }
@@ -153,8 +174,8 @@ PanelComposer::Result PanelComposer::hide(const long *ids, int count) {
         return kDone; // never composed, nothing left over
     }
     if (onlyPanel) {
-        run("set", "surface", "256", "visibility", "1");
-        run("set", "layer", kLayer, "render", "order", "0x100");
+        run("set", "surface", NBT_HMI_SURFACE_ID, "visibility", "1");
+        run("set", "layer", kLayer, "render", "order", NBT_HMI_SURFACE_ORDER);
     } else if (placed) {
         char order[64] = ""; // whatever else is there keeps its place
         for (int i = 0; i < count; ++i) {

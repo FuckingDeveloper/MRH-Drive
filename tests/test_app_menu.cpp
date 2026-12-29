@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
+#include "nbt/gui/app_hint.hpp"
 #include "nbt/gui/menu_keys.hpp"
 #include "nbt/gui/settings_sections.hpp"
 #include "nbt/gui/ui_controller.hpp"
+#include "nbt/platform/unit.hpp"
 
 #include <fstream>
 #include <stdio.h>
@@ -155,6 +157,34 @@ static void nightProfile(const std::string &root) {
     CHECK(!unlink(path.c_str()));
 }
 
+static void fullProfile(const std::string &root) {
+    std::string apps = "APPS\t" + std::to_string(kAppsMax);
+    for (size_t i = 0; i < kAppsMax; ++i) {
+        apps += "\tapp" + std::to_string(100 + i);
+    }
+    UiController ui;
+    ui.appMenu.start(root.c_str());
+    inventory(ui, apps.c_str());
+    auto &menu = ui.appMenu;
+    ui.focus = kAppsMax - 1;
+    CHECK(menu.pick(ui) && ui.press(KeyUp) && ui.press(KeySelect));
+    CHECK(menu.dock.toggle(ui.apps[kAppsMax - 1]));
+    for (size_t i = 0; i < kAppsMax; ++i) {
+        menu.dock.used(ui, ui.apps[i]);
+    }
+    UiController next;
+    next.appMenu.start(root.c_str());
+    inventory(next, apps.c_str());
+    CHECK(next.appMenu.appAt(kAppsMax - 2, next.appCount) == kAppsMax - 1);
+    unsigned char slots[5];
+    next.appMenu.dock.slots(next, slots);
+    // Slots are one-based. The last app is pinned and must not repeat in recents.
+    CHECK(slots[0] == 1 && slots[1] == 2 && slots[2] == kAppsMax - 1 && slots[3] == kAppsMax &&
+          slots[4] == kAppsMax - 2);
+    CHECK(!unlink((root + "/manager/app-menu").c_str()));
+    CHECK(!unlink((root + "/manager/dock").c_str()));
+}
+
 int main() {
     roadMenus();
     const unsigned columns[] = {1, 1, 2, 3, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5};
@@ -168,7 +198,9 @@ int main() {
                                  preference = manager + "/app-menu";
     CHECK(!mkdir(manager.c_str(), 0700) && !mkdir(state.c_str(), 0700) &&
           !mkdir(stateManager.c_str(), 0700));
+    fullProfile(root);
     nightProfile(root);
+    CHECK(!unlink((manager + "/app-hints").c_str()));
     const char apps[] = "APPS\t3\tsnes9x\tdoom\tandroid-auto";
     UiController ui;
     ui.appMenu.start(root.c_str());
@@ -182,8 +214,18 @@ int main() {
     CHECK(ui.view(view).ok() && view.appGrid && view.appActive[0] &&
           strstr(view.lines[0], "Connecting"));
     idleHome(ui, view);
-    hold(ui, KeySelect);
-    CHECK(ui.appMenu.picked() && ui.queued == R_NONE);
+    // The first openings say what OPTION and holding do.
+    CHECK(ui.appMenu.hint() && strstr(view.appControls, "OPTION: settings") &&
+          strstr(view.appControls, "Hold OPTION: stop") &&
+          strstr(view.appControls, "Hold knob: move"));
+    // A held push fills a line on its tile, a short one shows nothing.
+    CHECK(ui.press(KeySelect) == 1 && ui.view(view).ok() && !view.holdMs);
+    ui.clockMs += kHoldLineMs;
+    CHECK(ui.view(view).ok() && view.holdMs == kHoldMs - kHoldLineMs);
+    ui.clockMs += kHoldMs - kHoldLineMs;
+    advanceHold(ui, ui.clockMs);
+    ui.release(KeySelect);
+    CHECK(ui.appMenu.picked() && ui.queued == R_NONE && ui.view(view).ok() && !view.holdMs);
     CHECK(ui.press(KeyDown) == 1);
     order(ui, "doom", "android-auto", "snes9x");
     CHECK(ui.press(KeyBack) == 1);
@@ -194,9 +236,31 @@ int main() {
     CHECK(ui.release(KeyOption) == 1 && ui.queued == R_SETTINGS);
     CHECK(!strcmp(ui.settingsApp, "android-auto"));
     ui.queued = R_NONE;
-    hold(ui, KeyOption);
+    CHECK(ui.press(KeyOption) == 1);
+    ui.clockMs += kHoldLineMs;
+    CHECK(ui.view(view).ok() && view.holdWarn && view.holdMs == kHoldMs - kHoldLineMs &&
+          !view.modal.shown && strstr(view.lines[0], "Keep holding OPTION to stop it"));
+    ui.clockMs += kHoldMs - kHoldLineMs;
+    advanceHold(ui, ui.clockMs);
+    ui.release(KeyOption);
     CHECK(ui.queued == R_STOP && !strcmp(ui.target, "android-auto"));
     ui.queued = R_NONE;
+
+    // Where OPTION is iDrive's, the knob reaches the settings: held, then pushed in place.
+    nbt::platform::selectUnit(nbt::platform::kOriginalNbt);
+    CHECK(ui.view(view).ok() && !strstr(view.appControls, "OPTION") &&
+          strstr(view.appControls, "Hold knob: move or settings"));
+    hold(ui, KeySelect);
+    CHECK(ui.appMenu.picked() && ui.view(view).ok() &&
+          strstr(view.appControls, "Push for settings"));
+    CHECK(ui.press(KeyDown) == 1 && ui.view(view).ok() &&
+          strstr(view.appControls, "Push to place"));
+    CHECK(ui.press(KeyUp) == 1 && ui.press(KeySelect) == 1 && !ui.appMenu.picked());
+    CHECK(ui.queued == R_SETTINGS && !strcmp(ui.settingsApp, "android-auto"));
+    ui.queued = R_NONE;
+    CHECK(ui.appMenu.canPick(1));
+    nbt::platform::selectUnit(nbt::platform::kEvo);
+    CHECK(!ui.appMenu.canPick(1));
 
     CHECK(ui.press(KeyUp) == 1 && ui.focus == 3);
     CHECK(ui.press(KeyUp) == 1 && ui.focus == 4);
@@ -218,6 +282,10 @@ int main() {
     reopened.focus = kSettingsSections;
     CHECK(reopened.view(view).ok() && !strcmp(view.items[view.focus], "Reset apps order"));
     CHECK(reopened.press(KeySelect) == 1 && reopened.screen == SettingsSections);
+    CHECK(reopened.resetOrderConfirm && reopened.view(view).ok() && view.modal.shown &&
+          view.modal.itemCount == 2 && view.modal.focus == 0);
+    CHECK(reopened.press(KeyDown) == 1 && reopened.press(KeySelect) == 1 &&
+          !reopened.resetOrderConfirm);
     order(reopened, "android-auto", "diagnostics", "doom");
 
     UiController reset;
@@ -231,6 +299,23 @@ int main() {
     CHECK(reset.release(KeySelect) == 0 && reset.queued == R_NONE);
     CHECK(reset.appMenu.tap(reset, 0, false) && !reset.appMenu.picked());
     order(reset, "diagnostics", "android-auto", "doom");
+
+    // Opened kHintOpens times, the list no longer says it: its line stays, empty.
+    for (unsigned opened = 3; opened < kHintOpens; ++opened) {
+        UiController again;
+        again.appMenu.start(root.c_str());
+        CHECK(again.appMenu.hint());
+    }
+    UiController quiet;
+    quiet.appMenu.start(root.c_str());
+    inventory(quiet, "APPS\t1\tdoom");
+    CHECK(!quiet.appMenu.hint() && quiet.view(view).ok() && view.lineCount == 1 &&
+          !view.lines[0][0] && !view.appControls[0]);
+    // With a single app, holding Select does not arm the move hold line.
+    CHECK(quiet.press(KeySelect) == 1);
+    quiet.clockMs += kHoldLineMs;
+    CHECK(quiet.view(view).ok() && !view.holdMs);
+    CHECK(quiet.release(KeySelect) == 1);
 
     // A malformed or temporarily unreadable record is not a new profile.
     const std::string duplicate = "icons\ndoom\ndoom\n";
@@ -276,6 +361,7 @@ int main() {
     order(blocked, "doom", "android-auto", "snes9x");
 
     CHECK(!unlink((manager + "/dock").c_str()));
+    CHECK(!unlink((manager + "/app-hints").c_str()));
     CHECK(!unlink(preference.c_str()) && !unlink((stateManager + "/sync").c_str()));
     CHECK(!rmdir(stateManager.c_str()) && !rmdir(state.c_str()) && !rmdir(manager.c_str()) &&
           !rmdir(root.c_str()));

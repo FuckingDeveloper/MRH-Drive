@@ -123,7 +123,7 @@ void PhoneRuntime::answer(gui::PhoneWake &wake, gui::PhoneWakeState state, const
              context, gear, pdc);
 }
 PhoneStep PhoneRuntime::poll(uint64_t now, const gui::HmiHold &hold, bool running,
-                             const char *heldApp) {
+                             const char *heldApp, uint64_t pressMs) {
     if (!app) {
         return PhoneNothing;
     }
@@ -134,9 +134,10 @@ PhoneStep PhoneRuntime::poll(uint64_t now, const gui::HmiHold &hold, bool runnin
     // camera (the wake's gate wanted a safe one before opening).
     const bool safe = !parking && (contextSafe || context < 0);
     const gui::PhoneShow::Action over =
-        bare.poll(now, opening || hold.unanswered, ready, hold.parent || hold.blank, safe, context);
+        bare.poll(now, (opening && !kKeysReachIdrive) || hold.unanswered, ready,
+                  hold.parent || hold.blank, safe, context, pressMs);
     if (over == gui::PhoneShow::Show) {
-        if (!opening) {
+        if (hold.unanswered) {
             nbt_logf(
                 "hold: iDrive answered none of the entry's focus events; shown over its screen");
         }
@@ -146,7 +147,8 @@ PhoneStep PhoneRuntime::poll(uint64_t now, const gui::HmiHold &hold, bool runnin
     if (over != gui::PhoneShow::None) {
         nbt_logf("phone wake: %s (screen %d, gear %d, PDC %d)",
                  over == gui::PhoneShow::Held ? "iDrive holds the manager now"
-                                              : "iDrive needs its screen; the manager aside",
+                 : bare.byKey ? "a number key ran in iDrive on the same screen; the manager aside"
+                              : "iDrive needs its screen; the manager aside",
                  context, gear, pdc);
         if (over == gui::PhoneShow::Aside) {
             return PhoneAside;
@@ -196,9 +198,18 @@ PhoneStep PhoneRuntime::poll(uint64_t now, const gui::HmiHold &hold, bool runnin
         display.reset();
         return PhoneNothing;
     }
-    const gui::PhoneWakeState gate =
-        gui::phoneWakeRule(enabled(), speedKnown, speed, speedMs, true, contextSafe && !parking,
-                           contextMs, shown, now);
+    bool screenSafe = contextSafe;
+    uint64_t screenMs = contextMs;
+#if defined(NBT_PLUGIN_ORIGINAL_NBT)
+    // NBT's iDrive has no hmi.graphicalContext (it answers with nothing readable): the
+    // windows below decide.
+    if (context < 0) {
+        screenSafe = true;
+        screenMs = now;
+    }
+#endif
+    const gui::PhoneWakeState gate = gui::phoneWakeRule(
+        enabled(), speedKnown, speed, speedMs, true, screenSafe && !parking, screenMs, shown, now);
     if (gate != gui::WakeOpening) {
         answer(wake, gate,
                gate == gui::WakeOff      ? "Open from phone is off"
@@ -211,6 +222,20 @@ PhoneStep PhoneRuntime::poll(uint64_t now, const gui::HmiHold &hold, bool runnin
     // Another surface on the panel: Android Auto from elsewhere, a camera. One
     // of our applications holding iDrive is no obstacle: the manager opens
     // over it and gives it the panel back when it closes.
+#if defined(NBT_PLUGIN_ORIGINAL_NBT)
+    // No LayerManager on the original NBT: the launcher reads WalServer's windows
+    // (--screen-check), and over the camera or a video the phone hears busy at once, as on
+    // NBT Evo, iDrive never held. A table it could not read leaves it to the manager's own
+    // show(), which refuses the same windows. Reverse gear and park assist were refused above.
+    bool started = false;
+    if (display.fd < 0) {
+        started = display.start(now);
+    }
+    const int alone = started ? -1 : display.fd >= 0 ? display.poll(now) : 1;
+    if (alone > 0 && display.why) {
+        nbt_logf("phone wake: the screen's windows not checked: %s", display.why);
+    }
+#else
     if (!heldApp && display.fd < 0) {
         if (display.start(now)) {
             return PhoneNothing;
@@ -219,6 +244,7 @@ PhoneStep PhoneRuntime::poll(uint64_t now, const gui::HmiHold &hold, bool runnin
         return PhoneNothing;
     }
     const int alone = heldApp ? 1 : display.poll(now);
+#endif
     if (alone < 0) {
         return PhoneNothing;
     }

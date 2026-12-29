@@ -68,6 +68,7 @@
          U pwrite
          U read
          U readdir
+         U rename
          U sigemptyset
          U sigfillset
          U snprintf
@@ -82,6 +83,7 @@
          U strstr
          U strtol
          U unlink
+         U usleep
          U vsnprintf
          U waitpid
          U write

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "nbt/display/layer_manager.hpp"
 
+#include "layer_tool.hpp"
 #include "nbt/core/system.hpp"
 #include "nbt/core/unique_fd.hpp"
+#include "nbt/log.h"
+#include "nbt/platform/unit.hpp"
 #include "nbt/process/child_spawn.hpp"
 
 #include <errno.h>
@@ -10,6 +13,7 @@
 #include <memory>
 #include <new>
 #include <signal.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/select.h>
@@ -22,7 +26,8 @@ namespace nbt {
 namespace display {
 namespace {
 
-const unsigned kControlMs = 3000, kHookMs = 250, kArgumentsMax = 9;
+const unsigned kControlMs = 3000, kExitMs = 1000, kSlowMs = 1000, kHookMs = 250;
+const unsigned kArgumentsMax = 9;
 WaitHook waitHook = NULL;
 void *waitContext = NULL;
 
@@ -33,16 +38,60 @@ const char *controlPath() {
         return path;
     }
 #endif
-    return "/opt/sys/bin/LayerManagerControl";
+    return platform::unit().screen == platform::kWayland ? "/usr/bin/LayerManagerControl"
+                                                         : "/opt/sys/bin/LayerManagerControl";
 }
 
-// Reads the child's output until it closes it or the deadline passes.
-bool readOutput(int fd, uint64_t deadline, char *output, size_t size) {
+struct Kept {
+    char *output;
+    size_t size, used;
+};
+
+void keep(void *context, const char *chunk, size_t count) {
+    Kept &kept = *static_cast<Kept *>(context);
+    const size_t room = kept.size - 1 - kept.used;
+    const size_t taken = count < room ? count : room;
+    memcpy(kept.output + kept.used, chunk, taken);
+    kept.used += taken;
+    kept.output[kept.used] = 0;
+}
+
+uint64_t nowOr(uint64_t fallback) {
+    const core::Result<uint64_t> now = core::monotonicMs();
+    return now.get() && now.value() > fallback ? now.value() : fallback;
+}
+
+// For the next report of a silent GUI: which part of a call took long.
+void logSlow(char *const argv[], const uint64_t at[5], bool answered, bool ended) {
+    if (at[4] - at[0] < kSlowMs) {
+        return;
+    }
+    char call[80] = "";
     size_t used = 0;
+    for (unsigned i = 1; argv[i] && used + 1 < sizeof(call); ++i) {
+        const int n = snprintf(call + used, sizeof(call) - used, " %s", argv[i]);
+        const size_t added = n > 0 ? static_cast<size_t>(n) : 0;
+        used = used + added < sizeof(call) ? used + added : sizeof(call) - 1;
+    }
+    nbt_logf("slow call%s: %u ms for room, %u to start, %u to %s, %u to %s", call,
+             static_cast<unsigned>(at[1] - at[0]), static_cast<unsigned>(at[2] - at[1]),
+             static_cast<unsigned>(at[3] - at[2]), answered ? "answer" : "give up (no answer)",
+             static_cast<unsigned>(at[4] - at[3]), ended ? "end" : "be left running");
+}
+
+} // namespace
+
+namespace layer_tool {
+
+void callWaitHook() {
+    if (waitHook) {
+        waitHook(waitContext);
+    }
+}
+
+bool readTool(int fd, uint64_t deadline, ToolSink sink, void *context) {
     for (;;) {
-        if (waitHook) {
-            waitHook(waitContext);
-        }
+        callWaitHook();
         const core::Result<uint64_t> now = core::monotonicMs();
         if (!now.get() || now.value() >= deadline) {
             return false;
@@ -70,16 +119,11 @@ bool readOutput(int fd, uint64_t deadline, char *output, size_t size) {
         if (count <= 0) {
             return count == 0;
         }
-        const size_t keep = static_cast<size_t>(count) < size - 1 - used
-                                ? static_cast<size_t>(count)
-                                : size - 1 - used;
-        memcpy(output + used, chunk, keep);
-        used += keep;
-        output[used] = 0;
+        sink(context, chunk, static_cast<size_t>(count));
     }
 }
 
-} // namespace
+} // namespace layer_tool
 
 void setWaitHook(WaitHook hook, void *context) {
     waitHook = hook;
@@ -87,9 +131,14 @@ void setWaitHook(WaitHook hook, void *context) {
 }
 
 int control(const char *const args[], char *output, size_t size) {
+    return layer_tool::runTool(controlPath(), args, output, size);
+}
+
+int layer_tool::runTool(const char *path, const char *const args[], char *output, size_t size,
+                        pid_t *spawned) {
     char *argv[kArgumentsMax + 2];
     unsigned count = 0;
-    argv[count++] = const_cast<char *>(controlPath());
+    argv[count++] = const_cast<char *>(path);
     for (; args && args[count - 1] && count <= kArgumentsMax; ++count) {
         argv[count] = const_cast<char *>(args[count - 1]);
     }
@@ -99,15 +148,26 @@ int control(const char *const args[], char *output, size_t size) {
         return -1;
     }
     output[0] = 0;
+    // at[]: asked, room found, started, answered (or given up), ended (or left running).
+    uint64_t at[5];
+    const core::Result<uint64_t> asked = core::monotonicMs();
+    if (!asked.get()) {
+        return -1;
+    }
+    at[0] = asked.value();
+    callWaitHook(); // the start below cannot be interrupted: it begins on a fresh beat
+    if (!awaitRoom(at[0], at[0] + kControlMs)) {
+        errno = EAGAIN; // as many tools as are kept have not ended: no answer
+        return -1;
+    }
+    at[1] = nowOr(at[0]);
     int ends[2];
     if (pipe(ends)) {
         return -1;
     }
     core::UniqueFd reader(ends[0]), writer(ends[1]);
     core::UniqueFd null(open("/dev/null", O_RDONLY));
-    const core::Result<uint64_t> start = core::monotonicMs();
-    if (!null.valid() || !start.get() || fcntl(reader.get(), F_SETFD, FD_CLOEXEC) ||
-        reader.get() >= FD_SETSIZE) {
+    if (!null.valid() || fcntl(reader.get(), F_SETFD, FD_CLOEXEC) || reader.get() >= FD_SETSIZE) {
         return -1;
     }
     // LayerManagerControl does not use EGL/GLESv2/KD; omit LD_PRELOAD so it
@@ -141,16 +201,38 @@ int control(const char *const args[], char *output, size_t size) {
         errno = error;
         return -1;
     }
-    if (!readOutput(reader.get(), start.value() + kControlMs, output, size)) {
+    if (spawned) {
+        *spawned = pid;
+    }
+    at[2] = nowOr(at[1]);
+    Kept kept = {output, size, 0};
+    const bool answered = readTool(reader.get(), at[1] + kControlMs, keep, &kept);
+    if (!answered) {
         (void)kill(pid, SIGKILL);
     }
+    at[3] = nowOr(at[2]);
+    // Never waitpid() without WNOHANG here (cars, 0.53.0 to 0.57.1; crash-intake #46): a tool
+    // that had answered and took seconds to end held the GUI, with no beat, past the
+    // launcher's 3 s.
     int status = 0;
-    while (waitpid(pid, &status, 0) < 0) {
-        if (errno != EINTR) {
-            return -1;
-        }
+    const bool ended = awaitExit(pid, at[3] + kExitMs, &status);
+    if (!ended) {
+        leave(pid, at[1], !answered);
     }
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    at[4] = nowOr(at[3]);
+    logSlow(argv, at, answered, ended);
+    if (!answered) {
+        errno = ETIMEDOUT;
+        return -1;
+    }
+    if (!ended) {
+        return kNoStatus;
+    }
+    if (status == -1 || !WIFEXITED(status)) {
+        errno = EIO; // it ended on a signal: it ran, and gave no status
+        return -1;
+    }
+    return WEXITSTATUS(status);
 }
 
 } // namespace display

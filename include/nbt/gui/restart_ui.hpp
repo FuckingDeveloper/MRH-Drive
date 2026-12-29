@@ -20,9 +20,14 @@ namespace gui {
 
 class UiController;
 
-// An approved manager update shows for this long, then the GUI ends and the
-// launcher starts the new release (NBT_MANAGER_GUI_EXIT_UPDATE).
+// An approved manager update shows for this long at most, then the GUI ends and
+// the launcher starts the new release (NBT_MANAGER_GUI_EXIT_UPDATE).
 static const unsigned kManagerRestartMs = 3000;
+// Nothing else happens meanwhile: the wait is for the phone, which asks once a
+// second how its update went and must hear it from this worker. Once it has, the
+// GUI ends: after the time to read the dialog, and for the answer to leave.
+static const unsigned kManagerRestartReadMs = 1000;
+static const unsigned kManagerRestartToldMs = 250;
 // How long the dialog waits for the GUI to end (an update) or the head unit
 // to go down (it does within a second: car, 0.15.0).
 static const unsigned kRestartGiveUpMs = 60000;
@@ -40,6 +45,8 @@ struct RestartState {
 void restartForUpdate(UiController &ui, const char *detail);
 /* IDRIVE RESTART answered OK: the head unit goes down. */
 void restartHeadUnit(UiController &ui, int resultKind);
+/* The phone has read that its update starts (gui::updateToldPath): no longer wait. */
+void restartTold(UiController &ui, uint64_t nowMs);
 /* Once per request cycle: the result screen when the time limit passed. */
 void restartPoll(UiController &ui, uint64_t nowMs);
 /* The dialog over the list (built by the caller). */

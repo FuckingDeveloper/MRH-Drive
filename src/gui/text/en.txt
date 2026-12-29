@@ -9,6 +9,7 @@ row_starting = starting
 row_stopping = stopping
 settings = Settings
 no_apps = No applications installed
+apps_hidden = Hidden apps: {1}. The list shows 64 at most: uninstall one to see the next.
 menu_hint = Push to start, hold to stop; OPTION for settings
 app_settings = {1} settings
 keep_holding = Keep holding to stop it
@@ -55,11 +56,14 @@ setting_native_audio = Native audio
 setting_theme = Theme
 setting_motion = Animations
 setting_phone_open = Open from phone
+setting_connection = Connection
 value_audio_interrupt = Interrupting (at least 25)
 value_audio_media = Media source
 value_on = on
 value_off = off
 value_automatic = Automatic
+value_wifi_only = Wi-Fi only
+value_usb_only = USB only
 
 # Files (files_ui.cpp)
 files = Files
@@ -396,8 +400,13 @@ w_no_update_checked = No update could be checked
 
 app_icons = Icons
 app_list = List
-app_hold_hint = OPTION for app settings · Hold to stop · Hold knob to move
+app_hold_hint = OPTION: settings · Hold OPTION: stop · Hold knob: move
+app_move_only_hint = OPTION: settings · Hold knob: move
+app_settings_hint = OPTION: settings
+hold_option_stop = Keep holding OPTION to stop it
 app_move_hint = Turn to move · Push to place · BACK to cancel
+app_knob_hint = Hold knob: move or settings
+app_picked_hint = Turn to move · Push for settings · BACK to cancel
 app_moving = Moving {1}
 app_with_status = {1} · {2}
 reset_app_order = Reset apps order
@@ -407,7 +416,25 @@ install_progress = Overall progress
 install_approval = Waiting for approval
 
 # USB phone connection
-add_phone = Add Phone
+add_phone = Add phone
+pair_method_hint = Choose how to connect your phone
+release_usb_hint = stops accessory app
+current_tag = current
+shortcut_slot_tag = slot {1}
+shortcut_slot_label = Shortcut {1}
+usb_stored_tag = on the car
+default_value = Default
+connected_tag = connected
+open_app = Open
+reset_order_question = Reset apps order?
+reset_order_note = Applications are sorted A–Z
+yes_reset = Yes, reset
+result_auto_close = Closes automatically · Turn to keep open
+files_delete_hint = Hold to delete
+phones_remove_hint = Push to remove
+st_passed_tag = passed
+st_failed_tag = failed
+st_skipped_tag = skipped
 pair_usb = USB
 pair_wifi = Wi-Fi
 usb_phone_stop = Release USB
@@ -417,11 +444,16 @@ usb_phone_open = Open NBT Manager on your phone
 usb_phone_reconnect = If it does not connect, unplug and reconnect
 usb_phone_busy = USB in use or unavailable
 usb_phone_release = Stop the accessory app, then reconnect USB
+connection_mode_set = Connection is set to {1}
+pair_wifi_off_usb = The car's Wi-Fi did not start. Turn it on in iDrive, or pair with USB
+pair_wifi_off = The car's Wi-Fi did not start. Turn it on in iDrive's settings
+pair_usb_not_here = USB pairing is not available on this head unit
+
+# Night vision
 dock_pin = Pin to Dock
 dock_unpin = Unpin from Dock
 dock_replace = Replace third pin
 connected_status = Connected
-
 night_entry = Personalize Night vision
 night_name = Night vision
 night_timeout = Auto-hide

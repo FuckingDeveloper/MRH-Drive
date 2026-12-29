@@ -232,32 +232,19 @@ struct Menu {
         if (v.itemStyle[index] == ItemOn || v.itemStyle[index] == ItemOff) {
             const bool on = v.itemStyle[index] == ItemOn;
             const int track = l + width - 58;
-            char key[kItemTextMax + 1];
-            const char *split = strchr(v.items[index], ':');
-            if (!split) {
-                split = strstr(v.items[index], "：");
-            }
-            const auto n =
-                split ? static_cast<size_t>(split - v.items[index]) : strlen(v.items[index]);
-            memcpy(key, v.items[index], n);
-            key[n] = 0;
-            return caption(key, left, cy, track - left - 12, s.fonts.item, snow) &&
+            return caption(v.items[index], left, cy, track - left - 12, s.fonts.item, snow) &&
                    box(screen, x(track), y(cy - 10), x(38), y(20), on ? 0x18bca3 : 0x595767,
                        LV_OPA_COVER, LV_RADIUS_CIRCLE) &&
                    box(screen, x(track + (on ? 20 : 2)), y(cy - 8), y(16), y(16), snow,
                        LV_OPA_COVER, LV_RADIUS_CIRCLE);
         }
         const int room = l + width - left - (v.appViewSelector ? 57 : 40);
-        const char *value =
-            (v.screen == Settings || v.screen == Shortcuts) ? strstr(v.items[index], ": ") : NULL;
-        if (value && value[2] && text_width(v.items[index], s.fonts.line) < x(room - 24)) {
-            char key[kItemTextMax + 1];
-            size_t n = static_cast<size_t>(value - v.items[index]);
-            memcpy(key, v.items[index], n);
-            key[n] = 0;
-            int space = (text_width(value + 2, s.fonts.line) + 1) * 720 / w + 2;
-            if (!caption(key, left, cy, room - space - 20, s.fonts.item, snow) ||
-                !caption(value + 2, left + room - space, cy, space, s.fonts.line,
+        const char *value = v.itemValue[index];
+        if (*value) {
+            const int measured = (text_width(value, s.fonts.line) + 1) * 720 / w + 2;
+            const int space = measured < room / 2 ? measured : room / 2;
+            if (!caption(v.items[index], left, cy, room - space - 12, s.fonts.item, snow) ||
+                !caption(value, left + room - space, cy, space, s.fonts.line,
                          active ? snow : 0xe1e0f6)) {
                 return false;
             }

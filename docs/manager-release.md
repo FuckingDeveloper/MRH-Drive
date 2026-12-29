@@ -15,6 +15,10 @@ ordered `version`, `sequence`, `platform`, `compat`, optional `bridge` lines
 `_sha256` field for each of: `launcher`, `gui`, `worker`, `plugin_lib`,
 `plugin_manifest`, `plugin_xml`, `plugin_text`, `plugin_images`. Each field is
 `name=value\n`; duplicate, extra, malformed and out-of-order fields are rejected.
+`platform` is the head unit's: `qnx6.5-armv7le` (NBT EVO), `qnx6.5-x86` (the
+NBT, `docs/original-nbt.md`) or `linux3.12-armv7hf` (EntryNav2,
+`docs/entrynav2.md`); a manager takes only its own, with its
+CPU's ELF programs (`package_release.py --platform`).
 
 `NBTRLS2` keeps that exact header, signature, bounds and eight components and
 appends a ninth component, `capture_lib` (an ARMv7 ELF shared object `ET_DYN`
@@ -33,8 +37,8 @@ component from it. Staging copies `runner` next to the GUI and the worker
 (`manager/slots/<n>/runner`, mode 0700), and the slot check covers it.
 `tools/package_release.py --component runner=<path>` writes `NBTRLS3`.
 Releases also carry `selftest_native`, `selftest_guest` and `selftest`: the
-self test's applications, packages signed with the manager key, which the
-worker reads from the slot's `release.nbtr` ([self-test.md](self-test.md);
+self test's applications, signed with the manager key (a package, and two
+patches of it), which the worker reads from the slot's `release.nbtr` ([self-test.md](self-test.md);
 `tools/bundled_apps.py` signs them for `build_release.py` and CI).
 
 `NBTRLS4` is `NBTRLS3` with every component compressed, each its own zstd
@@ -68,6 +72,10 @@ the first release that reads `NBTRLS4` ships as `NBTRLS3`. Later releases may
 be `NBTRLS4`. The phone and the installer pick the newest release the car can
 read (`/v1/manager` formats) before the latest, and the catalog lists each
 release file's `format`.
+
+Published releases are `NBTRLS3` still, and stay so while patches are made of them: a
+patch (PROTOCOL.md "Patch updates") gives the release file byte for byte from the
+installed one, which compressed components would leave nothing in common with.
 
 Each optional `bridge=<major>.<minor>|<capabilities>` line declares one served
 major, in increasing major order, at most two. Canonical version components
@@ -119,8 +127,41 @@ python3 tools/package_release.py --version v1 --sequence 1 --compat demo-1 \
 build/nbt-verify-release manager-v1.nbtr manager-public.pem demo-1
 ```
 
+**Gates.** A release is signed only when all pass; no switch turns them off, and each has its
+own test in `tests/test_release_gates.py`:
+
+1. `ci.yml`, on every push and again from `release.yml`: all tests, the tests of the last
+   release against the new code (the SDK's `tools/previous_tests.py`), and all tests under ASan
+   and UBSan. A test that fails once must pass five times in a row by itself, and the run then
+   names it as unstable: it is a race in the test or in the manager. On a push that is a
+   warning, listed at the end of the run with every skipped test. Before a release
+   (`NBT_RELEASE_TESTS=1`, `tools/run_tests.py --release`) an unstable test fails the run, and so
+   does a skipped one that `release/allowed-skips.txt` does not name with its reason: fix it,
+   then tag.
+2. Tests stay (`tools/check_tests_kept.py`, on every push): a test of the last release that is
+   gone or renamed, its file too, fails, unless `release/changed-tests.txt` names it,
+   `<last tag> tests/<file>::<test>: <reason>`. The same line lets one test of the last release
+   fail against the new code: it is left out there, the rest of its file runs. One test a
+   line; whole files are no longer taken (the six lines up to v0.56.1 remain).
+3. The simulator, on all three units, on a maintainer's machine (it needs BMW's files):
+   `nbt-sim release-check --record` in the simulator writes `release/simulator-check.txt` after a
+   full pass, with a digest of everything a release is built from, the simulator's commit and the
+   digest of its known problems (`tools/simulator_check.py`). Commit it before the tag.
+   `verify` refuses: a source that changed since; a missing step (`STEPS` in the tool, twelve);
+   a simulator commit that is not on its public main branch with those known problems; a step
+   of NBT EVO that failed and passed when done again (`again=`), unless
+   `release/simulator-retries.txt` names it for these sources with the reason the failure is
+   not the manager's.
+
+Not a release gate, on every push to `main` (`tools/check_fix_tests.py`): a commit that changes
+`src/` or `plugin/` changes `tests/` too, or ends its message with `No-test: <reason>`. Before
+pushing: `python3 tools/check_fix_tests.py origin/main HEAD`.
+
+What a driver relies on, and its tests: `docs/kept-behaviour.md`.
+
 **CI releases.** Pushing a tag `vX.Y.Z` (each part below 1000) runs
-`.github/workflows/release.yml` and publishes `nbt-manager-X.Y.Z.nbtr`, the manager
+`.github/workflows/release.yml` and publishes one release per head unit
+(`nbt-manager-X.Y.Z.nbtr` for NBT EVO, `-x86.nbtr` for the NBT, `-entrynav2.nbtr`), the manager
 public key and `SHA256SUMS` as a GitHub release (a pre-release while X is 0). The
 release sequence is `X*1000000 + Y*1000 + Z`, so every later tag updates an earlier
 release; a local kit (sequence from its keys directory) cannot replace a CI release
@@ -134,7 +175,7 @@ notes are the same file in its own repository, next to `package.args`.
 Four jobs split what each one can reach. The build runs in the private QNX image
 (`ci/qnx/README.md`) with no secret. The sign job runs in the `release` environment,
 which hands out `MANAGER_SIGNING_KEY` only to `v*` tags and only after a maintainer
-approves the run; it executes nothing but `tools/package_release.py` from the tag and
+approves the run; it executes nothing but `tools/` from the tag, `zstd` and
 `openssl`, never a build output, writes the key outside the workspace for that one
 step and refuses a key that is not the pair of `release/manager-public.pem`. A
 separate job runs the build's verifier on the signed file without any credential,
@@ -158,6 +199,26 @@ checks the package with `nbt-verify` built from that commit. By default the buil
 runs on a plain runner with the SDK's own toolchain and never touches the private
 image; only a build that needs the QNX SDP passes `qnx: true` (none does today).
 One whose build embeds Git LFS files (Doom's shareware data) passes `lfs: true`.
+`assets` names a folder of files to install next to the executable, taken after
+each unit's build. The build ran the application's code, so `tools/check_assets.py`
+of the workflow's own commit reads and checks the whole archive (PROTOCOL.md,
+"Assets") before it writes a file of it: in the `assets` job, which also tries the
+package with a throwaway key and runs with `publish: false` too, and in the sign job.
+Every application release is published as a pre-release (a beta), whatever its
+version; a maintainer marks it stable by hand later, on its GitHub release page. A
+caller passes `prerelease: false` only to publish a stable release at once.
+
+**Patches.** Both workflows also publish what changed since earlier versions alone
+(PROTOCOL.md, "Patch updates"), made and tried by `tools/release_patches.py`: one
+`<file>-from-<version>.nbtd` per head unit for each of the ten newest stable and twenty
+newest beta releases before it, so a car goes from any of them to the new version in one
+step, and for NBT Manager `<file>-whole.nbtd`, the whole release compressed, for a car with
+any other version. One above 60 % of the full file is left out; the full files are always
+there. The sign job fetches the earlier releases before it holds the key and refuses one
+without the right signature; the verify job applies every patch with the car's own code
+(`nbt-apply-patch`) to the published file it is from, and nothing is published unless each
+gives the new file byte for byte. NBT Manager's start after 0.58.1, the last version that
+takes none; a dry run makes them from older ones, to try the whole path.
 
 Both workflows end by starting the rebuild of the application catalog
 (<https://nbtfoundry.github.io/catalog.json>, which the phone app, the desktop installer and the site read):
@@ -181,7 +242,7 @@ stateDiagram-v2
   Stable --> Pending: release staged in the inactive slot
   Pending --> Pending: a newer release replaces an unconfirmed candidate
   Pending --> Trial: next launch records a trial
-  Trial --> Confirmed: 10 s of healthy GUI and worker
+  Trial --> Confirmed: 5 s of healthy GUI and worker
   Trial --> Stable: failure or interrupted trial, rolled back
   Confirmed --> Stable: candidate becomes the stable slot
 ```

@@ -25,6 +25,8 @@ const char *const kDeclarations[] = {
     "native_audio|Native audio|interrupt|interrupt,media",
     "theme|Theme|auto|auto,bmw,mini,supra,orbit",
     "motion|Animations|on|off,on",
+    "hud|HUD / KOMBI|off|off,6wa,6wb,6wb-nbt,j29,g30",
+    "hud_layout|6WA|f20|f20,f15,f30",
     "phone_open|Open from phone|on|off,on",
 };
 
@@ -74,7 +76,7 @@ int declare(nbt_settings *settings) {
             return -1;
         }
     }
-    return 0;
+    return nbt_settings_add(settings, managerConnectionDeclaration());
 }
 
 const char *const kOnOff[] = {"off", "on"};
@@ -162,8 +164,7 @@ int controller(nbt_fs *fs, const char *key, int on) {
                    text, (size_t)n);
 }
 
-/* The screen's language (nbt/model/language.hpp): not a declared setting,
- * since it has more choices than a declaration allows. */
+/* The screen's language (nbt/model/language.hpp): more choices than a declaration allows. */
 int language(nbt_fs *fs, const char *value) {
     int choice = model::kLanguageAuto;
     char text[model::kLanguageFileMax + 1];
@@ -202,13 +203,8 @@ int shortcut(nbt_fs *fs, const char *key, const char *value) {
     }
     return replace(fs, NBT_FS_MANAGER_SHORTCUTS_NEXT, NBT_FS_MANAGER_SHORTCUTS, text, n);
 }
-
 int loadLegacy(nbt_fs *fs, nbt_settings *settings) {
     nbt_ccs_config config;
-    if (!fs || !settings) {
-        errno = EINVAL;
-        return -1;
-    }
     if (declare(settings)) {
         return -1;
     }
@@ -221,9 +217,13 @@ int loadLegacy(nbt_fs *fs, nbt_settings *settings) {
     setValue(settings, "invert", kOnOff[config.invert != 0]);
     setValue(settings, "release", kOnOff[config.release != 0]);
     storage::ManagedRoot root(*fs);
-    setValue(settings, "phone_open", kOnOff[storage::PhoneStore(root).openEnabled()]);
+    storage::PhoneStore phones(root);
+    setValue(settings, "phone_open", kOnOff[phones.openEnabled()]);
+    setValue(settings, "connection", storage::connectionModeCode(phones.connectionMode()));
     setValue(settings, "motion", kOnOff[nbt_manager_motion(fs) != 0]);
     setValue(settings, "native_audio", nbt_manager_native_audio(fs) ? "media" : "interrupt");
+    setValue(settings, "hud", nbt_manager_hud(fs, 0));
+    setValue(settings, "hud_layout", nbt_manager_hud(fs, 1));
     int choice = model::kThemeAuto;
     if (!model::themeSettingLoad(fs, choice)) {
         setValue(settings, "theme", model::themeSettingCode(choice));
@@ -237,10 +237,8 @@ int setLegacy(nbt_fs *fs, const char *key, const char *value) {
         errno = EINVAL;
         return -1;
     }
-    if (!strcmp(key, "phone_open") && (!strcmp(value, "on") || !strcmp(value, "off"))) {
-        storage::ManagedRoot root(*fs);
-        storage::PhoneStore phones(root);
-        return phones.initialize() && phones.setOpenEnabled(!strcmp(value, "on")) ? 0 : -1;
+    if (!strcmp(key, "phone_open") || !strcmp(key, "connection")) {
+        return managerPhoneSettingSet(fs, key, value);
     }
     if (!strcmp(key, "language")) {
         return language(fs, value);
@@ -261,6 +259,8 @@ int setLegacy(nbt_fs *fs, const char *key, const char *value) {
         nbt_fs_path_kind next, kind;
     } kWords[] = {{"native_audio", NBT_FS_MANAGER_NATIVE_AUDIO_NEXT, NBT_FS_MANAGER_NATIVE_AUDIO},
                   {"theme", NBT_FS_MANAGER_THEME_NEXT, NBT_FS_MANAGER_THEME},
+                  {"hud", NBT_FS_MANAGER_HUD_NEXT, NBT_FS_MANAGER_HUD},
+                  {"hud_layout", NBT_FS_MANAGER_LAYOUT_NEXT, NBT_FS_MANAGER_LAYOUT},
                   {"motion", NBT_FS_MANAGER_MOTION_NEXT, NBT_FS_MANAGER_MOTION}};
     for (size_t i = 0; i < sizeof(kWords) / sizeof(kWords[0]); ++i) {
         if (!strcmp(key, kWords[i].key)) {

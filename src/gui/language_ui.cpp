@@ -5,6 +5,7 @@
 #include "nbt/gui/view_builder.hpp"
 #include "nbt/log.h"
 #include "nbt/model/theme.hpp"
+#include "nbt/ui/page.hpp"
 
 #ifdef NBT_MACOS_PREVIEW
 #include "themes.hpp"
@@ -79,7 +80,7 @@ int languageReply(UiController &ui, const char *reply) {
         ui.applyLanguage();
         nbt_logf("language %s", model::languageSettingCode(ui.languageChoice));
     } else {
-        textf(ui.message, sizeof(ui.message), T_CANNOT_SAVE_SETTING);
+        ui.showToast(text(T_CANNOT_SAVE_SETTING));
     }
     return 0;
 }
@@ -91,12 +92,17 @@ void languageView(const UiController &ui, UiView &v) {
          ++choice) {
         char name[kTextMax + 1];
         choiceName(ui, choice, name, sizeof(name));
+        ViewBuilder::formatText(v.items[v.itemCount], sizeof(v.items[0]), "%s", name);
         if (choice == ui.languageChoice) {
-            textf(v.items[v.itemCount++], sizeof(v.items[0]), T_CURRENT_CHOICE, name);
-        } else {
-            ViewBuilder::formatText(v.items[v.itemCount++], sizeof(v.items[0]), "%s", name);
+            textf(v.itemValue[v.itemCount], sizeof(v.itemValue[0]), T_CURRENT_TAG);
+            v.itemFlags[v.itemCount] = ui::kItemOk;
         }
+        ++v.itemCount;
     }
+}
+
+void languageValue(const UiController &ui, char *out, size_t size) {
+    choiceName(ui, ui.languageChoice, out, size);
 }
 
 void languageEntry(const UiController &ui, char *out, size_t size) {
@@ -128,6 +134,9 @@ const char *settingLabel(const UiController &ui, const nbt_setting &setting) {
         if (!strcmp(setting.key, "phone_open")) {
             return text(T_SETTING_PHONE_OPEN);
         }
+        if (!strcmp(setting.key, "connection")) {
+            return text(T_SETTING_CONNECTION);
+        }
     }
     return setting.label;
 }
@@ -145,10 +154,23 @@ const char *settingChoice(const UiController &ui, const char *choice) {
                     {"off", T_VALUE_OFF},
                     {"interrupt", T_VALUE_AUDIO_INTERRUPT},
                     {"media", T_VALUE_AUDIO_MEDIA},
-                    {"auto", T_VALUE_AUTOMATIC}};
+                    {"auto", T_VALUE_AUTOMATIC},
+                    {"wifi", T_VALUE_WIFI_ONLY},
+                    {"usb", T_VALUE_USB_ONLY}};
     for (size_t i = 0; ui.managerSettings() && i < sizeof(kChoices) / sizeof(kChoices[0]); ++i) {
         if (!strcmp(choice, kChoices[i].choice)) {
             return text(kChoices[i].text);
+        }
+    }
+    if (ui.managerSettings()) {
+        static const char *const codes[] = {"6wa", "6wb", "6wb-nbt", "j29",
+                                            "g30", "f20", "f15",     "f30"};
+        static const char *const names[] = {
+            "6WA", "6WB", "6WB NBT", "J29 (Supra)", "G30 (G-series)", "F20", "F15", "F30"};
+        for (unsigned i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) {
+            if (!strcmp(codes[i], choice)) {
+                return names[i];
+            }
         }
     }
     int theme = model::kThemeAuto; // a make: its name, the same in every language

@@ -2,6 +2,8 @@
 #include "nbt/gui/phone_ui.hpp"
 #include "nbt/gui/setup_ui.hpp"
 #include "nbt/gui/view_builder.hpp"
+#include "nbt/platform/unit.hpp"
+#include "nbt/ui/page.hpp"
 #include <stdio.h>
 namespace nbt {
 namespace gui {
@@ -12,7 +14,9 @@ void title(UiView &v, TextId id, const char *a = NULL) {
 void line(UiView &v, TextId id, const char *a = NULL) {
     textf(v.lines[v.lineCount++], sizeof(v.lines[0]), id, a);
 }
-void item(UiView &v, TextId id) {
+void item(UiView &v, TextId id, ItemStyle style = ItemEntry, unsigned char flags = 0) {
+    v.itemStyle[v.itemCount] = static_cast<unsigned char>(style);
+    v.itemFlags[v.itemCount] = flags;
     textf(v.items[v.itemCount++], sizeof(v.items[0]), id);
 }
 } // namespace
@@ -21,10 +25,30 @@ void phoneView(const UiController &ui, UiView &v) {
         setupView(ui, v);
     } else if (ui.screen == PairMethod) {
         title(v, T_ADD_PHONE);
-        item(v, T_PAIR_USB);
-        item(v, T_PAIR_WIFI);
-        item(v, T_USB_PHONE_STOP);
-        item(v, T_BACK);
+        textf(v.hint, sizeof(v.hint), T_PAIR_METHOD_HINT);
+        // Only the methods Connection allows; when one is hidden, say why.
+        for (size_t i = 0; i < pairMethodCount(ui); ++i) {
+            const int action = pairMethodAction(ui, i);
+            if (action == 2) {
+                textf(v.itemValue[v.itemCount], sizeof(v.itemValue[0]), T_RELEASE_USB_HINT);
+            }
+            item(v,
+                 action == 0   ? T_PAIR_USB
+                 : action == 1 ? T_PAIR_WIFI
+                 : action == 2 ? T_USB_PHONE_STOP
+                               : T_BACK,
+                 action == 2 ? ItemAction : ItemEntry, action < 2 ? ui::kItemNav : 0);
+        }
+        if (ui.queued == R_SESSION || ui.outstanding == R_SESSION) {
+            line(v, T_OPENING_PAIRING); // the car's Wi-Fi comes up: up to ten seconds
+        }
+        if (!platform::unit().usbPhones) {
+            line(v, T_PAIR_USB_NOT_HERE); // else a lone Wi-Fi row, and no word why
+        }
+        char mode[128];
+        if (connectionModeLine(ui, mode, sizeof(mode))) {
+            ViewBuilder::formatText(v.lines[v.lineCount++], sizeof(v.lines[0]), "%s", mode);
+        }
     } else if (ui.screen == Pairing && ui.phoneUsb) {
         title(v, T_PAIR_PHONE);
         line(v, T_USB_PHONE_CONNECT);
@@ -55,30 +79,40 @@ void phoneView(const UiController &ui, UiView &v) {
         line(v, T_KEY_FINGERPRINT, ui.keyPrint);
         line(v, add ? T_KEY_WARNING : T_KEY_REMOVE_NOTE);
         item(v, T_NO);
-        item(v, add ? T_YES_ADD_KEY : T_YES_REMOVE_KEY);
+        item(v, add ? T_YES_ADD_KEY : T_YES_REMOVE_KEY, ItemAction);
+        v.confirmCard = true;
     } else if (ui.screen == PhoneConfirm) {
         title(v, T_PAIR_QUESTION, ui.phoneName);
         if (!ui.phoneUsb) {
             line(v, T_CONFIRM_CODE);
             snprintf(v.code, sizeof(v.code), "%.3s %.3s", ui.phoneCode, ui.phoneCode + 3);
+        } else {
+            v.confirmCard = true;
         }
         item(v, T_NO);
-        item(v, T_YES_PAIR);
+        item(v, T_YES_PAIR, ItemAction);
     } else if (ui.screen == Phones) {
         title(v, T_PAIRED_PHONES);
         if (!ui.phoneCount) {
             line(v, T_NO_PHONES);
+        } else {
+            textf(v.hint, sizeof(v.hint), T_PHONES_REMOVE_HINT);
         }
+        const bool linked = ui.phoneLink == PhoneLinkWifi || ui.phoneLink == PhoneLinkUsb;
         for (size_t i = 0; i < ui.phoneCount; ++i) {
+            if (ui.phoneCount == 1 && linked) {
+                textf(v.itemValue[v.itemCount], sizeof(v.itemValue[0]), T_CONNECTED_TAG);
+                v.itemFlags[v.itemCount] = ui::kItemOk;
+            }
             ViewBuilder::formatText(v.items[v.itemCount++], sizeof(v.items[0]), "%s",
                                     ui.phoneNames[i]);
         }
-        item(v, T_BACK);
     } else if (ui.screen == PhoneForget && ui.phoneSelected < ui.phoneCount) {
         title(v, T_REMOVE_QUESTION, ui.phoneNames[ui.phoneSelected]);
         line(v, T_PAIR_AGAIN);
         item(v, T_NO);
-        item(v, T_YES_REMOVE_PHONE);
+        item(v, T_YES_REMOVE_PHONE, ItemAction);
+        v.confirmCard = true;
     }
 }
 } // namespace gui

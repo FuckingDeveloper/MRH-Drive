@@ -7,7 +7,7 @@ Commands in protocol 1:
 
 | Command | Purpose |
 | --- | --- |
-| `LIST` | List up to 16 ordinary application IDs as `APPS`, a count, then the names. Bundled self-tests do not occupy these slots. A name followed by `\|update` is an application this manager does not run until it is updated ("Disabled until updated"). |
+| `LIST` | List provisioned application IDs: `APPS`, a count (at most 64: one more is refused when it is installed), then the names. A name followed by `\|update` is an application this manager does not run until it is updated ("Disabled until updated"). One application never costs the others their place: a profile that is not the manager's own private file (a folder, a link, writable by others) is left out, never loaded, and the debug log names it, as it says how many are beyond the 64 listed; `REMOVE` takes either by name. `ERR list` only when the profiles' folder itself cannot be read. |
 | `SESSION <app> <interface> <port>` | Open a local install waiting session. Production uses `wfd0:8080`, coordinating MOST `0xA0.03` (`WLANState3` / `SelectWLANState3` / `WLANConfiguration`) and verifying `wfd0` link/IP readiness before replying (`ERR network-unavailable` on failure, leaving CarPlay `0xA0.01` / `uap0` untouched; the group stays on after `CANCEL`, expiry or exit, [docs/android-auto-wifi.md](docs/android-auto-wifi.md)); tests also permit `lo` and an ephemeral port. Reply: `SESSION\t<IPv4:port>`, then `\t<ssid>\t<passphrase>` when available. No HTTP credential is issued. Clear the response after use; show the passphrase only inside the Wi-Fi QR. |
 | `SESSION <interface> <port>` | Generic waiting session: the verified package names the application. A paired phone can also upload while the manager is on its main menu. |
 | `STATUS` | Return manager state, selected app, installed and proposed versions, proposed sequence, package digest and status text. A reviewed or installing package may add a ninth field (its developer key's name, `-` for the apps key), a tenth (`perm:<hex>:<hex>`, its permissions) and an eleventh (`run:<index>:<total>`, its place in a phone's update run, "Update runs", or in an update batch's installs; `batch:<count>` at a batch's review and `batch:<count>:<installed>` at its end, `recv:<received>:<count>` while its packages arrive, "Update batches"; the ninth and tenth are then always there). |
@@ -19,13 +19,14 @@ Commands in protocol 1:
 | `STOP [<app>] [fault]` | Ask the application's host, and its service's (`docs/service-bridge.md`), to stop them (without an argument: the last selected application); replies `OK` before it has exited. Passing `fault` increments `state/<app>/fault-guard` under the application's transaction lock (used when the GUI aborts a hung or non-appearing surface). |
 | `UNBLOCK <app>` | Clear `state/<app>/fault-guard` after three consecutive application faults; replies `OK` or `ERR unblock`. |
 | `REMOVE <app>` | Uninstall a stopped application, as confirmed in the GUI: its profile (it leaves `LIST` at once), keys, executable, state and data, all within the managed root (`src/lifecycle/app_remover.cpp`, `src/storage/app_removal.cpp`). Replies `OK`; `ERR running` while its host, lease or lock shows it running; `ERR busy` during a session, an installation, a stop or a manager update; `ERR missing` when nothing of it is left; `ERR remove` when a removal fails part-way (run it again: it completes). Never `manager`. Links in its data are removed, never followed. |
-| `RUNNING [status]` | `RUNNING` returns a count and the distinct names of running hosts. Up to 16 listed applications and the three [bundled self-tests](src/model/bundled.cpp) can appear together. With `status`, each name may be followed by `\|<text>` for a valid ready/granted status label. Split only at the first pipe; text can contain pipes. Missing status leaves a plain name. Maximum response is 2048 bytes including newline and terminator. |
-| `SERVICES` | List the provisioned applications whose service runs (capability `service`, `docs/service-bridge.md`): `SERVICES`, a count, then the names. `RUNNING` lists applications only; the GUI shows a service running alone as "service running" on its row. See [Manager GUI controller](#manager-gui-controller) for the stop gesture. |
+| `RUNNING [status]` | List the provisioned applications whose host runs: `RUNNING`, a count, then the names. Up to 64 ordinary applications and the three [bundled self-tests](src/model/bundled.cpp) can appear together. With `status`, each name may be followed by `\|<text>` for a valid ready/granted status label. Split only at the first pipe; text can contain pipes. Missing status leaves a plain name. Maximum response is 4096 bytes including newline and terminator. A name the GUI's last `LIST` lacks (installed since) is no protocol error: the GUI leaves it out and asks for `LIST` again, at most every 5 s while it stays unlisted. |
+| `HIDDEN` | How many installed applications `LIST` leaves out, being more than the 64 it names: `HIDDEN`, a count. The GUI asks once after a `LIST` of 64 and tells the driver to uninstall one. |
+| `SERVICES` | List the provisioned applications whose service runs (capability `service`, `docs/service-bridge.md`): `SERVICES`, a count, then the names. `RUNNING` lists applications only; the GUI shows a service running alone as "service running" on its row, where holding the push stops it. |
 | `SETTINGS <app>` | The settings the application's installed package declares, with their current values: `SETTINGS`, a count (0-12), then one `key\|label\|value\|choice,choice` field each. `ERR settings` when the stored declaration is unreadable. The reserved name `manager` has the manager's own settings (below). |
 | `SET <app> <key> <value>` | Choose one of a declared setting's values; startup-only applications read it when they next start; live-settings apps can re-read the snapshot. `ERR settings` for an undeclared key or a value that is not one of its choices. |
 | `APPROVE <package-sha256> normal` | Approve the exact verified package: an application installs at any sequence, older or the same as the installed one too (the record's highwater keeps the highest); NBT Manager itself only goes forward. `recovery` in place of `normal` (managers before 0.20.2: an older release) is accepted and the same. Replies `OK installing` once accepted. |
 | `CANCEL` | Close the session, abort an upload in progress and discard its staged upload. |
-| `QUIT` | Stop the worker. |
+| `QUIT` | Stop the worker (status 0). The GUI never sends it: it closes its end of the channel, and the worker ends with status 0 too (`exit (control channel closed)` in the debug log). Any other end is a failure: status 1, the cause in the debug log (`exit (failed: <cause>, errno <n>), status 1`) and on standard error. |
 | `SETUP` | Bring the stable launcher and the iDrive plugin to the active, confirmed manager release (see "The manager's own installation"). It runs on the worker's job: the reply comes when it ends, and later commands wait for it. `SETUP\tcurrent`, `SETUP\tlauncher`, `SETUP\tplugin` or `SETUP\tboth` (what was replaced); `SETUP\ttrial` while an update is on trial and `SETUP\tbusy` during an application update, a verification or a copy (ask again later); `ERR setup`, with the reason in the debug log. |
 | `IDRIVE RESTART` | Restart iDrive (`OnOffDSICommander appreset`), which restarts this manager with it. Sent only when the driver chose Restart iDrive on the car. `OK` once started, `ERR restart`. |
 | `SSH ENABLE` | Start the head unit's SSH, telnet and qconn as root until the next restart, as an SSH unlock does: `OPT_DEBUG` (package 0, which hosts `inetd` and `qconn`) is requested to run on the process manager. Nothing is written on any filesystem, and the package's configured state is stopped, so a restart closes them again. Sent only when the driver chose Enable SSH in Settings > Tools ([docs/system-tools.md](docs/system-tools.md)). `OK` once requested, `ERR ssh`. |
@@ -36,11 +37,9 @@ Commands in protocol 1:
 Before [provisioning a new ordinary application](src/lifecycle/app_provisioner.cpp),
 the manager counts profiles under its operation lock. At capacity, it refuses the
 new ID before creating application directories. This check does not apply to
-updating an existing application. If a previous release left more than 16 ordinary
-profiles, `LIST` returns `ERR list`. The manager never picks profiles to hide or
-delete. Preserve the entire affected root before recovery. On isolated storage,
-restore a consistent backup with at most 16 ordinary profiles and verify `LIST`
-and the application data before using that copy.
+updating an existing application. If a previous release left more than 64
+ordinary profiles, `LIST` reports up to 64 and `HIDDEN` reports the excess.
+Existing profiles and data remain on disk.
 
 Private phone commands (after `HELLO 1`):
 
@@ -81,6 +80,8 @@ In a generic session the upload is staged in `state/manager/session.upload`. Whe
 
 Running applications outlive the worker. `START` launches the worker binary as `--host <app>`, detached from the worker (double fork, own session). The host takes an exclusive lock on `state/<app>/host.lock` for its lifetime (a second host for the same application exits with status 3), recovers an interrupted transaction under the application's transaction lock, starts the application with the contract below and watches its heartbeats. It ends when the application exits or breaks the contract; on `SIGTERM` it first stops the application (`SIGTERM`, then `SIGKILL` after five seconds), reading its output meanwhile so that what it writes as it ends reaches its log. "Running" means the host lock is held, and the worker signals only the pid the kernel reports as its holder. If a host is killed, its application sees the heartbeat pipe close and exits.
 
+A command whose handler fails (a reply that does not fit, a value it cannot format) is answered `ERR internal`, logged, and the worker serves the next one. Only the channel itself ends the worker: a reply that cannot be written, input that is no command.
+
 Commands do not wait for an application to exit, so the control channel stays responsive. `STOP` sends `SIGTERM` to the host; the worker's loop sends `SIGKILL` to a host still running after eight seconds and reports failure after fifteen. `STATUS` reports `Stopping application` and then `Application stopped`. Installing over a running application stops its host first, checks the candidate's health as the worker's own child, then starts a new host for it; a failed candidate is restored and the previous version restarted in a host. After `OK installing`, the state is `3` (installing) while the worker stops a running application, installs the package, starts the candidate and checks its health. A failed candidate start or health check also stays in state `3` while the previous executable is restored. The outcome is state `4` or `5` with a message. `APPROVE` returns `ERR install` only when it is not accepted: wrong digest, no verified package, an expired session, or while the worker is still stopping an application that failed its lifecycle contract. Approval during a requested `STOP` is accepted, and the application stays stopped after installation. `START`, `STOP` and new sessions are refused while an installation is in progress. Worker shutdown still stops a child synchronously.
 
 ## The manager's own installation
@@ -89,8 +90,8 @@ First setup writes the stable launcher (`manager/nbt-manager-launcher`) and the
 iDrive plugin (`Plugins/NbtManager`) once; a manager update stages only the GUI
 and worker in a slot. As soon as its list is read, the GUI sends `SETUP` before
 any other request (the menu busy until it answers), and again every 1.5 s while
-the update is on trial (`SETUP\ttrial`), its list showing the check in a modal
-with its progress over the launcher's 10 s health check, the menu taking no
+the update is on trial (`SETUP\ttrial`) and as its check ends, its list showing the check in a modal
+with its progress over the launcher's 5 s health check, the menu taking no
 key meanwhile; the restart question, or "NBT Manager <version> is ready" (a
 dialog), follows in the same sitting. The worker compares both, file by file by
 SHA-256, with the active release, verified against the installed manager key.
@@ -123,8 +124,11 @@ under the operation lock, moves it to `state/manager/release.upload`, writes
 `state/manager/stage.request` (`NBTSTAGE1\nsha256=<hex>\n`) and reports state
 `4` "NBT Manager <version> starts in a moment". The worker
 does not stage it: the launcher holds the staging locks while the manager runs.
-The GUI shows the result for 3 s, then ends with status 3; the launcher removes
-the request, stages the upload as `--stage-update` would, and runs it on trial
+The GUI shows the result until the phone has read it in `/v1/status` (it asks
+once a second; the worker then sets `/dev/shmem/nbt-manager.update-told`), for
+1 s at least and 3 s at most, then ends with status 3; the launcher removes
+the request, stages the upload as `--stage-update` would, except that it moves
+the file into the slot instead of copying it, and runs it on trial
 at once (a GUI that ends otherwise leaves the request for the next opening,
 which does the same); once confirmed, `SETUP` brings the launcher and the
 plugin to it.
@@ -142,11 +146,14 @@ at once. When the launcher could not keep both (byte 1 not held, a gap over
 iDrive, and the new GUI shows when the driver opens App Manager.
 
 `GET /v1/manager` (worker and door) answers
-`MANAGER\t<version>\t<sequence>\t<formats>\n`: the active release's version and
+`MANAGER\t<version>\t<sequence>\t<formats>[\t<platform>]\n`: the active release's version and
 sequence, and the formats an upload can use now: `NBTRLS1` and those the stable
-launcher lists, then the package formats the worker installs
-(`NBTRLS1,NBTRLS2,NBTRLS3,NBTRLS4,NBTMGR1,NBTMGR2`); 503 when the installed
-release cannot be verified. A manager without the route (404, or `400` before
+launcher lists, then the package formats the worker installs and the patches it applies
+(`NBTRLS1,NBTRLS2,NBTRLS3,NBTRLS4,NBTMGR1,NBTMGR2,NBTDLT1`); 503 when the installed
+release cannot be verified. `<platform>`, the `platform=` of the unit's releases and
+packages, comes only from a unit other than NBT EVO (`qnx6.5-x86`, the NBT):
+NBT EVO keeps the four fields, which released phones require; none means
+`qnx6.5-armv7le`. A manager without the route (404, or `400` before
 routes were added) reads releases only up to `NBTRLS2`; one without `NBTMGR`
 in its list installs only `NBTMGR1` packages. The phone checks the list before
 an upload and asks for an NBT Manager update first ("Compressed packages").
@@ -462,7 +469,65 @@ extracts it:
 - `tools/package.py --assets <folder>` (repeatable) archives every file under
   the folder: sorted, owner and time zero, mode 0755 or 0644, so the same files
   give the same archive. Workers before 0.20.1 refuse such packages ("invalid
-  manifest").
+  manifest"). Command line only: a package description (`@file`) cannot name
+  a folder or another file of arguments.
+
+## Patch updates
+
+An update can be sent as a patch of the version installed in the car
+(`.nbtd`, `NBTDLT1`), a few percent of the full file. The full files stay what they
+are, and always work: a patch only saves the transfer. The phone sends one when
+`/v1/manager` lists `NBTDLT1` and the car has the very version it was made from.
+
+The file: a 16-byte header (the magic `NBTDLT1\n`, the manifest's and the
+signature's lengths, big-endian 32-bit), the manifest, a signature by the key of what
+it updates (the apps key, a developer key or the manager key), the payload. The
+manifest, every line in this order:
+
+```
+app=<application, or manager>
+version=<the version it gives>
+base_size=<bytes of the installed file>
+base_sha256=<its SHA-256>
+size=<bytes of the file it gives>
+sha256=<its SHA-256>
+head_size=<bytes of the new package's own header, manifest and signature; 0 for manager>
+segments_size=<bytes of the segments>
+assets=<none, kept or full>
+assets_tree=<with kept only: the digest of the installed asset files>
+stored_size=<bytes of the payload>
+stored_sha256=<its SHA-256>
+```
+
+- The file is an application's executable, or NBT Manager's whole `.nbtr`
+  release (docs/manager-release.md), which comes out byte for byte.
+- The payload: the new package's header, manifest and signature as they are in its
+  full file; the segments; with `assets=full` the new package's asset frame.
+- A segment gives the next 4 MiB of the file (the last one the rest): base offset,
+  base length (at most 8 MiB) and frame length, big-endian 32-bit, then one zstd frame
+  compressed against that range of the installed file (`zstd --patch-from`). A patch
+  takes about 13 MB of memory.
+- `assets=kept`: the asset files did not change and are not touched.
+  `assets_tree` is the SHA-256 of every file's digest, sorted; a file's is the SHA-256 of
+  `x` (executable) or `f`, its path, a zero byte and its bytes.
+- `base_size=0`, for `manager` only: no installed file, the whole release
+  compressed.
+
+The car checks the signature, `stored_sha256`, the new package's own signature, then
+the installed file (and asset files) against the patch, before it decompresses
+anything. It then makes the whole file once without keeping it, so what the driver
+reviews is known to install; the review, `APPROVE` and the transaction are those of the
+full package. NBT Manager's release is written out and goes on as an uploaded one.
+
+**When it cannot be used**, whatever the reason (another version installed, files
+that changed, damage, too little memory or space), nothing shows on the car's screen
+and nothing of it stays. The upload's reply or `/v1/status` says
+`STATUS\tfull\tSend the full package`, and the phone sends the full file. In an
+update run or batch the full file takes the patch's place; the patch does not count.
+A patch for an application that is not installed is answered the same way.
+
+`tools/patch_package.py` makes a patch of two full files; `nbt-apply-patch`
+(`tools/apply_patch.cpp`) checks one with the car's code against both.
 
 ## Install progress
 
@@ -725,21 +790,23 @@ malformed), `START <app>` replies `ERR quarantined` and the Settings page offers
 | --- | --- | --- | --- |
 | `debug_log` | Debug log | `off`, `on` | `manager/debug.log` exists. `on` creates it empty (mode 0600) and the worker logs from then on; `off` moves it to `manager/debug.log.1`, replacing the previous copy, so the last log can still be fetched, and every writer stops at its next line. A log file the writers would refuse (wrong owner, mode or type) makes both commands answer `ERR settings`. |
 | `invert` | Invert knob | `off`, `on` | `invert=` in `manager/controller.conf` |
-| `language` | Language | `auto`, `en`, `fr`, `de`, `it`, `es`, `zh`, `ja`, `ru` | The language of the manager's screen, one line in `manager/language` (mode 0600, replaced through `manager/language.next`); absent or invalid is `auto`. |
+| `language` | Language | `auto`, `en`, `fr`, `de`, `it`, `es`, `zh`, `ja`, `cs`, `pl`, `pt`, `ru`, `ko`, `zh-TW` | The language of the manager's screen, one line in `manager/language` (mode 0600, replaced through `manager/language.next`); absent or invalid is `auto`. |
 | `motion` | Animations | `off`, `on` | Whether the manager's screen moves by itself (cursor, bars, pictures): one line in `manager/motion` (mode 0600, replaced through `manager/motion.next`), absent or invalid is `on`. The GUI checks the file once a second; a screen application started while it is `off` gets `NBT_MOTION=off` (docs/app-bridge.md). Since 0.43.0. |
+| `hud` | HUD / KOMBI | `off`, `6wa`, `6wb`, `6wb-nbt`, `j29`, `g30` | Display driver in `manager/hud`, off by default. See [the display bridge](docs/hud-bridge.md). |
+| `hud_layout` | 6WA | `f20`, `f15`, `f30` | Layout for 6WA in `manager/hud-layout`. Defaults to F20. |
 | `native_audio` | Native audio | `interrupt`, `media` | The head unit's audio connection applications' sound uses, one line in `manager/native-audio` (replaced through its `.next`); absent or invalid is `interrupt`. `interrupt` leaves applications on their own default, the browser's interrupting source 0xb8 (`eSRC_BROWSER`), which the car never turns below volume 25. `media` gives user launches `NBT_AUDIO_CONN=0x1d0` (`eSRC_BON_BROWSER_ENT`, the media player's online stream source, an entertainment source the car turns down to 0) and `NBT_AUDIO_A2I=input_stereo_0` (the io-amp input that source plays); the SDK's audio route builds that connection instead, and its audio output writes that input through A2I instead of the browser's libasound input (an application already running keeps its own until it starts again). The connection is kept out of the table iDrive reads while it is built (`docs/input-capture.md`, "The media connection"); the change applies to applications started after it, once nobody else plays (`docs/audio-mixer.md`). |
 | `phone_open` | Open from phone | `off`, `on` | Whether a paired phone's wake request opens the manager (stopped car, no camera view; "Door and wake"); one line in `state/manager/phone-open`, absent is `on` (before 0.15.0 the plugin never opened it). |
 | `release` | Hand back controller | `off`, `on` | `release=` in `manager/controller.conf` |
 | `theme` | Theme | `auto`, `bmw`, `mini`, `supra`, `orbit` | `orbit` selects the Night vision launcher in Icons view and keeps the BMW palette for clients. The colours and shapes of the manager's screen, one line in `manager/theme` (mode 0600, replaced through `manager/theme.next`); absent or invalid is `auto`. `auto` follows the car's make, read from `[General]` in `/var/opt/conn/carplay/carplay.ini` (`OEMIconLabel`, then `OEMIcon`, then `Manufacturer`: Toyota is `supra`, MINI `mini`); a car without that file, or of another make, shows `bmw`. The GUI checks the file once a second, so a change shows at once. |
 
-`SETTINGS manager` lists `debug_log`, `invert`, `release`, `native_audio`, `theme`, `motion` and `phone_open`. `SET` also
+`SETTINGS manager` lists `debug_log`, `invert`, `release`, `native_audio`, `theme`, `motion`, `hud`, `hud_layout`, `phone_open` and `connection`. `SET` also
 takes `language`: `language` has more choices than a
 declaration allows (six), so listing it would make phone apps that check that
 limit reject the whole reply. The GUI has its own Language screen for it.
 
 The controller values reported are those in effect: the defaults when `controller.conf` is absent or invalid. Changing one writes the complete configuration in effect, every key included, through `manager/controller.conf.next` (synced, then renamed), so keys set with the desktop installer keep their values and an invalid file is replaced by the defaults plus the change. The GUI reads the controller configuration when it starts, so changes apply the next time the manager opens. Instances and key slots stay with the desktop installer.
 
-Managed executables are invoked with `--ready-fd 3 --lease-fd 4`. Before signalling readiness, an executable takes a shared POSIX read lock on descriptor 4 and keeps it for its lifetime. It writes the byte `R` to descriptor 3 at least once every three seconds, sends its first `R` within five seconds, and exits if the pipe closes. The environment holds `NBT_LAUNCH`, declared bridge grants (above) and the settings: `NBT_LAUNCH=user` when its host started it from the menu, when it may take the screen and the controller until the user leaves it, and `NBT_LAUNCH=check` for the health check of an update, when it must leave the controller to the manager (input it took would end the check). Each declared setting is `NBT_SETTING_<KEY>=<value>`, the key in capitals; a setting whose files cannot be read is left out and the application uses its own default. The worker verifies that the child owns the lock and receives heartbeats. An application update is confirmed after 3 seconds of continuous healthy operation (`NBT_UPDATE_CHECK_MS`; 10 seconds before 0.32.0), a manager update after 10 (`NBT_HEALTHY_MS`). The `NBTFoundry/sdk` library implements this contract for applications. A payload with the SDK's NBT ABI note (bridge `runner`, docs/app-bridge.md section 8) is not executed itself: the host and the health check start the release slot's `nbt-runner` with the same descriptors and environment and `--nbt-payload <path>` after the two descriptor arguments; the runner keeps this contract for it.
+Managed executables are invoked with `--ready-fd 3 --lease-fd 4`. Before signalling readiness, an executable takes a shared POSIX read lock on descriptor 4 and keeps it for its lifetime. It writes the byte `R` to descriptor 3 at least once every three seconds, sends its first `R` within five seconds, and exits if the pipe closes. The environment holds `NBT_LAUNCH`, declared bridge grants (above) and the settings: `NBT_LAUNCH=user` when its host started it from the menu, when it may take the screen and the controller until the user leaves it, and `NBT_LAUNCH=check` for the health check of an update, when it must leave the controller to the manager (input it took would end the check). Each declared setting is `NBT_SETTING_<KEY>=<value>`, the key in capitals; a setting whose files cannot be read is left out and the application uses its own default. The worker verifies that the child owns the lock and receives heartbeats. The five seconds count from the executable's start, the three from the last `R` its host read; when whoever watches it (its host, the worker's health check, the launcher for the GUI) was itself held up for more than a second (a slow disk, a MOST request, the whole unit standing still), the three seconds start again and that time does not count towards the five (`NBT_PROCESS_AWAY_MS`), so neither an `R` read late nor one that could not be sent counts against the application. An application update is confirmed after 3 seconds of continuous healthy operation (`NBT_UPDATE_CHECK_MS`; 10 seconds before 0.32.0), a manager update after 5 (`NBT_MANAGER_CHECK_MS`; 10 before 0.59.2). The `NBTFoundry/sdk` library implements this contract for applications. A payload with the SDK's NBT ABI note (bridge `runner`, docs/app-bridge.md section 8) is not executed itself: the host and the health check start the release slot's `nbt-runner` with the same descriptors and environment and `--nbt-payload <path>` after the two descriptor arguments; the runner keeps this contract for it.
 
 ## Manager GUI controller
 
@@ -780,19 +847,19 @@ window, and shows only the Wi-Fi QR. A signed pairing request replaces that code
 with the phone name and the six digits, drawn large on a highlighted panel, with
 No focused. A paired phone's wake request opens the manager ("Door and wake").
 
-The screen shows English, French, German, Italian, Spanish, Simplified Chinese,
-Japanese or Russian (`src/gui/text/<code>.txt`, `nbt/model/language.hpp`).
-Select Russian manually with `ru`. The [iDrive mapping](src/model/language.cpp)
-has no automatic selection for Russian. The Language menu lists Automatic
-followed by each language in its own spelling. Choosing a language sends
-`SET manager language <code>` and applies it upon `OK`. Automatic follows
+The screen shows English, French, German, Italian, Spanish, Simplified or
+Traditional Chinese, Japanese, Czech, Polish, Portuguese (Portugal's), Russian
+or Korean (`src/gui/text/<code>.txt`, `nbt/model/language.hpp`). Language
+lists Automatic, then each language by its own name; choosing one sends `SET
+manager language <code>` and, on `OK`, shows it at once. Automatic follows
 iDrive: the iDrive plugin reads car data `vehicle.language` and writes its
 number to `/dev/shmem/nbt-manager.language` (`NBTLANG1\nvalue=<n>\n`, a private
 record as the wake records); the GUI reads the setting when it starts and the
 record once a second. iDrive's numbers are mapped as 1 German, 2 and 3 English,
-4 and 16 Spanish, 5 Italian, 6 and 15 French, 10 and 11 Chinese (the manager
-has Simplified Chinese only), 13 Japanese; any other language (Dutch, Korean,
-...) or no record shows English. The worker keeps speaking English: the GUI
+4 and 16 Spanish, 5 Italian, 6 and 15 French, 10 (Taiwan), 25 and 26 (Hong
+Kong) Traditional Chinese, 11 Simplified Chinese, 12 Korean, 13 Japanese, 14
+Russian, 17 and 24 (Brazil) Portuguese, 18 Polish, 28 Czech; any other language
+(Dutch, Slovak, ...) or no record shows English. The worker keeps speaking English: the GUI
 translates its known STATUS messages (the `w_` texts of `src/gui/text/en.txt`)
 and shows others as sent. Application names, their declared setting labels and
 status labels are shown as the application gives them. The debug log is in
@@ -807,14 +874,21 @@ Package changes require a new review. Only the private channel can confirm
 pairing or uninstall. `src/gui/phone_ui.cpp` keeps background phone queries in
 the same poll cycle as the existing one-second application refresh.
 
-The GUI reads the iDrive controller over MOST ([docs/controller-input.md](docs/controller-input.md)). Without that input it remains a preview that lists applications and closes by itself. `--open` always runs the GUI with a heartbeat deadline of three seconds. GUI commands normally use a five-second reply timeout (`SESSION` uses 15 seconds while the worker coordinates MOST `0xA0.03` Wi-Fi Direct readiness with a 10-second internal deadline), and the worker answers lifecycle requests without waiting for applications to exit; installation still copies the executable within the worker loop, and its duration on target storage needs validation. The session listens on `wfd0`, the car's Wi-Fi Direct group (172.16.222.1), port `8080` (`apps/manager/main.cpp`): before returning pairing details on `wfd0`, `WifiDirectController` verifies `WLANState3` (`0xC10`), enables `0xA0.03` via `SelectWLANState3` (`0xC11`) only if disabled (restoring it on `CANCEL`, expiry or shutdown), verifies a visible SSID in `WLANConfiguration` (`0xC12`) with passphrase fallback from `WFDPass.conf`, and checks that `wfd0` is up with an IPv4 address. CarPlay (`0xA0.01` / `uap0`) is never modified. Pair a phone shows a Wi-Fi-only code for that group; packages and management requests use signed /v1/ routes.
+The GUI reads the iDrive controller over MOST ([docs/controller-input.md](docs/controller-input.md)). Without that input it remains a preview that lists applications and closes by itself. `--open` always runs the GUI with a heartbeat deadline of three seconds, which starts again when the launcher itself did not run for more than a second (`away <n> ms` in the debug log). GUI commands normally use a five-second reply timeout (`SESSION` uses 15 seconds while the worker coordinates MOST `0xA0.03` Wi-Fi Direct readiness with a 10-second internal deadline), and the worker answers lifecycle requests without waiting for applications to exit; installation still copies the executable within the worker loop, and its duration on target storage needs validation. The session listens on `wfd0`, the car's Wi-Fi Direct group (172.16.222.1), port `8080` (`apps/manager/main.cpp`): before returning pairing details on `wfd0`, `WifiDirectController` verifies `WLANState3` (`0xC10`), enables `0xA0.03` via `SelectWLANState3` (`0xC11`) only if disabled (restoring it on `CANCEL`, expiry or shutdown), verifies a visible SSID in `WLANConfiguration` (`0xC12`) with passphrase fallback from `WFDPass.conf`, and checks that `wfd0` is up with an IPv4 address. CarPlay (`0xA0.01` / `uap0`) is never modified. Pair a phone shows a Wi-Fi-only code for that group; packages and management requests use signed /v1/ routes.
 
 The manager GUI accepts `--ready-fd`, `--lease-fd` and `--worker-fd` from the
 launcher. It holds the lease and emits a heartbeat only after the worker
-handshake and a successful `LIST` request, repeating the request before each
-heartbeat. It never starts or restarts a worker: when the channel fails (no
-reply, a malformed reply, end of file) it closes it and exits with status 1, and
-the launcher stops the worker and restarts both. It also exits when the readiness
+handshake and an answered `LIST` request. It repeats `LIST` while the channel
+is idle. Any answer in time counts for the heartbeat, the first one too: a
+worker that answers `ERR list` is alive (up to 0.57.1 that first answer ended
+the GUI, and the launcher started both again for good, NBTFoundry/manager#18).
+A reply the GUI cannot read to a request it sends by itself (`LIST`,
+`RUNNING`, `STATUS`, `PROGRESS`, `PHONE STATUS`, `SETUP`, `FILES USB`) never
+ends the worker either: the lists show "Cannot list applications" with Retry,
+the others keep what the last good reply showed, and the debug log says so
+once. The GUI exits with status 1 if the worker stops responding or closes the
+channel, or sends a malformed reply to the driver's own request. The
+launcher stops the worker and restarts both. The GUI also exits when the readiness
 pipe closes. The ordinary unsupervised preview closes after 15
 seconds; the supervised preview currently closes after 45 seconds.
 
@@ -915,14 +989,14 @@ total request deadline of 10 minutes plus 1 ms per KiB of body. Each request own
 | Route | Body | Success body / behavior | Door |
 | --- | --- | --- | --- |
 | `GET /v1/nonce` | empty | `NBT-REQ-1\n`, next nonce in header | Yes |
-| `GET /v1/apps` | empty | `APPS\t<count>\n`, then `id\tversion\tsequence\t<0\|1 running>\n` per app | Yes |
+| `GET /v1/apps` | empty | `APPS\t<count>\n`, then `id\tversion\tsequence\t<0\|1 running>\n` per app (0-64; phone apps up to 0.12.0 take 16); an application whose installed record cannot be read is listed as `unknown`, sequence `0`, so the others stay and it can be uninstalled | Yes |
 | `POST /v1/settings/read` | `app\n` | `SETTINGS\t<count>\n`, then `key\|label\|value\|choice,choice\n` per setting | Yes |
 | `POST /v1/settings/set` | `app\tkey\tvalue\n` | `OK\n`; declared choice applied under the app transaction lock, without a car prompt | Yes |
 | `POST /v1/autostart` | `app\n`, or `app\t<on\|off>\n` | `AUTOSTART\t<off\|on>\t<ready\|blocked>\n`, or `OK\n` once saved (the pause stays until a start by hand); 400 for anything but an installed application and `on`/`off`, 409 while it is being updated ("Autostart") | Yes |
-| `GET /v1/manager` | empty | `MANAGER\t<version>\t<sequence>\t<formats>\n` (see "Manager updates from a phone") | Yes |
+| `GET /v1/manager` | empty | `MANAGER\t<version>\t<sequence>\t<formats>[\t<platform>]\n` (see "Manager updates from a phone") | Yes |
 | `POST /v1/wake` | empty | `WAKE\t<opening\|open\|busy\|moving\|off>\n` | Only |
 | `POST /v1/pair` | below | HTTP 202 `PAIR\tpending\t<6 digits>\n`; local confirmation required | No |
-| `POST /v1/upload` | complete `.nbt` package | HTTP 202 `STATUS\twaiting\tChecking the package\n` while the worker verifies it on its job, then `verified` or `failed` through `/v1/status` (`STATUS\tverified\tReview and confirm on the car\n` when it was verified at once); HTTP 400 for an upload that is no application package | No |
+| `POST /v1/upload` | complete `.nbt` package or `.nbtr` release, or an `.nbtd` patch | HTTP 202 `STATUS\twaiting\tChecking the package\n` while the worker verifies it on its job, then `verified` or `failed` (`full` after a patch it cannot use: "Patch updates") through `/v1/status` (`STATUS\tverified\tReview and confirm on the car\n` when it was verified at once); HTTP 400 for an upload that is no application package | No |
 | `POST /v1/remove` | `app\n` | HTTP 202 `STATUS\twaiting\tConfirm uninstall on the car\n`; local No/Yes prompt | No |
 | `GET /v1/status` | empty | `STATUS\t<state>\t<message>\n`, scoped to this key's last action | No |
 | `POST /v1/logs/app` | `app\n` | The application's log as raw bytes (below); empty when it has none | Yes |
@@ -950,7 +1024,7 @@ The files routes refuse with `ERR <reason>\n` and an HTTP status that says
 which ([docs/files-bridge.md](docs/files-bridge.md)).
 
 Application sequences are decimal uint64 values; preserve them without floating
-point conversion on the phone. Lists have at most 16 installed applications and
+point conversion on the phone. Lists have at most 64 installed applications and
 settings have at most 12 entries, each with at most six choices. The reserved
 application `manager` is unavailable through the HTTP settings/remove routes.
 
@@ -1024,7 +1098,8 @@ fail with `signing key removed from this car` until the key is added again.
 An application host makes the application's standard output and error a
 pipe and copies it into `state/<app>/output.log`, always, not only while
 the debug log is on. At 64 KiB the file moves to `output.log.1`, so an
-application keeps at most 128 KiB. The host adds its own lines:
+application keeps at most 128 KiB. The host syncs it to disk on a thread of its own, so a
+slow disk never holds up its watch of the heartbeats. The host adds its own lines:
 
 ```
 --- 2026-11-16 10:42:03 started v1.2 (pid 412)
@@ -1140,9 +1215,21 @@ application's locks are released, so it no longer counts as running, the host
 runs `sloginfo` for at most 10 s and keeps the newest 8 lines that tell of a
 fault (the dumper's `run fault pid`, the process manager's `terminated SIG`),
 from any process, since a guest's pid is not the host's to know. The
-manager's own report holds the GUI's crash record (`manager/crash.gui`) and,
+manager's own report holds the GUI's crash record (`manager/crash.gui`), the
+last stage the GUI reached (`[manager] stage: <stage>`, with the launcher's
+fault after it: `(heartbeat)`, `(lease)`, `(not-ready)`, `(protocol)`) and,
 while the debug log is on, its newest 16 KiB. Every report is a regular file
 of mode 0600; failures to write one go to the debug log and stop nothing.
+
+The stage is read once the GUI has ended. After a lost heartbeat the launcher
+stops the GUI first, so one that was only held up closes and leaves
+`closing.done (<step>) (heartbeat)`: `<step>` is where the stop found it
+(`run.frame`, `run.volume`, `closing.screen`, ...; `run.wait`: waiting for
+input, so it had just come back or the launcher was late). A bare
+`closing.done (heartbeat)` is a GUI that had closed and did not exit. Any other
+stage is where a GUI that never came back was killed. In a report that ends
+`exited with status 1`, `<step>` is the step that failed. Managers up to 0.51.1
+left the bare form in every case.
 
 `POST /v1/crashes` reads only the headers (the first 1024 bytes of each
 report); `time`, `version` and `ended` are printable ASCII without tabs, at
@@ -1214,7 +1301,8 @@ the value 30 minutes after receipt. The event never opens the launcher.
 ## Application language
 
 From 0.21.0, every application launch receives `NBT_LANGUAGE` with the effective
-manager screen language (`en`, `fr`, `de`, `it`, `es`, `zh`, `ja`, `ru`). The Language
+manager screen language (`en`, `fr`, `de`, `it`, `es`, `zh`, `ja`; since 0.56.0
+also `cs`, `pl`, `pt`, `ru`, `ko`, `zh-TW`). The Language
 setting overrides iDrive; Automatic follows its plugin record with English
 fallback. This applies to user launches, services and health checks. It is a
 snapshot; restart an application to apply a later language change. No capability
@@ -1384,3 +1472,10 @@ Applications granted `wifi` receive `NBT_WIFI_PHONE_COUNT=0..4` at user launch,
 counting pairings known to support Wi-Fi, without names or identifiers. The count
 is a launch snapshot. Older managers omit it; applications retain their historical
 default then. Listening availability never depends on this count.
+
+### Application HUD output (bridge 1.25)
+
+The host handles the optional native `hud` channel on descriptor 21 and
+arbitrates the shared display. The installed bridge declaration carries the
+capability. The review uses the existing send-car-commands permission.
+See [HUD bridge](docs/hud-bridge.md) for message types, ownership and expiry.

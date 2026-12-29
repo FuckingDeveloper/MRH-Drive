@@ -4,6 +4,7 @@ import fcntl
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -99,7 +100,13 @@ class ManagerStageTests(unittest.TestCase):
         return run(STAGE, self.root, action, env=env)
 
     def state(self):
+        # The launcher under test holds the state's lock while it writes a transition
+        # and syncs it, and a load does not wait: only that answer (3) is asked again.
+        deadline = time.monotonic() + 5
         result = run(STORE, self.root, "load", 1)
+        while result.returncode == 3 and time.monotonic() < deadline:
+            time.sleep(0.02)
+            result = run(STORE, self.root, "load", 1)
         self.assertEqual(result.returncode, 0, result.stderr)
         return dict(line.split("=", 1) for line in result.stdout.decode().splitlines()[1:])
 
@@ -266,22 +273,46 @@ class ManagerStageTests(unittest.TestCase):
         self.assertEqual(self.state()["phase"], "pending")
         self.assertEqual(int(self.state()["highwater"]), 5)
 
-    def test_manager_stage_refuses_pending_app_transaction_and_unsafe_record(self):
+    def test_manager_stage_names_a_leftover_app_transaction_and_an_unsafe_record(self):
+        # Neither refuses the update (NBTFoundry/manager#18: one application's files kept
+        # the fixed manager out); only an application being updated right now does.
         self.baseline()
         self.bridge_app()
         self.bridge_release(2)
+        holder = subprocess.Popen(["python3", "-c", "import fcntl, sys, time\n"
+                                   "f = open(sys.argv[1], 'a+b')\nfcntl.lockf(f, fcntl.LOCK_EX)\n"
+                                   "print('locked', flush=True)\ntime.sleep(60)\n",
+                                   self.root / "state/test/lock"], stdout=subprocess.PIPE)
+        try:
+            self.assertEqual(holder.stdout.readline(), b"locked\n")
+            (self.root / "state/test/lock").chmod(0o600)
+            result = self.stage("update")
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b"test: application update or recovery in progress", result.stderr)
+            self.assertEqual(self.state()["phase"], "stable")
+        finally:
+            holder.kill()
+            holder.wait()
+            holder.stdout.close()
         journal = self.root / "state/test/journal"
         journal.write_text("interrupted")
         journal.chmod(0o600)
-        self.assertIn(b"test: application update or recovery", self.stage("update").stderr)
+        result = self.stage("update")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b"Not checked: test: an interrupted update is left", result.stderr)
+        self.assertEqual(journal.read_text(), "interrupted")  # its own recovery's, untouched
+        self.assertEqual(self.state()["phase"], "pending")
+        self.assertEqual(run(STORE, self.root, "rollback", 1).returncode, 0)
         journal.unlink()
         record = self.root / "state/test/installed"
         victim = self.victim.read_bytes()
         record.unlink()
         record.symlink_to(self.victim)
-        self.assertIn(b"test: invalid installed record", self.stage("update").stderr)
+        result = self.stage("update")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(b"Not checked: test: invalid installed record", result.stderr)
         self.assertEqual(self.victim.read_bytes(), victim)
-        self.assertEqual(self.state()["phase"], "stable")
+        self.assertEqual(self.state()["phase"], "pending")
 
     def test_initial_activation_retry_requires_complete_verified_slot(self):
         self.upload(1)
@@ -411,7 +442,11 @@ class ManagerStageTests(unittest.TestCase):
         self.assertEqual(result.stdout, b"INSTALLED\n")
         self.assertTrue((hmi / "Plugins/NbtManager/NbtManager.manifest").is_file())
         self.assertEqual(self.state()["slot"], "0")
+        # Installed again: a plugin that iDrive's crashes had turned off works again.
+        crashes = self.root / "state/manager/idrive-start"
+        crashes.write_text("v1 3 0 3 6 42\n")
         self.assertEqual(subprocess.run(args, input=key + release, capture_output=True, env=env).returncode, 0)
+        self.assertFalse(crashes.exists())
         self.assertEqual(self.victim.read_text(), "unchanged")
 
     def test_bootstrap_accepts_the_cars_folder_modes_and_names_refusals(self):
@@ -847,9 +882,106 @@ class ManagerStageTests(unittest.TestCase):
                 self.assertEqual(self.stage("update").returncode, 0)
                 self.assertEqual(run(STORE, self.root, "rollback", 1).returncode, 0)
 
+    def approved(self, sequence):
+        """What the worker leaves once the driver approved a release from a phone."""
+        self.upload(sequence)
+        digest = hashlib.sha256((self.path / f"release-{sequence}").read_bytes()).hexdigest()
+        request = self.root / "state/manager/stage.request"
+        request.write_text(f"NBTSTAGE1\nsha256={digest}\n")
+        request.chmod(0o600)
+
+    def test_an_approved_release_is_moved_into_its_slot(self):
+        self.baseline()
+        self.approved(2)
+        upload = self.root / "state/manager/release.upload"
+        inode = upload.stat().st_ino
+        result = self.stage("requested")
+        self.assertEqual((result.returncode, result.stdout), (0, b"1\n"), result.stderr)
+        release = self.root / "manager/slots/1/release.nbtr"
+        self.assertEqual(release.stat().st_ino, inode)  # the file itself: no second copy written
+        self.assertEqual(release.read_bytes(), (self.path / "release-2").read_bytes())
+        self.assertFalse(upload.exists())
+        self.assertEqual((self.root / "manager/slots/1/gui").read_bytes(), (self.path / "gui-2").read_bytes())
+        self.assertEqual((self.state()["phase"], self.state()["slot"]), ("pending", "1"))
+
+    def test_an_approved_release_changed_before_staging_is_refused(self):
+        self.baseline()
+        self.approved(2)
+        upload = self.root / "state/manager/release.upload"
+        data = upload.read_bytes()
+        upload.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+        self.assertEqual(self.stage("requested").returncode, 1)
+        self.assertFalse((self.root / "manager/slots/1/release.nbtr").exists())
+        self.assertEqual((self.state()["phase"], int(self.state()["sequence"])), ("stable", 1))
+
+    def test_a_power_cut_while_an_approved_release_is_staged(self):
+        """At any step the running version stays whole and starts; sent again, the update takes."""
+        steps = ("release-moved", "release", "gui-created", "gui-written", "gui-synced", "gui",
+                 "worker-created", "worker-written", "worker-synced", "worker", "slot-synced", "record")
+        for step in steps:
+            with self.subTest(step=step), tempfile.TemporaryDirectory() as directory:
+                original = self.root
+                shutil.copytree(original, Path(directory) / "managed", symlinks=True)
+                self.root = Path(directory) / "managed"
+                try:
+                    self.baseline()
+                    self.approved(2)
+                    self.assertEqual(self.stage("requested", fault=step).returncode, 91)
+                    for name in ("gui", "worker"):
+                        self.assertEqual((self.root / "manager/slots/0" / name).read_bytes(),
+                                         (self.path / f"{name}-1").read_bytes())
+                    # The request was used up: the next opening starts what the record says.
+                    again = self.stage("requested")
+                    self.assertEqual((again.returncode, again.stdout), (0, b"0\n"))
+                    state = self.state()
+                    if step == "record":
+                        self.assertEqual((state["phase"], int(state["sequence"])), ("pending", 2))
+                        continue
+                    self.assertEqual((state["phase"], int(state["sequence"])), ("stable", 1))
+                    self.approved(2)
+                    result = self.stage("requested")
+                    self.assertEqual((result.returncode, result.stdout), (0, b"1\n"), result.stderr)
+                    self.assertEqual(self.state()["phase"], "pending")
+                finally:
+                    self.root = original
+
+    def test_a_full_or_failing_disk_keeps_the_running_version(self):
+        self.baseline()
+        for error in ("gui-sync", "worker-sync", "slot-sync"):
+            with self.subTest(error=error):
+                self.approved(2)
+                self.assertEqual(self.stage("requested", error=error).returncode, 1)
+                self.assertEqual((self.state()["phase"], int(self.state()["sequence"])), ("stable", 1))
+        self.approved(2)
+        self.assertEqual(self.stage("requested").returncode, 0)
+
+    def test_the_running_version_is_checked_once_for_an_approved_update(self):
+        # Damaged between the two steps, so that a second check would refuse it.
+        for action, expected in (("select", "1 1 2"), ("select-all", "0 0 2")):
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as directory:
+                original = self.root
+                shutil.copytree(original, Path(directory) / "managed", symlinks=True)
+                self.root = Path(directory) / "managed"
+                try:
+                    self.baseline()
+                    self.approved(2)
+                    result = self.stage(action)
+                    self.assertEqual((result.returncode, result.stdout.decode().strip()), (0, expected), result.stderr)
+                finally:
+                    self.root = original
+
+    def test_a_damaged_running_version_is_still_found_before_staging(self):
+        self.baseline()
+        self.approved(2)
+        (self.root / "manager/slots/0/gui").write_bytes(b"damaged")
+        self.assertEqual(self.stage("requested").returncode, 1)
+        self.assertEqual(int(self.state()["sequence"]), 1)
+
     def worker(self, healthy):
+        # Unhealthy: gone after HELLO. One that answers, `ERR list` too, is alive
+        # (tests/test_bad_state.py, test_manager_gui.py).
         path = Path(self.tmp.name) / ("worker-good" if healthy else "worker-bad")
-        reply = "APPS\\t0\\n" if healthy else "ERR list\\n"
+        reply = "APPS\\t0\\n"
         path.write_text('''#!/usr/bin/python3
 import os, sys
 fd, root = int(sys.argv[2]), sys.argv[4]
@@ -862,6 +994,7 @@ def line():
     return data
 if line() != b"HELLO 1\\n": sys.exit(1)
 os.write(fd, b"HELLO\\t1\\n")
+if not ''' + repr(healthy) + ''': sys.exit(1)
 open(root + "/worker-started", "w").close()
 while True:
     request = line()
@@ -1001,6 +1134,29 @@ sys.exit(''' + str(exit_code) + ''')
         self.assertFalse((self.root / "autostart-ran").exists())
         self.assertEqual(self.state()["phase"], "pending")
 
+    def test_open_waits_for_the_boots_automatic_starts(self):
+        # A press on the entry while they held the lock was lost: iDrive's holding page for 10 s.
+        self.baseline()
+        worker = Path(self.tmp.name) / "worker-open"
+        worker.write_text('''#!/usr/bin/python3
+import sys
+open(sys.argv[4] + "/worker-started", "w").close()
+sys.exit(1)
+''')
+        worker.chmod(0o700)
+        with (self.root / "state/manager/operation.lock").open("r+") as lock:
+            fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            process = self.launch(worker)
+            time.sleep(0.6)
+            self.assertIsNone(process.poll())
+            self.assertFalse((self.root / "worker-started").exists())
+            fcntl.lockf(lock, fcntl.LOCK_UN)
+        try:
+            self.wait_for(lambda: (self.root / "worker-started").exists())
+        finally:
+            process.terminate()
+            process.wait()
+
     def test_launcher_owns_the_worker_and_restarts_both_after_its_death(self):
         self.baseline()
         worker = Path(self.tmp.name) / "worker-dies-once"
@@ -1034,12 +1190,15 @@ open(root + "/worker-stopped", "w").close()
             self.assertEqual(parents, [str(process.pid)] * 2)
             self.assertIsNone(process.poll())
             # The manager's own crash report (PROTOCOL.md, "Crash reports").
-            fields = (self.root / "state/manager/crash.0").read_text().partition("\n\n")[0].splitlines()
+            header, _, body = (self.root / "state/manager/crash.0").read_text().partition("\n\n")
+            fields = header.splitlines()
             self.assertEqual(fields[:5], ["NBT Manager crash report", "Application: manager",
                                           "Version: 0.0.1", "Sequence: 1", "Report: 1"])
             # The GUI saw its worker go first and closed (PROTOCOL.md, status 1).
             self.assertEqual(fields[-2], "Ended: manager GUI exited with status 1")
             self.assertRegex(fields[-1], r"^Car ID: [0-9a-f]{32}$")
+            # ... and named the step that failed (crash-intake #32)
+            self.assertRegex(body, r"\[manager\] stage: closing\.done \((start|run)\.worker\)\n")
         finally:
             process.send_signal(signal.SIGTERM)
             process.wait(timeout=10)
@@ -1125,6 +1284,80 @@ time.sleep(0.3)
         self.baseline()
         self.assert_gui_closes_without_restart()
 
+    def worker_and_gui(self, worker_status, gui_closes):
+        """A worker that ends with `worker_status` once its channel closes (or, with a GUI that
+        never closes it, by itself after a second, the first time), and a GUI that beats."""
+        worker = Path(self.tmp.name) / "worker-ends"
+        worker.write_text('''#!/usr/bin/python3
+import os, select, sys
+fd, root = int(sys.argv[2]), sys.argv[4]
+first = not os.path.exists(root + "/worker-ran")
+open(root + "/worker-ran", "w").close()
+closes = %r
+while closes or first:
+    if not select.select([fd], [], [], None if closes else 1.0)[0] or not os.read(fd, 64):
+        sys.exit(%d)
+while os.read(fd, 64):
+    pass
+''' % (gui_closes, worker_status))
+        gui = Path(self.tmp.name) / "gui-beats"
+        gui.write_text('''#!/usr/bin/python3
+import fcntl, os, sys, time
+root = sys.argv[sys.argv.index("--test-root") + 1]
+worker = int(sys.argv[sys.argv.index("--worker-fd") + 1])
+with open(root + "/gui-starts", "a") as output:
+    output.write("start\\n")
+fcntl.lockf(4, fcntl.LOCK_SH | fcntl.LOCK_NB)
+beats = 0
+while %r or beats < 5:
+    os.write(3, b"R")
+    time.sleep(0.2)
+    beats += 1
+os.close(worker)  # closing: the worker ends at once, this GUI a second later
+for _ in range(5):
+    os.write(3, b"R")
+    time.sleep(0.2)
+''' % (not gui_closes))
+        for script in (worker, gui):
+            script.chmod(0o700)
+        return worker, gui
+
+    def test_worker_ending_before_the_gui_at_a_close_is_a_close(self):
+        """The launcher looked between the two ends of a normal close: the worker was gone
+        (its status was 1), the GUI still closing, and it reported "manager worker exited
+        with status 1" and started both again."""
+        self.baseline()
+        debug = self.root / "manager/debug.log"
+        debug.write_text("")
+        debug.chmod(0o600)
+        worker, gui = self.worker_and_gui(1, gui_closes=True)
+        process = self.launch(worker, gui)
+        try:
+            self.assertEqual(process.wait(timeout=15), 0)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=10)
+        self.assertFalse((self.root / "state/manager/crash.0").exists())
+        self.assertEqual((self.root / "gui-starts").read_text(), "start\n")
+        text = debug.read_text()
+        self.assertIn("worker exited with status 1", text)  # it did end first
+        self.assertLess(text.index("worker exited with status 1"), text.index("GUI closed"))
+        self.assertIn("manager closed", text)
+
+    def test_worker_gone_under_a_gui_that_runs_on_is_the_workers_failure(self):
+        self.baseline()
+        worker, gui = self.worker_and_gui(7, gui_closes=False)
+        process = self.launch(worker, gui)
+        try:
+            self.wait_for(lambda: (self.root / "state/manager/crash.0").exists(), timeout=15)
+            self.wait_for(lambda: (self.root / "gui-starts").read_text() == "start\n" * 2)
+            header = (self.root / "state/manager/crash.0").read_text().partition("\n\n")[0]
+            self.assertIn("Ended: manager worker exited with status 7", header.splitlines())
+        finally:
+            process.send_signal(signal.SIGTERM)
+            process.wait(timeout=15)
+
     def test_clean_close_during_trial_leaves_rollback_for_next_launch(self):
         self.baseline()
         self.upload(2)
@@ -1182,8 +1415,7 @@ time.sleep(0.3)
         try:
             self.wait_for(lambda: (self.root / "worker-started").exists())
             self.assertEqual(self.state()["phase"], "trial")
-            duplicate = self.launch(worker)
-            self.assertNotEqual(duplicate.wait(timeout=8), 0)
+            # Killed within the check (5 s), so before anything that takes as long.
             first.kill()
             first.wait(timeout=10)
             self.wait_for(lambda: (self.root / "worker-stopped").exists())
@@ -1199,12 +1431,15 @@ time.sleep(0.3)
             self.wait_for(lambda: self.state()["phase"] == "stable")
             state = self.state()
             self.assertEqual((state["phase"], state["slot"], int(state["sequence"])), ("stable", "0", 1))
+            # One launcher at a time: another gives up after waiting for this one.
+            duplicate = self.launch(worker)
+            self.assertNotEqual(duplicate.wait(timeout=8), 0)
         finally:
             second.send_signal(signal.SIGTERM)
             second.wait(timeout=10)
             self.wait_for(lambda: (self.root / "worker-stopped").exists())
 
-    def test_healthy_candidate_confirms_after_ten_seconds(self):
+    def test_healthy_candidate_confirms_after_five_seconds(self):
         self.baseline()
         self.upload(2)
         self.assertEqual(self.stage("update").returncode, 0)
@@ -1214,7 +1449,8 @@ time.sleep(0.3)
             self.wait_for(lambda: (self.root / "worker-started").exists())
             self.assertEqual(self.state()["phase"], "trial")
             self.wait_for(lambda: self.state()["phase"] == "stable", timeout=18)
-            self.assertGreaterEqual(time.monotonic() - started, 10)
+            self.assertGreaterEqual(time.monotonic() - started, 5)
+            self.assertLess(time.monotonic() - started, 9)
             state = self.state()
             self.assertEqual((state["slot"], int(state["sequence"]), int(state["highwater"])), ("1", 2, 2))
         finally:
@@ -1472,6 +1708,95 @@ else:
             if process.poll() is None:
                 process.send_signal(signal.SIGTERM)
                 process.wait(timeout=10)
+
+    def test_a_unit_that_stood_still_keeps_its_gui(self):
+        """Simulator, 0.54.3 (the report of crash-intake #46): nothing of the unit ran for
+        more than 3 s, the launcher was the first to run again, and ended the healthy GUI."""
+        self.baseline()
+        debug = self.root / "manager/debug.log"
+        debug.write_text("")
+        debug.chmod(0o600)
+        gui = Path(self.tmp.name) / "gui-beats"
+        gui.write_text('''#!/usr/bin/python3
+import fcntl, os, pathlib, sys, time
+root = pathlib.Path(sys.argv[sys.argv.index("--test-root") + 1])
+ready_fd = int(sys.argv[sys.argv.index("--ready-fd") + 1])
+lease_fd = int(sys.argv[sys.argv.index("--lease-fd") + 1])
+fcntl.lockf(lease_fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+with open(root / "gui-pids", "a") as f:
+    f.write(f"{os.getpid()}\\n")
+while True:
+    os.write(ready_fd, b"R")
+    time.sleep(0.25)
+''')
+        gui.chmod(0o700)
+        process = self.launch(self.worker(True), gui)
+        pids = self.root / "gui-pids"
+        try:
+            self.wait_for(lambda: "GUI ready after" in debug.read_text())
+            pid = int(pids.read_text())
+            for stopped in range(2):
+                os.kill(pid, signal.SIGSTOP)
+                time.sleep(0.3)  # the launcher has read all its beats
+                process.send_signal(signal.SIGSTOP)
+                time.sleep(3.5)
+                process.send_signal(signal.SIGCONT)
+                time.sleep(0.5)
+                os.kill(pid, signal.SIGCONT)
+                self.wait_for(lambda: len(re.findall(r"away 3[0-9]{3} ms; the GUI's time limits start again",
+                                                     debug.read_text())) == stopped + 1)
+                time.sleep(0.5)
+            self.assertEqual(pids.read_text(), f"{pid}\n")  # the same GUI all along
+            self.assertFalse((self.root / "state/manager/crash.0").exists())
+            os.kill(pid, signal.SIGSTOP)  # the GUI alone: it is what is silent
+            self.wait_for(lambda: len(pids.read_text().split()) == 2)
+            self.assertIn("manager GUI heartbeat or lease lost; restart in", debug.read_text())
+        finally:
+            process.send_signal(signal.SIGCONT)
+            process.send_signal(signal.SIGTERM)
+            process.wait(timeout=15)
+
+    def held_up_gui_report(self, call, signal_word):
+        """The crash report of the real GUI held up 4 s in one Screen call (`post`,
+        `destroy`) after the plugin's `signal_word`: over the launcher's 3 s, then
+        ending by itself within the 5 s its stop allows."""
+        from fake_hold import FakeHold
+        from test_layer_manager import fake_layer_manager
+        self.baseline()
+        debug = self.root / "manager/debug.log"
+        debug.write_text("")
+        debug.chmod(0o600)
+        stall = Path(self.tmp.name) / "screen-stall"
+        hold = FakeHold(self.tmp.name)
+        env = dict(os.environ, NBT_TEST_MANAGER_ROOT=str(self.root), NBT_TEST_MANAGER_GUI=str(GUI),
+                   NBT_TEST_MANAGER_WORKER=str(self.worker(True)), NBT_FAKE_SCREEN_STALL=str(stall),
+                   **hold.env, **fake_layer_manager(self.tmp.name, bound_after=1))
+        process = subprocess.Popen([LAUNCHER, "--open"], env=env, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL)
+        report = self.root / "state/manager/crash.0"
+        try:
+            self.wait_for(lambda: "GUI ready after" in debug.read_text())
+            stall.write_text(call + " 4.0")
+            hold.send(signal_word)
+            self.wait_for(report.exists, timeout=15)
+            self.wait_for(lambda: debug.read_text().count("GUI ready after") == 2)  # started again
+        finally:
+            process.send_signal(signal.SIGTERM)
+            process.wait(timeout=15)
+        text = report.read_text()
+        self.assertIn("Ended: manager GUI heartbeat or lease lost", text.splitlines())
+        self.assertIn("exit (", text)  # it ended by itself, not killed
+        return [line for line in text.splitlines() if line.startswith("[manager] stage:")]
+
+    # crash-intake #46: the launcher stops a GUI whose heartbeat is lost before it reads
+    # the stage, so a GUI that came back and closed left a bare "closing.done".
+    def test_heartbeat_lost_in_the_loop_names_the_step_the_gui_was_in(self):
+        self.assertEqual(self.held_up_gui_report("post", "show"),
+                         ["[manager] stage: closing.done (run.signal) (heartbeat)"])
+
+    def test_heartbeat_lost_while_closing_names_the_step_the_gui_was_in(self):
+        self.assertEqual(self.held_up_gui_report("destroy", "aside"),
+                         ["[manager] stage: closing.done (closing.screen) (heartbeat)"])
 
 
 if __name__ == "__main__":

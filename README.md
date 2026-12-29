@@ -41,8 +41,8 @@ written with the [SDK](https://github.com/NBTFoundry/sdk) and added from a
 paired phone or the desktop installer; every install is confirmed by the driver
 on the car.
 
-**Supported head units:** BMW NBT Evo (iDrive 6, QNX 6.5 on ARMv7). Support for
-the earlier NBT may come later.
+**Supported head units:** BMW NBT EVO (iDrive 6, QNX 6.5 on ARMv7). The
+[NBT](docs/original-nbt.md) (x86) is in beta testing.
 
 Part of [NBTFoundry](https://github.com/NBTFoundry):
 [mobile-app](https://github.com/NBTFoundry/mobile-app) (phone app) ·
@@ -86,9 +86,9 @@ NBT are trademarks of BMW AG; QNX is a trademark of BlackBerry Limited.
   the paired phone via `GET /v1/theme`. See [the preview guide](docs/preview-macos.md)
   for the additional macOS designs.
 - **Languages.** English, French, German, Italian, Spanish, Chinese
-  (Simplified), Japanese and Russian. Automatic follows the supported iDrive
-  codes and falls back to English. Select Russian manually under
-  Settings → Display → Language. Texts are in
+  (Simplified and Traditional), Japanese, Korean, Russian, Polish, Czech and
+  Portuguese. Automatic follows iDrive's language, English
+  for any other; Settings → Language chooses one. Texts are in
   `src/gui/text/` and the fonts in `src/gui/fonts/` (PROTOCOL.md, "Manager
   GUI controller").
 
@@ -185,15 +185,14 @@ The tests generate temporary signing keys. Optional QR tests use `segno`,
 are not allowed. Sanitizers and fuzzing:
 
 ```sh
-NBT_TEST_ASAN=1 ASAN_OPTIONS=detect_leaks=0 nice make -j"$(nproc)" BUILD_DIR=build/asan \
-  CFLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie' \
-  CXXFLAGS='-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie' \
-  LDFLAGS='-fsanitize=address,undefined -no-pie' test
+nice make -j"$(nproc)" test-asan   # every test under ASan and UBSan, in build/asan
 make fuzz FUZZ_SECONDS=5
 ```
 
-Instrumented builds omit the child data limit so ASan can reserve its shadow
-mapping; ordinary builds keep and verify the 256 MiB limit. `make pre-commit`
+The capture tests preload their shim before ASan, so the test command permits
+that library order. Instrumented builds omit the child data limit so ASan can
+reserve its shadow mapping. Ordinary builds keep and verify the 256 MiB limit.
+`make pre-commit`
 runs the format, line-limit, C++ rule and static-initializer checks.
 
 **Simulator.** `make run-simulator` (`SCALE=3` to enlarge) opens an X11 preview
@@ -202,13 +201,13 @@ simulated worker with two applications (`NBT_SIM_APPS=android-auto|Connected,doo
 lists others; `|` runs one). Up/Down to move, Enter to select (hold it on an
 application to move it), O for OPTION (its settings), Backspace or Escape to go
 back, M for MENU, U to simulate a phone's pairing request or upload
-(`NBT_SIM_UPLOAD` names its application), Q to quit. It installs nothing
-and opens no network session. `NBT_LANGUAGE=fr` (or `auto`, `en`, `de`, `it`,
-`es`, `zh`, `ja`, `ru`) sets the language and `NBT_SIM_CAR_LANGUAGE=13` iDrive's.
-`python3 tools/capture_ui.py --languages --out <dir>` renders the seven
-languages listed in [the capture script](tools/capture_ui.py). Check Russian
-separately with `NBT_LANGUAGE=ru`. `NBT_THEME=mini` (or `auto`, `bmw`, `supra`,
-`orbit`) sets the theme
+(`NBT_SIM_UPLOAD` names its application; `NBT_SIM_RECEIVE_MS=2400` makes it
+take that long to arrive), Q to quit. `NBT_SIM_START_MS=1500` makes a started
+application take that long to show, the manager's wait on the screen
+meanwhile. It installs nothing and opens no network session. `NBT_LANGUAGE=fr` (or `auto`, `en`, `de`, `it`,
+`es`, `zh`, `ja`, `cs`, `pl`, `pt`, `ru`, `ko`, `zh-TW`) sets the language and `NBT_SIM_CAR_LANGUAGE=13` iDrive's;
+`python3 tools/capture_ui.py --languages --out <dir>` renders the main screens
+in every language. `NBT_THEME=mini` (or `auto`, `bmw`, `supra`, `orbit`) sets the theme
 and `NBT_SIM_CAR_MAKE=supra` the car's make.
 
 **Texts and fonts.** The GUI's texts are `src/gui/text/<code>.txt`, English
@@ -232,7 +231,8 @@ This builds the worker, launcher, GUI, the iDrive plugin and its resources
 dynamic dependencies and that every imported C++ symbol exists in QNX 6.5's
 `libstdc++` (it uses `$QNX_TARGET`'s copy), and builds the kits' test
 application (`make test-apps`). Shipped binaries are stripped; the unstripped
-links stay in `build/qnx-unstripped/`.
+links stay in `build/qnx-unstripped/`. `QNX_CPU=x86` builds the same for the
+NBT into `build/x86/` (`docs/original-nbt.md`).
 
 **Release.** A manager release is signed with the manager key:
 

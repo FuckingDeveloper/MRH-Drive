@@ -250,7 +250,8 @@ class WifiDirectTests(unittest.TestCase):
                 self.assertNotIn("03000000020000", log)  # never off
                 self.assertIn("bringing the group up for phones", debug.read_text())
 
-    def door_run(self, script_lines, extra_env=None, wait_for="group for phones up", timeout=8):
+    def door_run(self, script_lines, extra_env=None, wait_for="group for phones up", timeout=8,
+                 during=None):
         script = Path(self.tmp.name) / "dsi.script"
         script.write_text("\n".join(script_lines) + "\n")
         log_file = Path(self.tmp.name) / "dsi.log"
@@ -269,6 +270,9 @@ class WifiDirectTests(unittest.TestCase):
         started = time.monotonic()
         try:
             while time.monotonic() - started < timeout and wait_for not in debug.read_text():
+                if during and time.monotonic() - started > 1:
+                    during()
+                    during = None
                 time.sleep(0.05)
         finally:
             door.terminate()
@@ -295,6 +299,34 @@ class WifiDirectTests(unittest.TestCase):
                 self.assertIn("03000000010001", log)
                 self.assertNotIn("03000000020000", log)  # never off
                 self.assertIn("group for phones up", debug)
+
+    def test_door_registers_no_most_client_under_usb_only_or_off(self):
+        # Connection USB only / Off at boot: the door's wfdboot MOST client is
+        # never registered; switching to Automatic registers it then.
+        reg = most_registry([(0x203F, 0xA003)])
+        cfg = wlan_config_payload("DIRECT-03-LIVE", "LiveWfdKey99", visible=1)
+        script = [
+            f"ON a003100c01 {most_rx_msg(0xC10, 0x0C, bytes([1]))}",
+            f"ON a003120c01 {most_rx_msg(0xC12, 0x0C, cfg)}",
+            f"ID c0000001 {reg}",
+        ]
+        mode = self.root / "state/manager/phone-connection"
+        for value in ("usb", "off"):
+            with self.subTest(value=value):
+                mode.write_text(value + "\n")
+                mode.chmod(0o600)
+                log, debug, _ = self.door_run(script, wait_for="never", timeout=2)
+                self.assertNotIn("NBTAPP_wfdboot".encode().hex(), log)
+                self.assertNotIn("bringing the group up", debug)
+        mode.write_text("usb\n")
+        mode.chmod(0o600)
+        def automatic():
+            mode.write_text("auto\n")
+            mode.chmod(0o600)
+        log, debug, _ = self.door_run(script, during=automatic)
+        self.assertIn("NBTAPP_wfdboot".encode().hex(), log)
+        self.assertIn("group for phones up", debug)
+        mode.unlink()
 
     def test_door_reads_a_group_already_on(self):
         # Miracast coded: Connectivity starts the group at boot; the door only
@@ -432,6 +464,91 @@ class WifiDirectTests(unittest.TestCase):
                 log = log_file.read_text() if log_file.exists() else ""
                 self.assertEqual("03000000010001" in log, asked)
                 self.assertNotIn("03000000020000", log)  # left on, unusable or not
+
+
+class AccessPointTests(unittest.TestCase):
+    """The original NBT: iDrive's WLAN access point (uap0), its name and key read through
+    the unit's uaputl (here a script that answers as it does), never brought up."""
+
+    setUp = WifiDirectTests.setUp
+    tearDown = WifiDirectTests.tearDown
+    debug_log = WifiDirectTests.debug_log
+    session = WifiDirectTests.session
+
+    def tool(self, ssid="BMW 12345", passphrase=PASS, fail="", name="uaputl"):
+        tool = Path(self.tmp.name) / name
+        tool.write_text(
+            "#!/bin/sh\n"
+            f"case \"$1\" in {fail or 'none'}) exit 1;; esac\n"
+            f"[ \"$1\" = sys_cfg_ssid ] && printf 'SSID = %s\\n' '{ssid}' && exit 0\n"
+            f"[ \"$1\" = sys_cfg_wpa_passphrase ] && printf 'WPA passphrase = %s\\n' '{passphrase}' && exit 0\n"
+            "exit 2\n")
+        tool.chmod(0o700)
+        return {"NBT_TEST_PLATFORM": "qnx6.5-x86", "NBT_TEST_AP_TOOL": str(tool),
+                "NBT_TEST_AP_IFACE": "lo", "NBT_TEST_WFD_LIVE": str(Path(self.tmp.name) / "live")}
+
+    def test_name_and_key_from_the_tool(self):
+        debug = self.debug_log()
+        fields = self.session(extra_env=self.tool())
+        self.assertEqual(fields[0], "SESSION")
+        self.assertEqual(fields[2:], ["BMW 12345", PASS])
+        log = debug.read_text()
+        self.assertIn("car Wi-Fi ready on lo (name and key from the access point)", log)
+        self.assertNotIn(PASS, log)
+        self.assertFalse((Path(self.tmp.name) / "live").exists())  # no Wi-Fi Direct group
+
+    def test_listens_without_a_code_when_the_tool_cannot_read(self):
+        for env in (self.tool(fail="sys_cfg_wpa_passphrase", name="fails"),
+                    self.tool(passphrase="short", name="short"),
+                    dict(self.tool(), NBT_TEST_AP_TOOL=str(Path(self.tmp.name) / "absent"))):
+            with self.subTest(env=env["NBT_TEST_AP_TOOL"]):
+                self.assertEqual(len(self.session(extra_env=env)), 2)  # SESSION and host only
+
+    def test_access_point_down(self):
+        env = dict(self.tool(), NBT_TEST_AP_IFACE="nbtdown0")
+        self.assertEqual(self.session(iface="nbtdown0", extra_env=env), ["ERR network-unavailable"])
+
+    def test_evo_never_reads_the_tool(self):
+        env = dict(self.tool(), NBT_TEST_PLATFORM="qnx6.5-armv7le")
+        del env["NBT_TEST_AP_IFACE"]
+        self.assertEqual(len(self.session(extra_env=env)), 2)
+
+
+class EntryNav2AccessPointTests(unittest.TestCase):
+    """The EntryNav2: iDrive's access point (wlan0), its name and key read from the hostapd
+    configuration that iDrive's Wi-Fi service writes."""
+
+    setUp = WifiDirectTests.setUp
+    tearDown = WifiDirectTests.tearDown
+    debug_log = WifiDirectTests.debug_log
+    session = WifiDirectTests.session
+
+    def config(self, text, name="ap.conf"):
+        path = Path(self.tmp.name) / name
+        path.write_text(text)
+        return {"NBT_TEST_PLATFORM": "linux3.12-armv7hf", "NBT_TEST_AP_CONFIG": str(path),
+                "NBT_TEST_AP_IFACE": "lo", "NBT_TEST_WFD_LIVE": str(Path(self.tmp.name) / "live")}
+
+    def test_name_and_key_from_the_configuration(self):
+        debug = self.debug_log()
+        fields = self.session(extra_env=self.config(
+            f"interface=wlan0\nignore_broadcast_ssid=0\nssid=BMW 12345\nwpa=2\nwpa_passphrase={PASS}\n"))
+        self.assertEqual(fields[2:], ["BMW 12345", PASS])
+        log = debug.read_text()
+        self.assertIn("car Wi-Fi ready on lo", log)
+        self.assertNotIn(PASS, log)
+
+    def test_listens_without_a_code_when_it_cannot_read(self):
+        good = f"ssid=BMW\nwpa_passphrase={PASS}\n"
+        link = Path(self.tmp.name) / "link.conf"
+        link.symlink_to(self.config(good, "target.conf")["NBT_TEST_AP_CONFIG"])
+        for env in (self.config("ssid=BMW\nwpa_passphrase=short\n", "short.conf"),
+                    self.config(f"wpa_passphrase={PASS}\n", "nameless.conf"),
+                    self.config(good + "#" * 9000, "large.conf"),
+                    dict(self.config(good), NBT_TEST_AP_CONFIG=str(link)),
+                    dict(self.config(good), NBT_TEST_AP_CONFIG=str(Path(self.tmp.name) / "absent"))):
+            with self.subTest(env=env["NBT_TEST_AP_CONFIG"]):
+                self.assertEqual(len(self.session(extra_env=env)), 2)  # SESSION and host only
 
 
 if __name__ == "__main__":

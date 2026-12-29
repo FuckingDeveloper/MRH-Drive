@@ -5,8 +5,12 @@
 #include "nbt/core/system.hpp"
 #include "nbt/display/layer_manager.hpp"
 #include "nbt/gui/gui_session.hpp"
+#include "nbt/gui/phone_wake.hpp"
+#include "nbt/gui/restart_ui.hpp"
+#include "nbt/gui/ui_renderer.hpp"
 #include "nbt/log.h"
 #include "nbt/most_input.h"
+#include "nbt/platform/unit.hpp"
 #include "nbt/process/touch_channel.hpp"
 
 #include <errno.h>
@@ -50,7 +54,7 @@ int GuiSession::pollHoldSignal(bool &shouldExit) {
         }
         if (signal == SignalAside) {
             nbt_most_input_log_recent("iDrive took the screen");
-            pauseShownApp(true);
+            (void)pauseShownApp(true);
         }
     }
     if (closing) {
@@ -61,9 +65,20 @@ int GuiSession::pollHoldSignal(bool &shouldExit) {
     if (!show) {
         panel_.clear();
         hidden_ = true;
+#if NBT_WAL_DISPLAY
+        shownBare_ = false;
+#endif
         return screen_.setVisible(false).ok() ? 0 : -1;
     }
-    return hidden_ && !panel_.active(display::kAppSurface) ? showManager() : 0;
+    if (panel_.active(display::kAppSurface)) {
+        // The pause before ended the application's touch (endTouch) and left it
+        // the panel: its channel again, or its touches stay dropped.
+        if (ui_.target[0] && !touchTarget_[0]) {
+            beginAppTouch();
+        }
+        return 0;
+    }
+    return hidden_ ? showManager() : 0;
 }
 // The phone asked for the manager while it runs: one that handed the panel to
 // an application takes it back, the application paused as when iDrive takes
@@ -75,8 +90,9 @@ int GuiSession::front() {
     if (!app) {
         return hidden_ ? showManager() : 0;
     }
-    snprintf(frontApp_, sizeof(frontApp_), "%s", ui_.target);
-    pauseShownApp();
+    if (pauseShownApp()) { // one that has just ended is not started again
+        snprintf(frontApp_, sizeof(frontApp_), "%s", ui_.target);
+    }
     return showManager();
 }
 bool GuiSession::wantsExit() {
@@ -91,8 +107,83 @@ bool GuiSession::wantsExit() {
     ui_.queued = R_START; // running: shown again (the worker's show), as chosen in the list
     return false;
 }
+// A started application's wait ("Starting <app>...") goes on moving on the
+// manager's surface, which keeps the panel until the application's is made.
+bool GuiSession::startShown() const {
+    return hidden_ && ui_.launching[0] && panel_.surface() == display::kAppSurface &&
+           panel_.active(display::kAppSurface) && !panel_.onPanel(display::kAppSurface);
+}
+// The window's first frame; none when the original NBT's car screen is not used (turned off,
+// or it failed: the log says why): the GUI runs on for the worker, the phone and the update's
+// health check.
+int GuiSession::firstFrame() {
+    if (screen_.headless()) {
+        nbt_logf("no window: this unit's screen (%s) is not used; running without one",
+                 platform::unit().platform);
+        return 0;
+    }
+    nbt_logf("panel %ux%u, the menu drawn at %ux%u", static_cast<unsigned>(screen_.targetWidth()),
+             static_cast<unsigned>(screen_.targetHeight()),
+             static_cast<unsigned>(screen_.frame().width),
+             static_cast<unsigned>(screen_.frame().height));
+    shown_.setLoadingMessage(text(T_STARTING));
+    UiRenderer::invalidate(); // a new frame: drawn whole
+    if (drawUi(shown_)) {     // the first post makes LayerManager create the surface
+        nbt_logf("first frame failed");
+        noteFailure("start.frame");
+        return -1;
+    }
+#if NBT_WAL_DISPLAY
+    if (display::walScreen()) { // no window of its own there: over the menu's frames
+        volumeOsd_.startOver(screen_);
+    } else
+#endif
+    {
+        (void)volumeOsd_.start(static_cast<int>(screen_.targetWidth()),
+                               static_cast<int>(screen_.targetHeight()));
+    }
+    // Hidden, input ignored, until the plugin says iDrive is held on its
+    // inert state: never over iDrive's menus, the camera or a warning.
+    nbt_logf("window ready; shown once iDrive holds its focus");
+    return 0;
+}
+#if NBT_WAL_DISPLAY
+// Shown with no window (the original NBT's screen off or failed): the plugin holds iDrive on the
+// entry's state, which takes BACK from iDrive, and nothing shows the driver a way out before
+// the idle time. BACK closes the manager, the plugin then returns iDrive to its list; not while
+// a phone or an application uses the manager. MENU leaves it as with a window (home()): iDrive
+// on that state ignores MENU at times (the HU_NBT emulator: 2 presses of 6), and the manager
+// must not stay held when it does not.
+void GuiSession::closeBare() {
+    const bool back = ui_.ignoredBack, menu = ui_.ignoredMenu;
+    ui_.ignoredBack = ui_.ignoredMenu = false;
+    if (!shownBare_ || panel_.active(display::kAppSurface)) {
+        return;
+    }
+    if (menu && ui_.home()) {
+        nbt_logf("menu with no window: closing");
+    } else if (back && ui_.phoneLink != PhoneLinkWifi && ui_.phoneLink != PhoneLinkUsb &&
+               !ui_.phoneBusy && !ui_.updating() && !ui_.installing()) {
+        nbt_logf("back with no window: closing");
+        ui_.exitRequested = 1;
+    }
+}
+#endif
 int GuiSession::showManager() {
-    endTouch();
+    if (screen_.headless()) { // nothing to show: open for the phone as a shown manager is
+        nbt_logf("iDrive shows the manager; no window on this unit yet");
+#if NBT_WAL_DISPLAY
+        shownBare_ = true;
+#endif
+        deadlineMs_ = deadlineMs_ < nowMs_ + kIdleMs ? nowMs_ + kIdleMs : deadlineMs_;
+        return 0;
+    }
+    endAppTouch();
+    ui_.launching[0] = 0; // the list, not a start's wait
+    if (ui_.view(view_).ok()) {
+        UiRenderer::prepare(view_, nowMs_);
+        shown_ = view_;
+    }
     if (drawUi(shown_) || !screen_.setVisible(true).ok()) {
         return -1;
     }
@@ -106,12 +197,10 @@ int GuiSession::showManager() {
 void GuiSession::handOver() {
     nbt_logf("handing the panel to %s", ui_.target);
     ui_.holdTarget[0] = 0;
-    endTouch();
+    endAppTouch();
     // Its host opens the touch channel as it starts the application, after
     // the worker's answer that brought us here: connected by serviceTouch.
-    snprintf(touchTarget_, sizeof(touchTarget_), "%s", ui_.target);
-    touchSinceMs_ = touchConnectMs_ = nowMs_;
-    connectAppTouch();
+    beginAppTouch();
     panel_.place(display::kAppSurface, nowMs_);
     (void)screen_.setVisible(false);
     hidden_ = true;
@@ -129,6 +218,10 @@ int GuiSession::showHandedOver() {
 
 // An approved manager update: the launcher starts it once this GUI ends.
 bool GuiSession::endForUpdate() {
+    if (ui_.screen == Restarting && ui_.restart.dueMs && flagRecordTake(updateToldPath())) {
+        nbt_logf("the phone knows the update starts");
+        restartTold(ui_, nowMs_);
+    }
     if (config_.readyFd < 0 || !ui_.managerRestartDue(nowMs_)) {
         return false;
     }

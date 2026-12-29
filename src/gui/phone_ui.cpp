@@ -7,22 +7,89 @@
 #include "nbt/gui/setup_ui.hpp"
 #include "nbt/gui/shortcut_ui.hpp"
 #include "nbt/gui/tools_ui.hpp"
+#include "nbt/platform/unit.hpp"
 #include "nbt/util.h"
 #include <stdio.h>
 #include <string.h>
 namespace nbt {
 namespace gui {
+namespace {
+/* The Connection value in the manager's settings as last loaded, or NULL
+ * when they are not the ones on show. */
+const char *connectionValue(const UiController &ui) {
+    if (!ui.managerSettings()) {
+        return NULL;
+    }
+    for (size_t i = 0; i < ui.settings.count; ++i) {
+        if (!strcmp(ui.settings.items[i].key, "connection")) {
+            return ui.settings.items[i].value;
+        }
+    }
+    return NULL;
+}
+bool pairUsbShown(const UiController &ui) {
+    const char *mode = connectionValue(ui);
+    return platform::unit().usbPhones && (!mode || !strcmp(mode, "auto") || !strcmp(mode, "usb"));
+}
+bool pairWifiShown(const UiController &ui) {
+    const char *mode = connectionValue(ui);
+    return !mode || !strcmp(mode, "auto") || !strcmp(mode, "wifi");
+}
+} // namespace
+size_t pairMethodCount(const UiController &ui) {
+    const size_t methods = (pairUsbShown(ui) ? 2u : 0u) + (pairWifiShown(ui) ? 1u : 0u);
+    return methods ? methods : 1u; // Off: Back is the only row
+}
+int pairMethodAction(const UiController &ui, size_t focus) {
+    if (pairUsbShown(ui) && focus == 0) {
+        return 0; // USB
+    }
+    if (pairWifiShown(ui) && focus == (pairUsbShown(ui) ? 1u : 0u)) {
+        return 1; // Wi-Fi
+    }
+    if (pairUsbShown(ui) && focus == (pairWifiShown(ui) ? 2u : 1u)) {
+        return 2; // Release USB
+    }
+    return 3; // Back
+}
+bool connectionModeMessage(const char *reply, char *out, size_t size) {
+    const char *mode = reply && !strncmp(reply, "ERR connection-", 15) ? reply + 15 : NULL;
+    const TextId value = !mode                   ? kTextCount
+                         : !strcmp(mode, "wifi") ? T_VALUE_WIFI_ONLY
+                         : !strcmp(mode, "usb")  ? T_VALUE_USB_ONLY
+                         : !strcmp(mode, "off")  ? T_VALUE_OFF
+                                                 : kTextCount;
+    if (value == kTextCount) {
+        return false;
+    }
+    textf(out, size, T_CONNECTION_MODE_SET, text(value));
+    return true;
+}
+bool connectionModeLine(const UiController &ui, char *out, size_t size) {
+    const char *mode = connectionValue(ui);
+    if (!mode || !strcmp(mode, "auto")) {
+        return false;
+    }
+    char reply[32];
+    snprintf(reply, sizeof(reply), "ERR connection-%s", mode);
+    return connectionModeMessage(reply, out, size);
+}
 bool phonePress(UiController &ui, Key key) {
     if (setupPress(ui, key) || filesPress(ui, key)) {
         return true;
     }
+    if (ui.screen == Result && ui.resultKind == R_SESSION) {
+        ui.go(PairMethod); // the pairing that could not open: the other method is a turn away
+        return true;
+    }
     if (ui.screen == PairMethod) {
-        if (key == KeyBack || ui.focus == 3) {
+        const int action = pairMethodAction(ui, ui.focus);
+        if (key == KeyBack || action == 3) {
             ui.go(Settings);
-        } else if (ui.focus == 2) {
+        } else if (action == 2) {
             ui.queued = R_PHONE_USB_OFF;
         } else {
-            ui.phoneUsb = ui.focus == 0;
+            ui.phoneUsb = action == 0;
             if (ui.phoneUsb) {
                 ui.queued = R_PHONE_OPEN;
             } else if (ui.hasWifi()) {
@@ -99,6 +166,47 @@ bool phoneRequest(const UiController &ui, int kind, Request &request) {
     }
     return true;
 }
+int sessionReply(UiController &ui, const char *reply, uint64_t now) {
+    if (ReplyParser::isError(reply)) {
+        const bool adding = ui.pairRequested != 0;
+        ui.pairRequested = 0;
+        if (connectionModeMessage(reply, ui.detail, sizeof(ui.detail))) {
+            ui.showResult(ui.detail, ""); // Connection USB only / Off, not a Wi-Fi fault
+            return 0;
+        }
+        if (adding) {
+            // Asked on Add Phone, which draws no message: unsaid, the Wi-Fi row
+            // "does nothing" (0.29.0 on). Why, and what to do about it.
+            const TextId why = !strcmp(reply, "ERR session")              ? T_ST_BUSY
+                               : strcmp(reply, "ERR network-unavailable") ? T_CANNOT_OPEN_SESSION
+                               : pairUsbShown(ui)                         ? T_PAIR_WIFI_OFF_USB
+                                                                          : T_PAIR_WIFI_OFF;
+            ui.showResult(text(T_CANNOT_PAIR), text(why), R_SESSION);
+            return 0;
+        }
+        textf(ui.message, sizeof(ui.message),
+              strcmp(reply, "ERR network-unavailable") ? T_CANNOT_OPEN_SESSION
+                                                       : T_WIFI_UNAVAILABLE);
+        return 0;
+    }
+    if (ReplyParser::parseSession(ui, reply)) {
+        return -1;
+    }
+    ui.nextPollMs = now;
+    ui.pairingDeadlineMs = now <= UINT64_MAX - kPairingMs ? now + kPairingMs : now;
+    ui.pairingLeftS = kPairingMs / 1000u;
+    ui.connected = 0;
+    if (ui.pairRequested) { // from Settings: straight to the Wi-Fi code
+        ui.pairRequested = 0;
+        if (ui.hasWifi()) {
+            ui.queued = R_PHONE_OPEN;
+        } else {
+            ui.showResult(text(T_CANNOT_PAIR), text(T_CAR_WIFI_UNAVAILABLE), R_SESSION);
+            ui.queued = R_CANCEL;
+        }
+    }
+    return 0;
+}
 int phoneReply(UiController &ui, int kind, const char *reply, uint64_t now) {
     if (kind >= R_SETUP) {
         return setupReply(ui, kind, reply, now);
@@ -120,8 +228,8 @@ int phoneReply(UiController &ui, int kind, const char *reply, uint64_t now) {
         }
     } else if (kind == R_PHONE_OPEN && !strcmp(reply, "OK")) {
         ui.go(Pairing);
-        ui.pairingDeadlineMs = now + (ui.phoneUsb ? 300000 : kPairingMs);
-        ui.pairingLeftS = (ui.phoneUsb ? 300000 : kPairingMs) / 1000;
+        ui.pairingDeadlineMs = now + (ui.phoneUsb ? kPairingUsbMs : kPairingMs);
+        ui.pairingLeftS = (ui.phoneUsb ? kPairingUsbMs : kPairingMs) / 1000;
     } else if (kind == R_PHONE_USB_OFF && !strcmp(reply, "OK")) {
         ui.go(Settings);
     } else if (kind == R_PHONE_FORGET && !strcmp(reply, "OK")) {
@@ -144,6 +252,8 @@ int phoneReply(UiController &ui, int kind, const char *reply, uint64_t now) {
         ui.phoneAction[0] = 0;
         ui.phoneKey = 0;
         ui.queued = R_CANCEL;
+    } else if (connectionModeMessage(reply, ui.detail, sizeof(ui.detail))) {
+        ui.showResult(ui.detail, "");
     } else if (!strcmp(reply, "ERR usb-busy")) {
         ui.showResult(text(T_USB_PHONE_BUSY), text(T_USB_PHONE_RELEASE));
     } else if (ReplyParser::isError(reply)) {
@@ -151,11 +261,7 @@ int phoneReply(UiController &ui, int kind, const char *reply, uint64_t now) {
     } else {
         ok = false;
     }
-    if (ok) {
-        return 0;
-    }
-    ui.fail(1, text(T_WORKER_PROTOCOL_ERROR));
-    return -1;
+    return ok ? 0 : ui.protocolError(kind);
 }
 } // namespace gui
 } // namespace nbt

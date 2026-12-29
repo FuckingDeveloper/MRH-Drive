@@ -124,9 +124,10 @@ static int checkDisplay(const char *mode, const char *root) {
         press(KeySelect);
         assert(!strcmp(s.view.title, "Night vision") && s.view.itemCount == NightOptions::Count);
         for (size_t i = 0; i < NightOptions::Count; ++i) {
-            assert(s.view.focus == i);
+            assert(s.view.focus == i && s.view.items[i][0] && s.view.itemValue[i][0]);
+            const std::string before = s.view.itemValue[i];
             press(KeySelect);
-            assert(s.view.night.value[i] == 1);
+            assert(s.view.night.value[i] == 1 && before != s.view.itemValue[i]);
             press(KeyDown);
         }
         press(KeyBack);
@@ -139,7 +140,7 @@ static int checkDisplay(const char *mode, const char *root) {
         }
         press(KeySelect);
         assert(s.view.screen == LanguagePick);
-        for (unsigned i = 0; i < nbt::model::kLanguageCount; ++i) {
+        for (unsigned i = 0; i <= nbt::model::LangRu; ++i) {
             press(KeyDown);
         }
         press(KeySelect);
@@ -560,7 +561,7 @@ int main(int argc, char **argv) {
     nbt::ui::set_motion(false);
     draw();
     assert(!s.view.orbitPhase);
-    for (int i = 0; i < 10; ++i) {
+    for (size_t i = 0; i < s.view.itemCount; ++i) {
         press(KeyDown);
     }
     assert(s.view.focus == s.view.itemCount - 1);
@@ -571,7 +572,7 @@ int main(int argc, char **argv) {
     s.switchTheme(preview::Apple);
     draw();
     click(w / 6, h / 3);
-    assert(s.view.screen == Settings && strstr(s.view.items[0], "apple design"));
+    assert(s.view.screen == Settings && strstr(s.view.itemValue[0], "apple design"));
     click(w / 2, 88 * scale);
     assert(s.view.screen == Choice && strstr(s.view.items[0], "apple design"));
     assert(s.view.itemCount == 12);
@@ -598,7 +599,7 @@ int main(int argc, char **argv) {
     assert(s.view.screen == Settings && preview::design() == preview::Apple);
     click(w / 2, 171 * scale);
     assert(s.view.screen == LanguagePick);
-    for (int step = 0; step < 10; ++step) {
+    for (size_t step = 0; step < s.view.itemCount; ++step) {
         press(KeyDown);
     }
     assert(s.view.focus == s.view.itemCount - 1);

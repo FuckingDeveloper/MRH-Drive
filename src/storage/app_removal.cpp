@@ -26,6 +26,12 @@ int removeTree(char *path, size_t length, dev_t device, unsigned depth) {
     if (lstat(path, &st)) {
         return errno == ENOENT ? 0 : -1;
     }
+    if (S_ISSOCK(st.st_mode)) {
+        // A touch.sock of 0.6.0 to 0.54.0 whose host was killed: removing it can
+        // hang io-pkt (process/touch_channel.hpp). It is gone after a restart.
+        errno = EBUSY;
+        return -1;
+    }
     if (!S_ISDIR(st.st_mode)) {
         return unlink(path) && errno != ENOENT ? -1 : 0;
     }
@@ -84,6 +90,24 @@ int removeFile(nbt_fs *fs, nbt_fs_path_kind kind, const char *app, const char *t
     return unlink(path) && errno != ENOENT ? -1 : 0;
 }
 
+/* The application's profile, whatever stands at its name: a profile the listing leaves out
+ * (a folder, a link, a file others may write) is taken away as the name it is, in the
+ * manager's own folder. A link's target is never followed, opened or changed. */
+int removeProfile(nbt_fs *fs, const char *app) {
+    char path[NBT_PATH_MAX];
+    struct stat st;
+    if (nbt_fs_path(fs, NBT_FS_PROFILE, app, NULL, path, sizeof(path))) {
+        return -1;
+    }
+    if (lstat(path, &st)) {
+        return errno == ENOENT ? 0 : -1;
+    }
+    if (S_ISDIR(st.st_mode)) {
+        return removeTree(path, strlen(path), fs->device, 0);
+    }
+    return unlink(path) && errno != ENOENT ? -1 : 0;
+}
+
 /* Makes the removals durable: on QNX an fsync commits the filesystem, so the
  * manager's own sync file serves; elsewhere the parent directories are synced. */
 int syncRemoval(nbt_fs *fs) {
@@ -133,7 +157,7 @@ int nbt_fs_app_remove(nbt_fs *fs, const char *app) {
         errno = EPERM;
         return -1;
     }
-    if (nbt::storage::removeFile(fs, NBT_FS_PROFILE, app, NULL) || nbt::storage::syncRemoval(fs)) {
+    if (nbt::storage::removeProfile(fs, app) || nbt::storage::syncRemoval(fs)) {
         return -1;
     }
     for (; key[0] <= '7'; ++key[0]) {

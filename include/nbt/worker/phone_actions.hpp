@@ -6,6 +6,8 @@
 namespace nbt {
 namespace worker {
 class Worker;
+/* STATUS full: after a patch only (PROTOCOL.md "Patch updates"). */
+static const char kSendFullPackage[] = "Send the full package";
 class PhoneActions {
 public:
     PhoneActions(Worker &worker, storage::PhoneStore &phones, storage::DeveloperStore &developers);

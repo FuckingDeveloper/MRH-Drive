@@ -37,6 +37,16 @@ void restartHeadUnit(UiController &ui, int resultKind) {
     begin(ui, T_RESTARTING, text(T_WHOLE_SYSTEM_RESTARTS), 0, resultKind);
 }
 
+void restartTold(UiController &ui, uint64_t nowMs) {
+    RestartState &r = ui.restart;
+    if (ui.screen != Restarting || !r.dueMs) {
+        return;
+    }
+    const uint64_t read = r.sinceMs + kManagerRestartReadMs, told = nowMs + kManagerRestartToldMs;
+    const uint64_t due = read > told ? read : told;
+    r.dueMs = due < r.dueMs ? due : r.dueMs;
+}
+
 void restartPoll(UiController &ui, uint64_t nowMs) {
     RestartState &r = ui.restart;
     if (ui.screen != Restarting || nowMs < r.giveUpMs) {

@@ -6,7 +6,10 @@
 #include "nbt/manager_plugin.h"
 #include "nbt/manager_setup.h"
 #include "nbt/package.h"
+#include "nbt/platform/unit.hpp"
 #include "nbt/release.h"
+#include "nbt/storage/start_guard.hpp"
+#include "nbt/storage/unit_storage.hpp"
 #include "nbt/target.h"
 #include "nbt/util.h"
 #include <errno.h>
@@ -18,7 +21,7 @@
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <unistd.h>
-#ifdef __QNX__
+#if defined(__QNX__) && defined(__ARM__)
 #include <arm/cpuinline.h>
 #include <sys/syspage.h>
 #endif
@@ -122,11 +125,13 @@ int nbt_manager_receive_pair(int input, int key, uint64_t key_size, int release,
 int nbt_manager_platform_supported(void) {
 #ifndef NBT_TESTING
     struct utsname platform;
-    int armv7 = 0;
-#if defined(__QNX__) && defined(ARM_CPU_FLAG_V7)
-    armv7 = (__cpu_flags & ARM_CPU_FLAG_V7) != 0;
+    int cpu = 0;
+#if defined(NBT_ENTRYNAV2) || (defined(__QNX__) && defined(__X86__))
+    cpu = 1; // this code runs: hard-float ARMv7, i386 on the original NBT's Atom
+#elif defined(__QNX__) && defined(ARM_CPU_FLAG_V7)
+    cpu = (__cpu_flags & ARM_CPU_FLAG_V7) != 0;
 #endif
-    return !uname(&platform) && nbt_target_compatible(platform.sysname, platform.release, armv7);
+    return !uname(&platform) && nbt_target_compatible(platform.sysname, platform.release, cpu);
 #else
     return 1;
 #endif
@@ -139,7 +144,7 @@ int nbt_manager_bootstrap(const char *root, int input, uint64_t key_size, uint64
     nbt_release verified;
     nbt_fs fs;
     nbt_hmi_fs hmi;
-    const char *hmi_root = "/opt/hmi/ID5/data/ro";
+    const char *hmi_root = nbt::platform::unit().hmiRoot;
     int result = -1, operation = -1;
     uint64_t required;
     if (error && error_size) {
@@ -193,6 +198,17 @@ int nbt_manager_bootstrap(const char *root, int input, uint64_t key_size, uint64
                verified.components[2].size +
                nbt_release_named_size(&verified, NBT_RELEASE_CAPTURE_NAME) +
                nbt_release_named_size(&verified, NBT_RELEASE_RUNNER_NAME) + BOOTSTRAP_KEY_MAX;
+#ifndef NBT_TESTING
+    {
+        const char *problem = nbt::storage::createUnitStorage();
+        if (problem) {
+            char text[96];
+            snprintf(text, sizeof(text), "%s (errno %d)", problem, errno);
+            fail(error, error_size, text);
+            goto done;
+        }
+    }
+#endif
     if (nbt_fs_setup_root(&fs, root, required, error, error_size) ||
         nbt_manager_setup(&fs, fileno(release), fileno(key), compat, digest, error, error_size)) {
         goto done;
@@ -205,6 +221,13 @@ int nbt_manager_bootstrap(const char *root, int input, uint64_t key_size, uint64
     if (nbt_manager_plugin_install(&hmi, fileno(release), fileno(key), compat, digest, error,
                                    error_size)) {
         goto done;
+    }
+    {
+        char folder[NBT_PATH_MAX];
+        if (snprintf(folder, sizeof(folder), "%s/state/manager", root) <
+            static_cast<int>(sizeof(folder))) {
+            nbt::storage::guardClear(folder);
+        }
     }
     result = 0;
 done:

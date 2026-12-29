@@ -48,20 +48,21 @@ int nbt_package_peek_arriving(int fd, char app[NBT_ID_MAX + 1], char version[NBT
         return 0;
     }
     const uint32_t manifest = PackageStream::be32(header + 8);
-    if (memcmp(header, "NBTMGR", 6) || !manifest || manifest > NBT_MANIFEST_MAX) {
+    const bool patch = !memcmp(header, "NBTDLT1", 7);
+    if ((!patch && memcmp(header, "NBTMGR", 6)) || !manifest || manifest > NBT_MANIFEST_MAX) {
         return -1;
     }
     const size_t size = manifest < sizeof(text) - 1 ? manifest : sizeof(text) - 1;
-    if (!readAt(fd, text, size, kPackageHeaderSize) || memchr(text, 0, size)) {
+    if (!readAt(fd, text, size, patch ? 16 : kPackageHeaderSize) || memchr(text, 0, size)) {
         return -1;
     }
     text[size] = 0;
     char *p = text;
     const char *id = nbt_field(&p, "app");
-    const char *package = nbt_field(&p, "package");
+    const char *package = patch ? "" : nbt_field(&p, "package");
     const char *number = nbt_field(&p, "version");
-    // A package never is the manager's own: that one comes as a release.
-    if (!package || !nbt_token_valid(id, NBT_ID_MAX, 0) || !strcmp(id, "manager") ||
+    // A package never is the manager's own: that one comes as a release, or as its patch.
+    if (!package || !nbt_token_valid(id, NBT_ID_MAX, 0) || (!patch && !strcmp(id, "manager")) ||
         !nbt_token_valid(number, NBT_VERSION_MAX, NBT_TOKEN_UPPER | NBT_TOKEN_DOT)) {
         return -1;
     }

@@ -15,8 +15,10 @@ with nothing to tap first.
 ## The bundled applications
 
 The release carries them as named components (`docs/manager-release.md`),
-each an ordinary signed package (`apps/selftest/`), signed with the
-**manager key**, not the apps key:
+signed with the **manager key**, not the apps key (`apps/selftest/`). They are
+nearly the same program, so the native one is an ordinary package and the two
+others are patches of its executable (`NBTDLT1`, PROTOCOL.md "Patch updates";
+since 0.59.1, three packages before): the release is 1.7 MB smaller.
 
 | Component | Application | Form |
 | --- | --- | --- |
@@ -31,6 +33,11 @@ each an ordinary signed package (`apps/selftest/`), signed with the
   `release.nbtr`, verified again against the manager key; signer `manager`
   in their profiles (`nbt/signers.h`). A newer release's components replace
   them at the next self test; an unchanged one is kept.
+- A patch is applied to the native program just installed and gives the
+  application's own uncompressed package (`state/manager/bundled.made`),
+  verified and installed as any other; an application already installed is
+  kept without making it again. A component that is a whole package still
+  installs.
 - A release without them reports "not in this release".
 - Their screens are the SDK's UI kit (`sdk/docs/ui.md`) in the manager's
   theme and language: the colour bars, the prompt above them, the touch
@@ -140,14 +147,19 @@ guest since bridge 1.11, so all three check it.
 A missing report is `start fail` ("no report"). The worker adds
 `manager.release` (verified, version), `manager.runner`, `manager.files`
 (the hard disk's files root), `manager.space` (free space), `manager.audio`,
-`manager.plugin`, `manager.shim`, `unit.firmware`, `unit.wifi` and the
-answers `you.screen`, `you.sound`.
+`manager.plugin`, `manager.shim`, on the NBT `manager.screen`,
+`unit.firmware`, `unit.wifi` and the answers `you.screen`, `you.sound`.
 
-`unit.firmware` is the head unit's build (`head-unit-builds.md`): an NBT Evo
-build passes, an original NBT's or an unknown one fails, none readable is
-skipped. `unit.wifi` passes when the unit has Wi-Fi Direct (the detail says
-whether it has CarPlay too) and is skipped when it has none: the phone cannot
-join that car's Wi-Fi.
+`manager.screen` (NBT only, `original-nbt.md`, "Car screen"): `car
+screen in use` passes; `failed: <reason>` fails (this version stays headless
+until `--display-retry` or another version); `turned off` (`--display-disable`)
+is skipped.
+
+`unit.firmware` is the head unit's build (`head-unit-builds.md`): a build of
+the manager's own unit passes (NBT EVO; the NBT for the x86 manager),
+another or an unknown one fails, none readable is skipped. `unit.wifi` passes when the Wi-Fi a phone joins is up with an address as the test runs,
+and is skipped when it is not; the detail names the interface, and whether the unit has
+Wi-Fi Direct and CarPlay.
 
 `manager.plugin` is what the installer asks the launcher on Connect
 (`--plugin-status`, `install-flow.md`): `loaded` passes. This GUI was started
@@ -158,7 +170,8 @@ installer would give wrongly on this car: it fails.
 (`hmi-restart.md`): `loaded` passes; `not in this start; armed for the next`
 and `off after failed starts` fail (without it iDrive gets the controller's
 keys and takes the screen for media sound); `turned off` and `not installed`
-are skipped.
+are skipped, `not on this unit` too (the NBT: no shim, and its release
+carries no test applications: their rows are `not in this release`).
 
 `manager.audio` is how the sound went while the three played, from the
 audio mixer's state file (`audio-mixer.md`): `media, level L, G gaps, Q

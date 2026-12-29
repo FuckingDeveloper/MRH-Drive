@@ -136,7 +136,8 @@ core::Status SlotState::trial() {
 }
 
 core::Status SlotState::confirm(const nbt_process &process, uint64_t nowMs) {
-    if (!valid(state_) || state_.pending != 2 || !nbt_process_healthy(&process, nowMs)) {
+    if (!valid(state_) || state_.pending != 2 ||
+        !nbt_process_healthy_for(&process, nowMs, NBT_MANAGER_CHECK_MS)) {
         return invalid();
     }
     if (state_.active.sequence > state_.highwater) {

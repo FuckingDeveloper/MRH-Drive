@@ -29,6 +29,8 @@
 #define NBT_ZSTD_WINDOW_LOG_MAX 23
 #define NBT_PACKAGE_FORMAT_MAX 2u
 #define NBT_NEWER_MANAGER "needs a newer NBT Manager"
+/* A package of a unit this one runs nothing of. */
+#define NBT_OTHER_UNIT "is for another head unit"
 /* Asset files (NBTMGR2 only; PROTOCOL.md "Assets"): a POSIX ustar archive, one
  * zstd frame after the executable's, extracted next to it in
  * apps/<app>/assets. At most NBT_ASSETS_MAX entries and NBT_ASSETS_SIZE_MAX
@@ -64,6 +66,9 @@ typedef struct {
     uint64_t executable_stored;
     uint64_t assets_size;
     unsigned char assets_hash[32];
+    /* A patch (nbt/package/patch.hpp) whose asset files are the installed
+     * ones: they are in no upload, and stay where they are. */
+    uint8_t assets_kept;
     /* Optional "setting=" lines after sha256 (see nbt/settings.h). */
     nbt_settings settings;
     nbt_bridge_requirement bridge;
@@ -80,9 +85,9 @@ typedef struct {
 int nbt_package_peek_app(int fd, char app[NBT_ID_MAX + 1]);
 /* The same for a package whose file is still being written: the application
  * and version its manifest declares, once the header and the manifest's first
- * lines are there. An NBT Manager release gives "manager" and no version.
- * Only to name what arrives: nothing is checked against a signature or the
- * file's length. Returns 0, or -1 (not there yet, or no package). */
+ * lines are there; of a patch (nbt/package/patch.hpp) too. An NBT Manager release gives "manager"
+ * and no version. Only to name what arrives: nothing is checked against a signature or the file's
+ * length. Returns 0, or -1 (not there yet, or no package). */
 int nbt_package_peek_arriving(int fd, char app[NBT_ID_MAX + 1], char version[NBT_VERSION_MAX + 1]);
 /* fd must be a seekable, regular file. The caller retains ownership of fd. */
 int nbt_package_verify(int fd, int public_key_fd, const char *app_id, const char *compatibility,

@@ -172,7 +172,7 @@ class AppSettingsTests(unittest.TestCase):
         self.assertIn("key0000000000011=fghijklmnopq\n", values)
         self.assertEqual(values, (self.state / "settings").read_text())
         self.assertTrue(command("SETTINGS plain live").startswith("SETTINGS\t0\trestart"))
-        self.assertTrue(command("SETTINGS manager live").startswith("SETTINGS\t7\trestart"))
+        self.assertTrue(command("SETTINGS manager live").startswith("SETTINGS\t10\trestart"))
         for line in ("SETTINGS test unknown", "SETTINGS test live x"):
             self.assertEqual(command(line), "ERR invalid-command")
         # Exercise the largest environment: 12 values plus both paths,
@@ -292,18 +292,32 @@ class AppSettingsTests(unittest.TestCase):
         manager = self.root / "manager"
         log, old, conf = manager / "debug.log", manager / "debug.log.1", manager / "controller.conf"
         self.assertEqual(command("SETTINGS manager"),
-                         "SETTINGS\t7\tdebug_log|Debug log|off|off,on\tinvert|Invert knob|off|off,on"
+                         "SETTINGS\t10\tdebug_log|Debug log|off|off,on\tinvert|Invert knob|off|off,on"
                          "\trelease|Hand back controller|off|off,on"
                          "\tnative_audio|Native audio|interrupt|interrupt,media"
                          "\ttheme|Theme|auto|auto,bmw,mini,supra,orbit"
                          "\tmotion|Animations|on|off,on"
-                         "\tphone_open|Open from phone|on|off,on")
+                         "\thud|HUD / KOMBI|off|off,6wa,6wb,6wb-nbt,j29,g30"
+                         "\thud_layout|6WA|f20|f20,f15,f30"
+                         "\tphone_open|Open from phone|on|off,on"
+                         "\tconnection|Connection|auto|auto,wifi,usb,off")
         # Open from phone: on unless switched off (state/manager/phone-open).
         self.assertEqual(command("SET manager phone_open off"), "OK")
         self.assertEqual((self.root / "state/manager/phone-open").read_text(), "off\n")
         self.assertIn("\tphone_open|Open from phone|off|off,on", command("SETTINGS manager"))
         self.assertEqual(command("SET manager phone_open on"), "OK")
         self.assertIn("\tphone_open|Open from phone|on|off,on", command("SETTINGS manager"))
+        # Connection mode: persisted, defaults to auto (state/manager/phone-connection).
+        for value in ("wifi", "usb", "off", "auto"):
+            self.assertEqual(command(f"SET manager connection {value}"), "OK")
+            self.assertEqual((self.root / "state/manager/phone-connection").read_text(),
+                             value + "\n")
+            self.assertIn(f"\tconnection|Connection|{value}|auto,wifi,usb,off",
+                          command("SETTINGS manager"))
+        self.assertEqual(command("SET manager connection direct"), "ERR settings")
+        (self.root / "state/manager/phone-connection").write_text("bogus\n")
+        self.assertIn("\tconnection|Connection|auto|", command("SETTINGS manager"))
+        self.assertEqual(command("SET manager connection auto"), "OK")
         # The theme: one line in manager/theme; anything else there is Automatic.
         self.assertEqual(command("SET manager theme supra"), "OK")
         self.assertEqual((manager / "theme").read_text(), "supra\n")
@@ -400,7 +414,7 @@ class AppSettingsTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(command("SET manager language " + value), "ERR settings")
         self.assertEqual(language.read_text(), "auto\n")
-        self.assertEqual(command("SETTINGS manager").count("\t"), 8)
+        self.assertEqual(command("SETTINGS manager").count("\t"), 11)
         self.assertNotIn("language", command("SETTINGS manager"))
         self.assertEqual(command("QUIT"), "OK")
 
@@ -421,13 +435,14 @@ class AppSettingsTests(unittest.TestCase):
 
         self.assertEqual(shown(), b"NBT_LANGUAGE=en")
         for number, code in ((1, "de"), (2, "en"), (3, "en"), (4, "es"), (16, "es"),
-                             (5, "it"), (6, "fr"), (15, "fr"), (10, "zh"), (11, "zh"),
-                             (13, "ja"), (255, "en")):
+                             (5, "it"), (6, "fr"), (15, "fr"), (10, "zh-TW"), (11, "zh"),
+                             (13, "ja"), (12, "ko"), (14, "ru"), (17, "pt"), (24, "pt"), (18, "pl"),
+                             (25, "zh-TW"), (28, "cs"), (8, "en"), (255, "en")):
             with self.subTest(idrive=number):
                 self.private("car-language", f"NBTLANG1\nvalue={number}\n")
                 self.assertEqual(shown(), ("NBT_LANGUAGE=" + code).encode())
         self.private("car-language", "NBTLANG1\nvalue=13\n")
-        for code in ("en", "de", "fr", "it", "es", "zh", "ja"):
+        for code in ("en", "de", "fr", "it", "es", "zh", "ja", "cs", "pl", "pt", "ru", "ko", "zh-TW"):
             self.assertEqual(command("SET manager language " + code), "OK")
             self.assertEqual(shown(), ("NBT_LANGUAGE=" + code).encode())
         self.assertEqual(command("SET manager language auto"), "OK")

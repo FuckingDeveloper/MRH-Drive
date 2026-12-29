@@ -3,6 +3,7 @@
 #define NBT_GUI_SCREEN_WINDOW_HPP
 
 #include "nbt/core/status.hpp"
+#include "nbt/display/wal.hpp"
 #include "nbt/gui/frame.hpp"
 #include "nbt/qnx_screen.h"
 
@@ -11,7 +12,17 @@
 #include <stdint.h>
 
 namespace nbt {
+#if NBT_WAL_DISPLAY
+namespace app {
+class KdDeadline;
+class KdWindow;
+} // namespace app
+#endif
 namespace gui {
+
+#if NBT_WAL_DISPLAY
+class GlesMenu;
+#endif
 
 class ScreenWindow {
 public:
@@ -31,7 +42,14 @@ public:
      * shows, and only the manager GUI puts a surface on the panel
      * (display::Placement): setVisible() leaves its Screen visibility alone.
      * `buffers` 2: drawn into one while Screen shows the other (one when
-     * Screen refuses two). */
+     * Screen refuses two).
+     * On a unit without QNX Screen (platform::Unit::screen) it opens no
+     * window: frame() is width x height, post() and setVisible() show nothing
+     * and succeed (headless()). There, on the original NBT, a surface window
+     * without alpha is a KD window on the surface's WAL id instead, the size
+     * of the desktop, scaled as above (screen_window_kd.cpp), unless
+     * manager/display says otherwise (nbt/display/wal.hpp); headless when it
+     * cannot open. */
     core::Status open(int width, int height, int surface = 0, bool alpha = false,
                       int panelWidth = 0, int panelHeight = 0, int density = 1, int buffers = 1);
     /* Shows the frame; `changed`, when given, is the part of it that differs
@@ -49,10 +67,33 @@ public:
         return target_.height;
     }
     bool opened() const {
-        return context_ != NULL;
+#if NBT_WAL_DISPLAY
+        if (kd_) {
+            return true;
+        }
+#endif
+        return context_ != NULL || headless_;
     }
+    /* Open without a window: this unit has no QNX Screen. */
+    bool headless() const {
+        return headless_;
+    }
+#if NBT_WAL_DISPLAY
+    /* The original NBT's volume bar, which has no window of its own there (volume_osd.cpp):
+     * `draw` puts it over each frame the KD window presents, inside `area`, whose pixels are put
+     * back after; frame() never holds it. NULL: none. False without a KD window, or when the
+     * area is not in the frame or finds no memory. */
+    typedef bool (*Overlay)(void *context, Frame &frame);
+    bool setOverlay(Overlay draw, void *context, const Area &area);
+#endif
 
 private:
+    core::Status openHeadless(int width, int height);
+#if NBT_WAL_DISPLAY
+    core::Status openKd(int width, int height, int surface, int density);
+    core::Status postKd(const Area *changed);
+    void closeKd();
+#endif
     core::Status openBuffers(int count);
     void copy(const Area &area, unsigned char *pixels);
 
@@ -67,7 +108,20 @@ private:
     Frame target_; // the window's buffers: their size and stride
     size_t scale_, offsetX_, offsetY_;
     bool visible_;
+    bool headless_;
     int surface_;
+#if NBT_WAL_DISPLAY
+    std::unique_ptr<app::KdWindow> kd_;
+    std::unique_ptr<app::KdDeadline> deadline_;
+    std::unique_ptr<GlesMenu> gles_;
+    bool kdShown_; // a frame shown: manager/display's `trying` removed
+    Overlay overlay_ = NULL;
+    void *overlayContext_ = NULL;
+    Area overlayArea_ = Area();
+    std::unique_ptr<unsigned char[]> overlaySaved_; // the frame's pixels under it
+    size_t overlayBytes_ = 0;
+    void overlayRows(bool save);
+#endif
 };
 
 } // namespace gui

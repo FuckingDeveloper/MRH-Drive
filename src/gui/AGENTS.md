@@ -33,7 +33,7 @@
   Демонстрационные показания оставляй в [симуляторе](../../tools/macos/telemetry_demo.hpp).
 - Правь [исходные каталоги](text/) по ключам [en.txt](text/en.txt).
   Обнови все переводы, включая [ru.txt](text/ru.txt), сохрани параметры формата.
-  Генерируй `text_tables.cpp` и `text_ru.inc` командой `python3 tools/gui_text.py`.
+  Генерируй `text_tables.cpp` и `text_id.hpp` командой `python3 tools/gui_text.py`.
   Проверь результат через `python3 tests/test_gui_text.py` с SDK из [sdk.ref](../../sdk.ref).
 
 ## Перед передачей

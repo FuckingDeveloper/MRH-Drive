@@ -157,6 +157,12 @@ int SlotFs::slotBarrier(nbt_fs *fs, const char *slot) {
     return 0;
 }
 
+bool SlotFs::sameFile(int a, int b) {
+    struct stat first, second;
+    return !fstat(a, &first) && !fstat(b, &second) && first.st_dev == second.st_dev &&
+           first.st_ino == second.st_ino;
+}
+
 int SlotFs::fileMatches(nbt_fs *fs, nbt_fs_path_kind kind, const char *slot, uint64_t length,
                         const unsigned char digest[32], bool executable) {
     unsigned char bytes[8192];

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+#include "nbt/launcher/slot_select.hpp"
 #include "nbt/manager_stage.h"
 #include <openssl/sha.h>
 #include <stdio.h>
@@ -19,6 +20,27 @@ int main(int argc, char **argv) {
         const int staged = nbt_manager_stage_requested(&fs);
         printf("%d\n", staged);
         return staged < 0 ? 1 : 0;
+    }
+    if (!strcmp(argv[2], "select") || !strcmp(argv[2], "select-all")) {
+        /* The launcher's two steps after an approval: the known-good slot is damaged in
+         * between, which only a second look at it (select-all) sees. */
+        nbt::storage::ManagedRoot root(fs);
+        nbt::launcher::SlotStore store(root);
+        nbt_manager_state state;
+        nbt_manager_slot checked;
+        bool trial = false;
+        if (nbt_manager_stage_requested(&fs, &checked) != 1) {
+            return 1;
+        }
+        const char slot[2] = {(char)('0' + checked.slot), 0};
+        if (nbt_fs_unlink(&fs, NBT_FS_MANAGER_SLOT_GUI, "manager", slot)) {
+            return 2;
+        }
+        const bool all = !strcmp(argv[2], "select-all");
+        const bool ok =
+            nbt::launcher::selectSlot(root, store, state, trial, all ? NULL : &checked).ok();
+        printf("%d %d %llu\n", ok, trial, (unsigned long long)state.active.sequence);
+        return 0;
     }
     initial = !strcmp(argv[2], "initial");
     recovery = !strcmp(argv[2], "recovery");

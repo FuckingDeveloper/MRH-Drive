@@ -12,8 +12,11 @@
 #include "nbt/gui/text.hpp"
 #include "nbt/gui/theme.hpp"
 #include "nbt/gui/ui_renderer.hpp"
+#include "nbt/gui/volume_osd.hpp"
 #include "nbt/model/theme.hpp"
+#include "nbt/ui/motion.hpp"
 #include "nbt/ui/qr.hpp"
+#include <lvgl.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -90,6 +93,12 @@ void appMenuSteps(int theme, std::vector<Step> &steps) {
     steps.push_back(Step{"grid with an empty tile", v, false});
     v.appNameTick = 40;
     steps.push_back(Step{"grid label scrolling", v, false});
+    v = menu(theme, kAppsMax + 2);
+    v.appViewSelector = v.appGrid = true;
+    v.appTiles = kAppsMax;
+    v.focus = kAppsMax - 1;
+    steps.push_back(Step{"grid with as many apps as fit", v, false});
+
     v = menu(theme, 18);
     v.appViewSelector = v.appGrid = true;
     v.appTiles = 16;
@@ -623,6 +632,171 @@ void print_digests() {
     }
 }
 
+/* Which levels the volume bar shows (crash-intake #38: twice at every
+ * navigation announcement). */
+static nbt_most_volume volumeAt(uint32_t sequence, int percent, uint64_t ms) {
+    nbt_most_volume v;
+    memset(&v, 0, sizeof(v));
+    v.sequence = sequence;
+    v.percent = percent;
+    v.level_ms = ms;
+    return v;
+}
+
+static void test_volume_intent(void) {
+    const uint64_t wait = VolumeIntent::kSourceMs;
+    /* The knob: no key seen, nothing else changing: shown once the window is over. */
+    VolumeIntent knob;
+    nbt_most_volume v = volumeAt(1, 30, 1000);
+    CHECK(knob.level(v, false) == VolumeIntent::Wait && knob.waiting());
+    CHECK(knob.wakeMs(1000) == wait && knob.poll(v, 1000 + wait - 1) == VolumeIntent::Wait);
+    v = volumeAt(2, 31, 1080); /* a second step inside the window: the same deadline */
+    CHECK(knob.level(v, false) == VolumeIntent::Wait && knob.wakeMs(1080) == wait - 80);
+    CHECK(knob.poll(v, 1000 + wait) == VolumeIntent::Show && knob.percent() == 31);
+    CHECK(!knob.waiting() && !knob.wakeMs(2000));
+    v = volumeAt(3, 32, 1300); /* the bar up: the next steps at once */
+    CHECK(knob.level(v, true) == VolumeIntent::Show && knob.percent() == 32);
+
+    /* A steering-wheel key: at once, its status before or after the level. */
+    VolumeIntent key;
+    v = volumeAt(1, 40, 2006);
+    v.key_ms = 2000;
+    CHECK(key.level(v, false) == VolumeIntent::Show && !key.waiting());
+    v = volumeAt(2, 41, 5000);
+    v.key_ms = 2000; /* too long ago */
+    CHECK(key.level(v, false) == VolumeIntent::Wait);
+    v.key_ms = 5004;
+    CHECK(key.poll(v, 5010) == VolumeIntent::Show && key.percent() == 41);
+    v = volumeAt(3, 41, 5100);
+    v.key_ms = 5090;
+    v.resend = 1; /* at its maximum: the key, the bar */
+    CHECK(key.level(v, false) == VolumeIntent::Show);
+
+    /* An announcement: the prompt's floor (another source), then back. */
+    VolumeIntent prompt;
+    v = volumeAt(1, 25, 7000);
+    v.other_source = 1;
+    CHECK(prompt.level(v, false) == VolumeIntent::Ignore && !prompt.waiting());
+    v = volumeAt(2, 20, 12000);
+    v.other_source = 1;
+    CHECK(prompt.level(v, false) == VolumeIntent::Ignore);
+    v = volumeAt(3, 20, 13000);
+    v.resend = 1; /* the same level resent */
+    CHECK(prompt.level(v, false) == VolumeIntent::Ignore);
+    CHECK(prompt.level(v, true) == VolumeIntent::Ignore);
+
+    /* The same floor (an application's sound, a prompt): the audio connections
+     * change ~70 ms after the level, or just before it. */
+    VolumeIntent table;
+    v = volumeAt(1, 18, 20000);
+    CHECK(table.level(v, false) == VolumeIntent::Wait);
+    CHECK(table.poll(v, 20050) == VolumeIntent::Wait);
+    v.source_ms = 20070;
+    CHECK(table.poll(v, 20070) == VolumeIntent::Ignore && !table.waiting());
+    CHECK(table.poll(v, 20400) == VolumeIntent::Wait); /* nothing waits */
+    v = volumeAt(2, 22, 30000);
+    v.source_ms = 30000 - wait;
+    CHECK(table.level(v, false) == VolumeIntent::Wait);
+    CHECK(table.poll(v, 30000) == VolumeIntent::Ignore);
+    v = volumeAt(3, 23, 31000);
+    v.source_ms = 30000 - wait - 1; /* older than the window: the knob */
+    CHECK(table.level(v, false) == VolumeIntent::Wait);
+    CHECK(table.poll(v, 31000 + wait) == VolumeIntent::Show && table.percent() == 23);
+}
+
+#if NBT_WAL_DISPLAY
+/* The original NBT's bar, blended over the menu's own pixels (volume_osd_wal.cpp): nothing
+ * outside it changes, nothing at all when it does not show, the fourth byte kept. */
+static void test_pill_blend(void) {
+    VolumePill pill;
+    CHECK(pill.draw(40, 0, 2));
+    std::vector<unsigned char> pixels(640 * 200 * 4, 0x40);
+    Frame frame = {pixels.data(), pixels.size(), 640, 200, 640 * 4};
+    CHECK(pill.blend(frame, 20, 30, 0));
+    CHECK(std::vector<unsigned char>(pixels.size(), 0x40) == pixels);
+    CHECK(pill.blend(frame, 20, 30, 256));
+    size_t changed = 0, outside = 0;
+    for (size_t y = 0; y < frame.height; ++y) {
+        for (size_t x = 0; x < frame.width; ++x) {
+            const unsigned char *p = &pixels[y * frame.stride + x * 4];
+            const bool in = x >= 20 && x < 20 + pill.width() && y >= 30 && y < 30 + pill.height();
+            const bool differs = p[0] != 0x40 || p[1] != 0x40 || p[2] != 0x40;
+            changed += in && differs;
+            outside += !in && differs;
+            CHECK(p[3] == 0x40);
+        }
+    }
+    CHECK(changed > pill.width() * pill.height() / 2 && outside == 0);
+    CHECK(!pill.blend(frame, 640 - pill.width() + 1, 0, 256));
+}
+#endif
+
+// Whether a label under `parent` was cut to its width.
+static bool cut(lv_obj_t *parent) {
+    for (uint32_t i = 0; i < lv_obj_get_child_count(parent); ++i) {
+        lv_obj_t *child = lv_obj_get_child(parent, static_cast<int32_t>(i));
+        if (lv_obj_check_type(child, &lv_label_class) && strstr(lv_label_get_text(child), "...")) {
+            fprintf(stderr, "cut: %s\n", lv_label_get_text(child));
+            return true;
+        }
+        if (cut(child)) {
+            return true;
+        }
+    }
+    return false;
+}
+/* The install card's buttons and the application page's hint show whole in
+ * every language (Japanese "Install" and the Italian hint were cut). */
+static void test_nothing_is_cut() {
+    for (int language = 0; language < static_cast<int>(nbt::model::kLanguageCount); ++language) {
+        setCurrentLanguage(static_cast<nbt::model::Language>(language));
+        std::vector<Step> all;
+        installSteps(0, all);
+        UiView card = all[0].view;
+        snprintf(card.items[0], sizeof(card.items[0]), "%s", text(T_CANCEL));
+        snprintf(card.items[1], sizeof(card.items[1]), "%s", text(T_INSTALL));
+        card.installVersion[0] = 0;
+        std::vector<Step> apps;
+        appMenuSteps(0, apps);
+        UiView page = apps[0].view;
+        snprintf(page.items[0], sizeof(page.items[0]), "media-player");
+        snprintf(page.lines[0], sizeof(page.lines[0]), "media-player · %s", text(T_RUNNING));
+        snprintf(page.appControls, sizeof(page.appControls), "%s", text(T_APP_HOLD_HINT));
+        const UiView *const views[] = {&card, &page};
+        for (const UiView *view : views) {
+            std::vector<unsigned char> pixels(1440 * 540 * 4);
+            Frame frame = {pixels.data(), pixels.size(), 1440, 540, 1440 * 4};
+            UiRenderer renderer;
+            UiRenderer::invalidate();
+            Area whole = Area();
+            CHECK(renderer.render(*view, NULL, frame, &whole).ok());
+            CHECK(!cut(lv_screen_active()));
+        }
+    }
+    setCurrentLanguage(nbt::model::LangEn);
+}
+
+/* A message over the menu wraps: its box had one line and cut the rest. */
+static void test_message_shown_whole() {
+    std::vector<unsigned char> pixels(1440 * 540 * 4);
+    Frame frame = {pixels.data(), pixels.size(), 1440, 540, 1440 * 4};
+    UiRenderer renderer;
+    for (int language = 0; language < static_cast<int>(nbt::model::kLanguageCount); ++language) {
+        setCurrentLanguage(static_cast<nbt::model::Language>(language));
+        UiView v = menu(0, 4);
+        v.modal.shown = 1;
+        snprintf(v.modal.title, sizeof(v.modal.title), "NBT App Manager");
+        textf(v.modal.text, sizeof(v.modal.text), T_APPS_HIDDEN, "12");
+        snprintf(v.modal.items[0], sizeof(v.modal.items[0]), "%s", text(T_OK));
+        v.modal.itemCount = 1;
+        UiRenderer::invalidate();
+        Area whole = Area();
+        CHECK(renderer.render(v, NULL, frame, &whole).ok());
+        CHECK(!cut(lv_screen_active()));
+    }
+    setCurrentLanguage(nbt::model::LangEn);
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "--digests")) {
         print_digests();
@@ -642,6 +816,18 @@ int main(int argc, char **argv) {
     CHECK(!setenv("NBT_FAKE_SCREEN_ONE_BUFFER", "1", 1)); // Screen refuses two: one, as before
     test_window(2, 0, 0, 640, 240);
     CHECK(!unsetenv("NBT_FAKE_SCREEN_ONE_BUFFER"));
+    VolumeOsd osd;
+    osd.onVolume(40, 1000);
+    nbt::ui::set_motion(false);
+    CHECK(osd.level(1010) == 256u && osd.level(2400) == 0u);
+    nbt::ui::set_motion(true);
+    CHECK(osd.level(1010) < 256u && osd.level(2410) > 0u);
+#endif
+    test_nothing_is_cut();
+    test_message_shown_whole();
+    test_volume_intent();
+#if NBT_WAL_DISPLAY
+    test_pill_blend();
 #endif
     puts("redraw-test: OK");
     return 0;

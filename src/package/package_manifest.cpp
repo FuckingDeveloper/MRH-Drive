@@ -5,6 +5,7 @@
 
 #include "nbt/model/bridge.hpp"
 #include "nbt/package/manifest_scanner.hpp"
+#include "nbt/platform/unit.hpp"
 #include "nbt/sdk/settings.hpp"
 #include "nbt/settings.h"
 #include "nbt/util.h"
@@ -80,12 +81,7 @@ bool parseAssets(char **p, nbt_package *out) {
 
 } // namespace
 
-core::Status readPackageHead(int fd, const struct stat &st, unsigned char *header,
-                             PackageHead *head) {
-    if (lseek(fd, 0, SEEK_SET) < 0 ||
-        !PackageStream::readExact(fd, core::Span<uint8_t>(header, kPackageHeaderSize)).ok()) {
-        return failure("invalid package file");
-    }
+core::Status parsePackageHead(const unsigned char header[kPackageHeaderSize], PackageHead *head) {
     if (memcmp(header, "NBTMGR", 6) || header[7] != '\n' || header[6] < '1' || header[6] > '9') {
         return failure("unknown package format");
     }
@@ -97,13 +93,27 @@ core::Status readPackageHead(int fd, const struct stat &st, unsigned char *heade
     head->storedSize = PackageStream::be64(header + 16);
     if (!head->manifestSize || head->manifestSize > NBT_MANIFEST_MAX ||
         PackageStream::be32(header + 12) != NBT_SIGNATURE_SIZE ||
-        head->storedSize < (head->format == 1 ? 52u : 1u) || head->storedSize > NBT_PAYLOAD_MAX ||
-        st.st_size < 0 ||
-        static_cast<uint64_t>(st.st_size) !=
-            kPackageHeaderSize + head->manifestSize + NBT_SIGNATURE_SIZE + head->storedSize) {
+        head->storedSize < (head->format == 1 ? 52u : 1u) || head->storedSize > NBT_PAYLOAD_MAX) {
         return failure("invalid package lengths");
     }
     return core::Status();
+}
+
+core::Status readPackageHead(int fd, const struct stat &st, unsigned char *header,
+                             PackageHead *head) {
+    if (lseek(fd, 0, SEEK_SET) < 0 ||
+        !PackageStream::readExact(fd, core::Span<uint8_t>(header, kPackageHeaderSize)).ok()) {
+        return failure("invalid package file");
+    }
+    const core::Status parsed = parsePackageHead(header, head);
+    if (!parsed.ok()) {
+        return parsed;
+    }
+    return st.st_size < 0 ||
+                   static_cast<uint64_t>(st.st_size) != kPackageHeaderSize + head->manifestSize +
+                                                            NBT_SIGNATURE_SIZE + head->storedSize
+               ? failure("invalid package lengths")
+               : core::Status();
 }
 
 core::Result<nbt_package> parsePackageManifest(char *manifest, const PackageHead &head) {
@@ -134,8 +144,11 @@ core::Result<nbt_package> parsePackageManifest(char *manifest, const PackageHead
         return core::Result<nbt_package>::failure(failure("invalid manifest"));
     }
     s = nbt_field(&p, "platform");
-    if (!s || strcmp(s, "qnx6.5-armv7le")) {
-        return core::Result<nbt_package>::failure(failure("invalid manifest"));
+    const char *also = platform::unit().alsoPlatform;
+    const bool foreign = s && also && !strcmp(s, also);
+    if (!s || (!foreign && strcmp(s, platform::unit().platform))) {
+        return core::Result<nbt_package>::failure(
+            failure(platform::unitOf(s) ? "this application " NBT_OTHER_UNIT : "invalid manifest"));
     }
     s = nbt_field(&p, "compat");
     if (!nbt_token_valid(s, NBT_ID_MAX, NBT_TOKEN_DOT)) {
@@ -171,6 +184,9 @@ core::Result<nbt_package> parsePackageManifest(char *manifest, const PackageHead
     }
     if (nbt_bridge_requirement_parse(&p, "", &out.bridge)) {
         return core::Result<nbt_package>::failure(failure("invalid manifest"));
+    }
+    if (foreign && !nbt_bridge_cap_has(out.bridge.uses, "runner")) {
+        return core::Result<nbt_package>::failure(failure("this application " NBT_OTHER_UNIT));
     }
     while (*p && nextIs(p, "setting")) {
         s = nbt_field(&p, "setting");

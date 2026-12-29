@@ -1,0 +1,3 @@
+# Tests that may be skipped when a release's tests run (tools/run_tests.py --release): any other
+# skipped test fails that run. None today: CI builds and installs what every test needs.
+# <module>.<Class>.<test>: <why it cannot run in CI>

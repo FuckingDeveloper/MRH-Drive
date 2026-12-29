@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "nbt/gui/menu_keys.hpp"
+#include "nbt/gui/app_icons.hpp"
+#include "nbt/gui/setup_ui.hpp"
 #include "nbt/gui/view_builder.hpp"
 
 #include <string.h>
@@ -25,7 +27,7 @@ void advanceHold(UiController &ui, uint64_t nowMs) {
     ui.faultStop = 0;
     ui.queued = R_STOP;
     ui.message[0] = 0; // its row says "stopping"; stopNote marks a stop from the menu
-    textf(ui.stopNote, sizeof(ui.stopNote), T_STOPPING_APP, ui.target);
+    textf(ui.stopNote, sizeof(ui.stopNote), T_STOPPING_APP, appDisplayName(ui.target));
 }
 
 namespace {
@@ -70,14 +72,15 @@ void menuDialog(const UiController &ui, UiView &v) {
         textf(v.modal.title, sizeof(v.modal.title), T_UPDATING_MANAGER);
         textf(v.modal.text, sizeof(v.modal.text), T_CHECKING_MANAGER, ui.version);
         v.modal.progress =
-            spent >= kAppHealthMs ? 99 : static_cast<int>(spent * 100u / kAppHealthMs);
-    } else if (ui.holding && (!ui.appMenu.enabled() || ui.holdKey == KeyOption) &&
-               ui.holdIndex < ui.appCount && ui.runs(ui.holdIndex) && ui.clockMs >= ui.holdMs &&
+            spent >= kTrialCheckMs ? 99 : static_cast<int>(spent * 100u / kTrialCheckMs);
+    } else if (ui.holding && !ui.appMenu.enabled() && ui.holdIndex < ui.appCount &&
+               ui.runs(ui.holdIndex) && ui.clockMs >= ui.holdMs &&
                ui.clockMs - ui.holdMs >= kHoldShowMs) {
         // Holding stops a running application (ui_input.cpp); nothing to show otherwise.
         const uint64_t held = ui.clockMs - ui.holdMs;
         v.modal.shown = 1;
-        textf(v.modal.title, sizeof(v.modal.title), T_STOP_APP, ui.apps[ui.holdIndex]);
+        textf(v.modal.title, sizeof(v.modal.title), T_STOP_APP,
+              appDisplayName(ui.apps[ui.holdIndex]));
         textf(v.modal.text, sizeof(v.modal.text), T_KEEP_HOLDING);
         v.modal.progress = held >= kHoldMs ? 100 : static_cast<int>(held * 100u / kHoldMs);
     } else if (note) {
@@ -108,6 +111,30 @@ int optionKey(UiController &ui) {
     const size_t app = ui.appMenu.appAt(ui.focus, ui.appCount);
     strcpy(ui.settingsApp, app < ui.appCount ? ui.apps[app] : "manager");
     ui.queued = R_SETTINGS;
+    return 1;
+}
+
+int UiController::release(Key key) {
+    if (!holding || key != holdKey) {
+        return 0;
+    }
+    advanceHold(*this, clockMs);
+    if (!holding) {
+        return 1;
+    }
+    holding = 0;
+    if (holdFired || screen != Apps || holdIndex >= appCount || inputBusy()) {
+        return 0;
+    }
+    if (key == KeyOption) {
+        return optionKey(*this);
+    }
+    strcpy(target, apps[holdIndex]);
+    queued = R_START;
+    message[0] = 0; // its row says "starting", then the wait does (shortcut_launch.cpp)
+    strcpy(launching, target);
+    launchMs = clockMs;
+    launchSinceMs = clockMs + kLaunchShowMs;
     return 1;
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
-/* The GUI session and the touch screen: routed to the manager or the visible
- * app that requested touch, given back to iDrive otherwise
+/* The GUI session and the touch screen: the manager's own while its screen or
+ * an application is on the panel, passed on to an application that requested
+ * touch, given back to iDrive otherwise
  * (include/nbt/gui/touch_input.hpp, docs/controller-input.md). */
 #include "nbt/display/layer_manager.hpp"
 #include "nbt/gui/gui_session.hpp"
@@ -10,8 +11,8 @@
 
 #include "nbt/touch/input.hpp"
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
-#include <sys/socket.h>
 
 namespace nbt {
 namespace gui {
@@ -30,16 +31,39 @@ uint16_t touchPort() {
 
 } // namespace
 
-void GuiSession::endTouch() {
+/* The shown application's touch ends; iDrive gets none meanwhile (endTouch). */
+void GuiSession::endAppTouch() {
     if (touchApp_.valid()) {
         forwardTouch(TouchSample());
         touchApp_.reset();
     }
     touchTarget_[0] = 0;
     touchResetPending_ = false;
-    if (touchSocket_.own(false)) {
-        nbt_logf("touch: back with iDrive");
+}
+
+/* The application on the panel (ui_.target) gets the touches: its channel is
+ * tried from now on (connectAppTouch). */
+void GuiSession::beginAppTouch() {
+    snprintf(touchTarget_, sizeof(touchTarget_), "%s", ui_.target);
+    touchSinceMs_ = touchConnectMs_ = nowMs_;
+    connectAppTouch();
+}
+
+void GuiSession::endTouch() {
+    endAppTouch();
+    (void)touchSocket_.own(false);
+    setTouchOwner(TouchIdrive);
+}
+
+void GuiSession::setTouchOwner(TouchOwner owner) {
+    if (owner == touchOwner_) {
+        return;
     }
+    touchOwner_ = owner;
+    nbt_logf(owner == TouchIdrive    ? "touch: back with iDrive"
+             : owner == TouchManager ? "touch: taken while the manager is shown"
+             : owner == TouchApp     ? "touch: taken for the shown application"
+                                     : "touch: kept from iDrive");
     touchFrames_ = TouchFrames();
     touchTracker_.reset();
 }
@@ -60,11 +84,10 @@ void GuiSession::forwardTouch(const TouchSample &sample) {
         touchResetPending_ = true;
         return;
     }
-    const ssize_t n = send(touchApp_.get(), bytes, size, MSG_DONTWAIT);
-    touchResetPending_ = n < 0;
-    if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != ENOBUFS && errno != EINTR) {
-        touchApp_.reset();
-        touchSocket_.own(false);
+    touchResetPending_ = !process::sendTouch(touchApp_.get(), bytes, size);
+    if (touchResetPending_ && errno != EAGAIN && errno != EWOULDBLOCK && errno != ENOBUFS &&
+        errno != EINTR) {
+        touchApp_.reset(); // its end is gone: the touches stay kept from iDrive
     }
 }
 
@@ -81,23 +104,31 @@ void GuiSession::connectAppTouch() {
     touchResetPending_ = touchApp_.valid();
 }
 
+/* iDrive works on, unseen, under an application: a finger that reached it there
+ * left the application for iDrive's menu (Snes9x on NBT EVO, 0.55.0). So the
+ * port is taken for every application, from its start until iDrive has the
+ * screen; one without a touch channel has its touches dropped. The manager
+ * takes the port only once it is on the panel (Android Auto may be there), and
+ * keeps it while its screen and the application's are swapped. */
 void GuiSession::serviceTouch() {
     const bool mine = !hidden_ && panel_.onPanel(display::kManagerSurface);
+    const bool covered =
+        panel_.active(display::kAppSurface) ||
+        (touchSocket_.owned() && !hidden_ && panel_.active(display::kManagerSurface));
     connectAppTouch();
     const size_t panelWidth = screen_.targetWidth(), panelHeight = screen_.targetHeight();
     const Frame &frame = screen_.frame();
     touchSocket_.setPort(touchPort());
     const bool app = touchApp_.valid() && panel_.onPanel(display::kAppSurface);
-    if (touchSocket_.own((mine || app) && panelWidth && panelHeight && frame.height)) {
-        nbt_logf(!touchSocket_.owned() ? "touch: back with iDrive"
-                 : app                 ? "touch: taken for the shown application"
-                                       : "touch: taken while the manager is shown");
-        touchFrames_ = TouchFrames();
-        touchTracker_.reset();
-    }
+    (void)touchSocket_.own((mine || covered) && panelWidth && panelHeight && frame.height);
+    setTouchOwner(!touchSocket_.owned() ? TouchIdrive
+                  : mine                ? TouchManager
+                  : app                 ? TouchApp
+                                        : TouchKept);
     if (!touchSocket_.owned()) {
         return;
     }
+    touchSocket_.keepOnly(touchOwner_ == TouchKept);
     // A row's height on the panel per step; a tap forgives a twentieth of the
     // panel's height; a quarter of its width to the right is BACK.
     touchTracker_.configure(
@@ -113,16 +144,45 @@ void GuiSession::serviceTouch() {
         const int count = touchFrames_.feed(datagram, size, samples, 4);
         for (int i = 0; i < count; ++i) {
             if (mine) {
-                const auto gesture =
-                    touchTracker_.feed(samples[i], nowMs_, ui_.screen == Apps ? kHoldMs : 0);
+                const bool wasHolding = ui_.holding && ui_.holdKey == KeySelect;
+                const TouchGesture gesture = touchTracker_.feed(
+                    samples[i], nowMs_,
+                    ui_.screen == Apps && ui_.appMenu.canPick(ui_.appCount) ? kHoldMs : 0);
+                if (wasHolding && gesture.kind != TouchGesture::None) {
+                    ui_.holding = 0;
+                }
                 if (touchTracker_.touching() && ui_.appMenu.wake()) {
                     touchTracker_.ignoreUntilUp();
                     deadlineMs_ = nowMs_ + kIdleMs;
                 } else {
                     applyTouch(gesture);
                 }
-            } else if (touchApp_.valid() && !touchResetPending_) {
+            } else if (app && touchApp_.valid() && !touchResetPending_) {
                 forwardTouch(samples[i]);
+            }
+        }
+    }
+    if (mine) {
+        int hx = 0, hy = 0;
+        uint64_t elapsed = 0;
+        const bool canHold = ui_.screen == Apps && ui_.appCount >= 2 && !ui_.appMenu.picked() &&
+                             !ui_.inputBusy() && !ui_.stopping;
+        const TouchGesture held = touchTracker_.poll(nowMs_, canHold ? kHoldMs : 0);
+        if (held.kind == TouchGesture::Hold) {
+            ui_.holding = 0;
+            applyTouch(held);
+        } else if (canHold && touchTracker_.holding(hx, hy, nowMs_, elapsed) &&
+                   elapsed >= kHoldLineMs) {
+            const int item = UiRenderer::itemAt(
+                static_cast<int>(static_cast<size_t>(hx) * frame.width / panelWidth),
+                static_cast<int>(static_cast<size_t>(hy) * frame.height / panelHeight));
+            if (item >= 0 && static_cast<size_t>(item) < ui_.appCount && !ui_.holding) {
+                ui_.focus = static_cast<size_t>(item);
+                ui_.holding = 1;
+                ui_.holdKey = KeySelect;
+                ui_.holdIndex = ui_.appMenu.appAt(ui_.focus, ui_.appCount);
+                ui_.holdMs = nowMs_ >= elapsed ? nowMs_ - elapsed : nowMs_;
+                ui_.holdFired = 0;
             }
         }
     }
@@ -139,7 +199,9 @@ void GuiSession::applyTouch(const TouchGesture &gesture) {
         return;
     }
     if (gesture.kind == TouchGesture::Step) {
-        const Key key = gesture.steps > 0 ? KeyDown : KeyUp;
+        const bool flipped = (ui_.screen == Review && !ui_.inBatch()) ||
+                             (ui_.screen == Result && ui_.resultCanLaunch());
+        const Key key = (gesture.steps > 0) != flipped ? KeyDown : KeyUp;
         for (int i = gesture.steps > 0 ? gesture.steps : -gesture.steps; i > 0; --i) {
             ui_.press(key);
         }
@@ -149,25 +211,55 @@ void GuiSession::applyTouch(const TouchGesture &gesture) {
     if (!ui_.view(now).ok()) {
         return;
     }
-    if (now.modal.shown) { // a dialog: a tap anywhere is its one answer
-        if (gesture.kind == TouchGesture::Tap && now.modal.itemCount) {
-            nbt_logf("touch: tap, the dialog's answer");
-            ui_.press(KeySelect);
-            ui_.release(KeySelect);
+    const Frame &frame = screen_.frame();
+    const int fx =
+        static_cast<int>(static_cast<size_t>(gesture.x) * frame.width / screen_.targetWidth());
+    const int fy =
+        static_cast<int>(static_cast<size_t>(gesture.y) * frame.height / screen_.targetHeight());
+    if (now.modal.shown || now.confirmCard) {
+        if (gesture.kind != TouchGesture::Tap) {
+            return;
+        }
+        size_t idx = 0;
+        const UiRenderer::DialogHit dh = UiRenderer::dialogAt(fx, fy, idx);
+        if (dh == UiRenderer::DialogOutside) {
+            nbt_logf("touch: tap outside dialog, back");
+            ui_.press(KeyBack);
+            return;
+        }
+        if (dh == UiRenderer::DialogItem) {
+            const size_t limit = now.modal.shown ? now.modal.itemCount : now.itemCount;
+            if (idx < limit) {
+                for (size_t turns = 0; turns < kItems; ++turns) {
+                    const size_t cur = now.modal.shown ? now.modal.focus : now.focus;
+                    if (cur == idx) {
+                        break;
+                    }
+                    ui_.press(cur < idx ? KeyDown : KeyUp);
+                    if (!ui_.view(now).ok()) {
+                        return;
+                    }
+                }
+                nbt_logf("touch: tap, dialog item %u", static_cast<unsigned>(idx + 1));
+                ui_.press(KeySelect);
+                ui_.release(KeySelect);
+            }
         }
         return;
     }
-    const Frame &frame = screen_.frame();
-    const int x =
-        static_cast<int>(static_cast<size_t>(gesture.x) * frame.width / screen_.targetWidth());
-    const int y =
-        static_cast<int>(static_cast<size_t>(gesture.y) * frame.height / screen_.targetHeight());
-    if (gesture.kind == TouchGesture::Tap && UiRenderer::backAt(x, y)) {
+    if (gesture.kind == TouchGesture::Tap && UiRenderer::backAt(fx, fy)) {
         ui_.press(KeyBack);
         return;
     }
-    const int item = UiRenderer::itemAt(x, y);
+    const int item = UiRenderer::itemAt(fx, fy);
     if (item < 0) {
+        if (gesture.kind == TouchGesture::Tap && ui_.screen == Apps && !ui_.appMenu.picked() &&
+            ui_.focus < ui_.appCount &&
+            UiRenderer::inAppsStatusBand(fx, fy, static_cast<int>(frame.height))) {
+            nbt_logf("touch: tap, status bar option");
+            ui_.press(KeyOption);
+            ui_.release(KeyOption);
+        }
         return;
     }
     if (ui_.screen == Apps &&

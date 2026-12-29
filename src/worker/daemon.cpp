@@ -13,6 +13,7 @@
 #include "nbt/log.h"
 #include "nbt/log/head_unit.hpp"
 #include "nbt/manager_store.h"
+#include "nbt/platform/unit.hpp"
 #include "nbt/process/runner_path.hpp"
 #include "nbt/process/sandbox_limits.hpp"
 #include "nbt/transaction.h"
@@ -60,14 +61,21 @@ core::Status Daemon::initialize(const char *root, const char *self) {
     if (!status.ok()) {
         return status;
     }
-    if (!web_.initialize().ok()) {
-        return core::Status::error(EIO, "phone API initialization failed");
+    // First: what fails from here on is in the debug log, not only the exit status.
+    const bool logging = nbt_log_open(root_.legacy(), "worker") > 0;
+    if (logging) {
+        nbt_logf("start");
     }
+    // Phones are not the manager: without their folders it opens all the same
+    // (NBTFoundry/manager#18) and tries again while it runs.
+    startPhones(0);
     // Before any thread: verification and copies run on the worker's job.
     if (!crypto::initializeThreads() || !worker_.initializeJobs()) {
         return core::Status::error(ENOMEM, "worker job setup failed");
     }
-    wfdJob_.initialize();
+    if (platform::unit().phoneGroup) { // its MOST client: none for an access point
+        wfdJob_.initialize();
+    }
     (void)web_.startUsb(); // both transports whenever their hardware and ownership allow
     // No manager lock of its own: the launcher, the worker's only parent,
     // holds the manager operation lock for the worker's whole life (setup,
@@ -79,10 +87,6 @@ core::Status Daemon::initialize(const char *root, const char *self) {
     (void)nbt_app_host_set_self(self, NULL);
 #endif
     process::setRunnerBeside(self); // the health check of a runner application
-    const bool logging = nbt_log_open(root_.legacy(), "worker") > 0;
-    if (logging) {
-        nbt_logf("start");
-    }
     clearLeftovers(root_.legacy());
     if (logging) {
         logStorage(root);
@@ -116,15 +120,46 @@ core::Status Daemon::command(char *line, uint64_t nowMs) {
     return dispatcher_.dispatch(line, nowMs);
 }
 
+void Daemon::startPhones(uint64_t nowMs) {
+    if (web_.ready() || nowMs < nextPhonesMs_) {
+        return;
+    }
+    nextPhonesMs_ = nowMs + 10000;
+    const core::Status status = web_.initialize();
+    if (status.ok()) {
+        if (phonesError_) {
+            nbt_logf("phones: available again");
+            (void)web_.startUsb();
+        }
+        phonesError_ = 0;
+    } else if (status.code() != phonesError_) {
+        phonesError_ = status.code();
+        nbt_logf("phones: unavailable, %s cannot be used (errno %d); the manager runs without "
+                 "phones and tries again",
+                 status.message(), status.code());
+    }
+}
+
+/* A reply that waited (SESSION, SETUP, SELFTEST PREPARE), as any command's: its
+ * handler's failure is answered, only the channel's ends the worker. */
+core::Status Daemon::pendingReply(uint64_t nowMs) {
+    const unsigned before = control_.replies();
+    const core::Status status = dispatcher_.poll(nowMs);
+    return control_.answerFailure(status, "(pending reply)", before, dispatcher_.replyPending());
+}
+
 int Daemon::run() {
     int result = 1;
+    core::Status ended; // what ended the loop, when not the GUI
     uint64_t nextListen = 0, nextAlso = 0, nextHandover = 0;
     bool autostartWaits = false; // handed over during an update: started once it ends
     while (!control_.quitting()) {
         core::Result<uint64_t> now = core::monotonicMs();
         if (!now.get()) {
+            ended = now.status();
             break;
         }
+        startPhones(now.value());
         worker_.poll(now.value());
         wfdJob_.poll(now.value());
         // This boot's automatic starts, and App shortcuts, handed over while
@@ -149,20 +184,27 @@ int Daemon::run() {
                 (void)shortcutDispatch(root_.legacy(), static_cast<unsigned>(slot - '0'));
             }
         }
-        phoneGroup_.poll(now.value(), "wfd0",
-                         !dispatcher_.replyPending() && worker_.state().state == State::Idle);
+        const platform::Unit &unit = platform::unit();
+        if (unit.phoneGroup) {
+            phoneGroup_.poll(now.value(), unit.phoneWifi,
+                             web_.wifiAllowed(now.value()) && !dispatcher_.replyPending() &&
+                                 worker_.state().state == State::Idle);
+        }
         // Not while SESSION waits for Wi-Fi Direct: it listens on its own interface after.
-        if (!web_.listeningOn("wfd0") && !dispatcher_.replyPending() && now.value() >= nextListen) {
+        if (web_.wifiAllowed(now.value()) && !web_.listeningOn(unit.phoneWifi) &&
+            !dispatcher_.replyPending() && now.value() >= nextListen) {
             if (web_.listening()) {
-                (void)web_.listenAlso("wfd0", 8080);
+                (void)web_.listenAlso(unit.phoneWifi, 8080);
             } else {
-                (void)web_.listen("wfd0", 8080);
+                (void)web_.listen(unit.phoneWifi, 8080);
             }
             nextListen = now.value() + 1000;
         }
         // The CarPlay hotspot too, once up: a phone wireless projection keeps on it.
-        if (!web_.listeningOn("uap0") && !dispatcher_.replyPending() && now.value() >= nextAlso) {
-            (void)web_.listenAlso("uap0", 8080);
+        if (unit.phoneWifiAlso && web_.wifiAllowed(now.value()) &&
+            !web_.listeningOn(unit.phoneWifiAlso) && !dispatcher_.replyPending() &&
+            now.value() >= nextAlso) {
+            (void)web_.listenAlso(unit.phoneWifiAlso, 8080);
             nextAlso = now.value() + 1000;
         }
         logChanges();
@@ -181,32 +223,46 @@ int Daemon::run() {
             if (errno == EINTR) {
                 continue;
             }
+            ended = core::Status::fromErrno("waiting for requests failed");
             break;
         }
         now = core::monotonicMs();
         if (!now.get()) {
+            ended = now.status();
             break;
         }
         if (wfdJob_.fd() >= 0 && FD_ISSET(wfdJob_.fd(), &readers)) {
             wfdJob_.poll(now.value());
         }
         // A pending SESSION reply, then the commands that waited for it.
-        if (dispatcher_.replyPending() &&
-            (!dispatcher_.poll(now.value()).ok() ||
-             (!dispatcher_.replyPending() && !control_.process(*this, now.value()).ok()))) {
-            break;
+        if (dispatcher_.replyPending()) {
+            ended = pendingReply(now.value());
+            if (ended.ok() && !dispatcher_.replyPending()) {
+                ended = control_.process(*this, now.value());
+            }
+            if (!ended.ok()) {
+                break;
+            }
         }
         web_.pollUsb(now.value()); // invalidate a detached proposal before a local Yes
-        if (FD_ISSET(controlOwner_.get(), &readers) && !control_.read(*this, now.value()).ok()) {
-            break;
+        if (FD_ISSET(controlOwner_.get(), &readers)) {
+            ended = control_.read(*this, now.value());
+            if (!ended.ok()) {
+                break;
+            }
         }
         web_.handle(worker_, &readers, &writers, now.value());
         logChanges();
     }
-    if (control_.quitting()) {
+    // The GUI closing its end is how every session ends (it never sends QUIT):
+    // status 0. Anything else is a failure, and the log names it.
+    if (control_.quitting() || control_.closed()) {
         result = 0;
+        nbt_logf("exit (%s)", control_.quitting() ? "quit" : "control channel closed");
+    } else {
+        nbt_logf("exit (failed: %s, errno %d), status 1", ended.message(), ended.code());
+        fprintf(stderr, "nbt-managerd: %s (%s)\n", ended.message(), strerror(ended.code()));
     }
-    nbt_logf("exit (%s)", control_.quitting() ? "quit" : "control channel closed");
     web_.stopUsb();
     web_.close(worker_);
     wfdJob_.shutdown();

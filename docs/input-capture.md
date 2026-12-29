@@ -120,7 +120,27 @@ surface on the panel, a fresh heartbeat, a live GUI process), the active build
 - FBlock 0xE5, the iDrive controller: 0xC46 (knob, push, tilt), 0xC47 and 0xC4F
   (hard keys) on the CCS35up instance, 0xC10 and 0xC20 on the older controller's;
 - FBlock 0x15 function 0xC02, the favourite keys, on any instance (a favourite
-  key's release reaching iDrive would run the stored favourite).
+  key's release reaching iDrive would run the stored favourite). Not for an
+  application that declares `number-keys`: a whole press then goes to iDrive
+  ([app-bridge.md](app-bridge.md#number-keys)).
+
+A number key's record in the diagnostic ring (forwarded or held) names the key
+furthest down and its state in its detail byte, `(key 1 to 8) << 4 | state` (1
+touched, 2 pressed, 0 all up); the debug log shows it (`... fkt=0x0c02 ... key 3
+pressed`).
+
+**Keys that reach iDrive** (capture off, a number key left to it, or an
+application holding iDrive itself) leave a native-key record whose detail says
+what the key means for the driver's intent (`nbt_capture_native_key`,
+`NBT_CAPTURE_NATIVE_*` in `nbt/capture/protocol.h`): 2 MENU or a mode key pressed
+(a hard key slot that is neither BACK nor OPTION, in the layout the plugin gave
+for the BACK keep, the default slots before), 3 a number key pressed, 4 the
+centre stack's AM/FM or MODE (payload unknown: press and release alike), 1
+anything else (push, tilt, BACK, OPTION, releases, a finger on a number key,
+eject, skip), 0 from a shim older than this. The plugin reads them for an
+application's return after a call or a camera
+([controller-input.md](controller-input.md), "Coming back after an
+interruption") and for the manager shown without a hold ("Phone opening").
 
 `nbt_capture_classify_bytes` and `is_input_message` decide. Volume is never held:
 AudioMaster 0x20 (0xC08), the centre stack's volume button 0xC01 and the rear
@@ -164,11 +184,19 @@ holds iDrive itself (`hold`; `src/process/bridge_environment.cpp`):
   holder builds that one again at the end. Told of either, iDrive counts a
   new entertainment source and switches to its screen (car, 0.31.2: the
   manager closed half a second after `0xc7 ... built again`, each time a
-  game's sound ended). While the note holds, a whole table that only lost
-  rows iDrive was told of is held back (`nbt_capture_table_shown`), so iDrive
-  reads the driver's source as playing throughout; a table with a new row
-  (the driver chose another source) is forwarded. The holder keeps its note
-  until the table shows the source built again.
+  game's sound ended). While the note holds, iDrive keeps reading the
+  driver's source as playing (`nbt_capture_table_tell`): a table in which it
+  only left for the noted connection is held back, and in any other the noted
+  row names the driver's source. The driver's choice of another source is
+  forwarded. The holder keeps its note until the table shows the source built
+  again.
+- **Guidance and calls come and go.** A navigation prompt (`0x58`), a call, an
+  announcement (`nbt_capture_conn_interrupts`) is heard over the music and
+  never takes its place: iDrive reads each begin and each end. Until 0.55.1 the
+  end was held back like the driver's source: iDrive read the first prompt as
+  speaking for as long as Android Auto played, and saw no later one begin
+  (user, 24 Dec: the volume cannot be set during Waze's guidance). The capture
+  self test plays that sequence through the shim.
 - **The table as it is.** Each whole table that differs from the last is
   written, hidden rows included, to `/dev/shmem/nbt-audio-table`:
   `NBTTABLE1[ <connection, hex>]...` and the line's end (one write, then the
@@ -181,7 +209,8 @@ holds iDrive itself (`hold`; `src/process/bridge_environment.cpp`):
   while no note names it.
 - The diagnostic ring records each one (`audio connection hidden`, detail 1
   rewritten, 2 held, 3 a whole table held); the observer build records and changes nothing.
-- Android Auto's daemon builds its connection itself and writes no note.
+- Android Auto plays through the mixer, so its sound is noted like any
+  application's.
 
 ## A key for iDrive
 
@@ -338,3 +367,5 @@ shows a line on the manager's list when the keys reach iDrive too: `iDrive gets
 the keys too (BACK held 5 s)`, `(shim not blocking)` or `(shim not loaded)`, logged
 as `capture: controller keys ...` when it changes. **Settings → Status**
 (`src/gui/status_page.cpp`) shows the same, `Keys: kept from iDrive` included.
+A unit with no shim (the NBT, no `starter.cfg`) has neither the line nor the
+`Keys:` row: nothing there to watch ([original-nbt.md](original-nbt.md#capture-shim)).

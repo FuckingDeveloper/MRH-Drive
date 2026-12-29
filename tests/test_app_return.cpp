@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // An application coming back after what took the screen passed (nbt/gui/app_return.hpp).
+#include "../plugin/capture_diag.hpp"
+#include "nbt/capture/classifier.h"
 #include "nbt/gui/app_return.hpp"
 
 #include <stdio.h>
@@ -18,6 +20,7 @@ using nbt::gui::AppReturn;
 using nbt::gui::ReturnForCar;
 using nbt::gui::ReturnForManager;
 using nbt::gui::ReturnHeld;
+using nbt::gui::ReturnKind;
 using nbt::gui::ReturnNone;
 using nbt::gui::ReturnShown;
 
@@ -127,7 +130,230 @@ static void test_note_wait(void) {
     CHECK(!returnNoteWaitOver(aside, 0)); // a clock read failed in the plugin: 0
 }
 
+static void test_late_camera(void) {
+    AppReturn r;
+    r.reset();
+    r.left("gauges", ReturnShown, ReturnForCar, 10000);
+    CHECK(r.poll(12501, true, false, false) == ReturnNone);
+    CHECK(r.poll(15000, false, false, false) == ReturnNone);
+    CHECK(r.poll(15999, false, false, false) == ReturnNone);
+    CHECK(r.poll(16000, false, false, false) == ReturnShown);
+    CHECK(!r.pending());
+}
+
+static void test_interruption_return(void) {
+    AppReturn r;
+    r.reset();
+    r.left("gauges", ReturnShown, ReturnForCar, 10000);
+    CHECK(r.poll(11000, false, false, false, 0, 9000) == ReturnNone);
+    CHECK(r.poll(12000, true, false, false, 0, 12000) == ReturnNone);
+    CHECK(r.poll(13000, false, true, false, 0, 12000) == ReturnNone);
+    CHECK(r.poll(14000, false, false, false, 0, 12000) == ReturnShown);
+    r.left("android-auto", ReturnHeld, ReturnForCar, 20000);
+    CHECK(r.poll(24000, false, false, false, 0, 23500) == ReturnHeld);
+    r.left("gauges", ReturnShown, ReturnForCar, 30000);
+    CHECK(r.poll(31000, false, false, false, 29900) == ReturnNone);
+    CHECK(r.poll(34000, true, false, false) == ReturnNone);
+    CHECK(r.poll(35000, false, false, false) == ReturnNone);
+    CHECK(r.poll(37000, false, false, false, 0, 36000) == ReturnNone);
+    CHECK(r.poll(38000, false, false, true) == ReturnShown);
+    r.left("gauges", ReturnShown, ReturnForCar, 40000);
+    CHECK(r.poll(45000, true, false, false) == ReturnNone);
+    CHECK(r.poll(46000, false, false, false) == ReturnNone);
+    CHECK(r.poll(47000, false, false, false) == ReturnShown);
+    r.left("gauges", ReturnShown, ReturnForCar, 60000);
+    CHECK(r.poll(65001, true, false, false) == ReturnNone);
+    CHECK(r.poll(66000, false, false, false) == ReturnNone);
+    CHECK(r.poll(68000, false, false, false) == ReturnNone);
+}
+
+/* The keys the capture shim saw go to iDrive, as the plugin keeps them
+ * (plugin/capture_diag.hpp) and passes them on (plugin.cpp). */
+struct Keys {
+    nbt::plugin::CaptureDiagLogState state;
+    Keys() {
+        memset(&state, 0, sizeof(state));
+    }
+    /* One status message at `ms`, classed as the shim does (BACK slot 1, OPTION slot 2). */
+    void message(uint64_t ms, unsigned fblock, unsigned inst, unsigned fkt,
+                 const unsigned char *data, unsigned size) {
+        unsigned char bytes[64];
+        memset(bytes, 0, sizeof(bytes));
+        bytes[8] = 0x01;
+        bytes[11] = 0x80;
+        bytes[16 + 4] = 2;
+        bytes[16 + 8] = 1;
+        bytes[16 + 16] = static_cast<unsigned char>(fblock);
+        bytes[16 + 17] = static_cast<unsigned char>(inst);
+        bytes[16 + 18] = static_cast<unsigned char>(fkt);
+        bytes[16 + 19] = static_cast<unsigned char>(fkt >> 8);
+        bytes[16 + 20] = 0x0C;
+        bytes[16 + 28] = static_cast<unsigned char>(size);
+        memcpy(bytes + 48, data, size);
+        nbt_capture_packet packet;
+        CHECK(nbt_capture_classify_bytes(bytes, 48 + size, NULL, &packet) == 0 && packet.has_most);
+        nbt_capture_diag_slot slot;
+        memset(&slot, 0, sizeof(slot));
+        slot.kind = NBT_CAPTURE_DIAG_NATIVE_KEY;
+        slot.fblock = packet.fblock;
+        slot.fkt = packet.fkt;
+        slot.timestamp_ms = ms;
+        slot.detail = nbt_capture_native_key(&packet, 1u << 1 | 1u << 2);
+        nbt::plugin::captureDiagEvent(&slot, &state);
+    }
+    void push(uint64_t ms) { // the older controller's knob, down and up
+        const unsigned char down[7] = {0, 0, 0, 1, 0, 0x1E, 1}, up[7] = {0, 0, 0, 0, 0, 0x1E, 1};
+        message(ms, 0xE5, 0x01, 0x0C20, down, 7);
+        message(ms + 100, 0xE5, 0x01, 0x0C20, up, 7);
+    }
+    void tilt(uint64_t ms) {
+        const unsigned char down[7] = {0, 0, 0, 1, 4, 0x1D, 0}, up[7] = {0, 0, 0, 0, 0, 0x1D, 0};
+        message(ms, 0xE5, 0x01, 0x0C20, down, 7);
+        message(ms + 100, 0xE5, 0x01, 0x0C20, up, 7);
+    }
+    void hardKey(uint64_t ms, unsigned slot) { // the knob's: 0 MENU, 1 BACK, 2 OPTION, 5 NAV
+        unsigned char keys[7] = {0, 0, 0, 0, 0, 0, 0};
+        keys[slot] = 1;
+        message(ms, 0xE5, 0x03, 0x0C47, keys, 7);
+        keys[slot] = 0;
+        message(ms + 100, 0xE5, 0x03, 0x0C47, keys, 7);
+    }
+    void favourite(uint64_t ms, unsigned char state3) { // number key 3: 1 touched, 2 pressed
+        const unsigned char keys[8] = {0, 0, state3, 0, 0, 0, 0, 0};
+        message(ms, 0x15, 0x0C, 0x0C02, keys, 8);
+    }
+    nbt::gui::ReturnKind poll(AppReturn &r, uint64_t now, bool busy, bool blank = false) {
+        return r.poll(now, busy, false, blank, state.modeMs, 0, state.maybeMs);
+    }
+};
+
+// Scenario A (0.55.0 to 0.57.1: it never came back): a call over an application,
+// accepted and ended with a push on iDrive's call screen, BACK and OPTION there too.
+static void test_call_handled_with_the_knob(void) {
+    const ReturnKind kinds[] = {ReturnShown, ReturnHeld};
+    for (unsigned i = 0; i < 2; ++i) {
+        AppReturn r;
+        r.reset();
+        Keys keys;
+        CHECK(keys.poll(r, 9000, false) == ReturnNone);
+        r.left(i ? "android-auto" : "gauges", kinds[i], ReturnForCar, 10000);
+        CHECK(keys.poll(r, 10500, true) == ReturnNone); // the call's state
+        keys.push(12000);                               // accepted
+        CHECK(keys.poll(r, 12500, true) == ReturnNone);
+        keys.hardKey(15000, 1);
+        keys.hardKey(15300, 2);
+        keys.favourite(15600, 1); // a finger resting on a number key
+        keys.favourite(15700, 0);
+        CHECK(keys.poll(r, 16000, true) == ReturnNone);
+        keys.push(19800); // ended
+        CHECK(keys.poll(r, 20000, true) == ReturnNone);
+        CHECK(keys.poll(r, 20500, false) == ReturnNone);
+        CHECK(keys.state.keyMs == 19900 && !keys.state.modeMs && !keys.state.maybeMs);
+        CHECK(keys.poll(r, 21600, false) == kinds[i]);
+    }
+}
+
+// Scenario B: an application holding iDrive does not capture, so its own pushes
+// reach iDrive. One a second before the call screen is no choice of the driver's.
+static void test_push_just_before_a_call(void) {
+    AppReturn r;
+    r.reset();
+    Keys keys;
+    keys.push(9000);
+    CHECK(keys.poll(r, 9200, false) == ReturnNone);
+    r.left("android-auto", ReturnHeld, ReturnForCar, 10000);
+    CHECK(keys.poll(r, 10500, true) == ReturnNone);
+    CHECK(keys.poll(r, 20500, false) == ReturnNone);
+    CHECK(keys.poll(r, 21600, false) == ReturnHeld);
+}
+
+// A camera view looked around with the knob's tilt and push.
+static void test_camera_with_a_tilt(void) {
+    AppReturn r;
+    r.reset();
+    Keys keys;
+    CHECK(keys.poll(r, 1000, true) == ReturnNone);
+    r.left("gauges", ReturnShown, ReturnForCar, 1200);
+    keys.tilt(3000);
+    keys.push(4000);
+    CHECK(keys.poll(r, 4500, true) == ReturnNone);
+    CHECK(keys.poll(r, 9000, false) == ReturnNone);
+    CHECK(keys.poll(r, 10000, false) == ReturnShown);
+}
+
+// MENU or NAV during the call, or just before the application left: the driver
+// went elsewhere, and the call or a camera after it brings nothing back.
+static void test_menu_during_a_call(void) {
+    for (unsigned slot = 0; slot < 6; slot += 5) {
+        AppReturn r;
+        r.reset();
+        Keys keys;
+        r.left("gauges", ReturnShown, ReturnForCar, 10000);
+        CHECK(keys.poll(r, 10500, true) == ReturnNone);
+        keys.push(12000);
+        keys.hardKey(15000, slot);
+        CHECK(keys.state.modeMs == 15000);
+        CHECK(keys.poll(r, 15500, true) == ReturnNone);
+        CHECK(keys.poll(r, 20500, false) == ReturnNone);
+        CHECK(keys.poll(r, 21600, false) == ReturnNone && r.pending());
+        CHECK(keys.poll(r, 30000, false, true) == ReturnShown); // iDrive itself comes back
+    }
+    AppReturn r;
+    r.reset();
+    Keys keys;
+    keys.hardKey(9500, 0); // MENU took the screen, reverse 2 s later
+    r.left("android-auto", ReturnHeld, ReturnForCar, 10000);
+    CHECK(keys.poll(r, 12000, true) == ReturnNone);
+    CHECK(keys.poll(r, 20000, false) == ReturnNone);
+    CHECK(keys.poll(r, 21100, false) == ReturnNone && r.pending());
+}
+
+// A number key's favourite: a choice of the driver's when the car did not need
+// the screen (the application left for it), none on the call screen. A key an
+// older shim did not class is no choice either (as up to 0.54).
+static void test_number_key(void) {
+    AppReturn r;
+    r.reset();
+    Keys keys;
+    keys.favourite(9000, 1);
+    keys.favourite(9200, 2); // pressed: its favourite's screen takes the panel
+    CHECK(keys.poll(r, 9500, false) == ReturnNone);
+    r.left("gauges", ReturnShown, ReturnForCar, 10000);
+    CHECK(keys.poll(r, 12000, true) == ReturnNone); // reverse 2 s later
+    CHECK(keys.poll(r, 20000, false) == ReturnNone);
+    CHECK(keys.poll(r, 21100, false) == ReturnNone && r.pending());
+    r.reset();
+    Keys call;
+    r.left("gauges", ReturnShown, ReturnForCar, 10000);
+    CHECK(call.poll(r, 10500, true) == ReturnNone);
+    call.favourite(15000, 2); // a station, during the call
+    CHECK(call.poll(r, 15500, true) == ReturnNone);
+    call.favourite(20100, 2); // and as it ends: the poll before saw the call
+    CHECK(call.poll(r, 20500, false) == ReturnNone);
+    CHECK(call.state.maybeMs == 20100 && call.state.pressMs == 20100);
+    CHECK(call.poll(r, 21600, false) == ReturnShown);
+    r.reset();
+    Keys old;
+    nbt_capture_diag_slot slot;
+    memset(&slot, 0, sizeof(slot));
+    slot.kind = NBT_CAPTURE_DIAG_NATIVE_KEY;
+    slot.timestamp_ms = 9900; // detail 0: NBT_CAPTURE_NATIVE_UNKNOWN
+    nbt::plugin::captureDiagEvent(&slot, &old.state);
+    r.left("gauges", ReturnShown, ReturnForCar, 10000);
+    CHECK(old.state.keyMs == 9900 && !old.state.modeMs && !old.state.maybeMs);
+    CHECK(old.poll(r, 10500, true) == ReturnNone);
+    CHECK(old.poll(r, 20500, false) == ReturnNone);
+    CHECK(old.poll(r, 21600, false) == ReturnShown);
+}
+
 int main(void) {
+    test_call_handled_with_the_knob();
+    test_push_just_before_a_call();
+    test_camera_with_a_tilt();
+    test_menu_during_a_call();
+    test_number_key();
+    test_interruption_return();
+    test_late_camera();
     test_call_status();
     test_note_wait();
     test_reverse();

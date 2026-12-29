@@ -1,0 +1,5 @@
+# A step of NBT EVO that failed in the simulator's check and passed when done again
+# (`again=` in simulator-check.txt): no release, unless it is named here with the reason the
+# failure is not the manager's (tools/simulator_check.py). The first 12 characters of the record's
+# sources= say which check.
+# <sources> <step>: <reason>

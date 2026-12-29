@@ -17,6 +17,7 @@ enum class Task {
     None,
     VerifyNew,
     VerifyInstalled,
+    RebuildManager, // the release a patch gives (worker_patch.cpp)
     InstallNew,
     InstallUpdate,
     Setup,
@@ -48,6 +49,9 @@ struct TaskContext {
     char error[128];
 };
 
+/* NBT Manager's release out of the patch in the session's upload, in its
+ * place. 0, or -1 with `error` set. */
+int rebuildManager(nbt_fs *fs, char *error, size_t size);
 void clearTask(TaskContext &context);
 /* The WorkerJob task: runs context->task, then sets result, error and
  * elapsedMs, and wipes the approved digest. */
