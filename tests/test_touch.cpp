@@ -5,6 +5,7 @@
 #include "nbt/touch/input.hpp"
 #include "touch_camera.hpp"
 
+#include <arpa/inet.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -62,6 +63,43 @@ static size_t build(const TouchContact *contacts, size_t count, uint8_t first, c
         sizes[datagrams] = 16 + 8 * records;
     }
     return datagrams;
+}
+
+static int test_datagram_length() {
+    uint8_t dg[4][112];
+    size_t sizes[4];
+    TouchSample sample;
+    TouchFrames frames;
+    const TouchContact finger[] = {{0, 1, 640, 240}};
+    const size_t whole[] = {12, 0};
+    CHECK(build(finger, 1, 0, whole, dg, sizes) == 1);
+
+    // A plausible touch body must not override a malformed big-endian length.
+    const uint32_t bad[] = {0, 8, 15, 103, 105, 112, 0x10068, 0x80000068, UINT32_MAX};
+    for (uint32_t length : bad) {
+        const uint32_t wire = htonl(length);
+        memcpy(dg[0] + 4, &wire, sizeof(wire));
+        CHECK(frames.feed(dg[0], sizes[0], &sample, 1) == -1);
+    }
+    // A bad fragment cancels the partial touch. Its tail cannot complete a tap.
+    const size_t split[] = {1, 11, 0};
+    CHECK(build(finger, 1, 12, split, dg, sizes) == 2);
+    CHECK(frames.feed(dg[0], sizes[0], &sample, 1) == 0);
+    CHECK(frames.feed(dg[1], sizes[1] - 1, &sample, 1) == -1);
+    CHECK(frames.feed(dg[1], sizes[1], &sample, 1) == 0);
+    CHECK(frames.feed(dg[0], sizes[0], &sample, 1) == 0);
+    CHECK(frames.feed(dg[1], 16, &sample, 1) == -1);
+    CHECK(frames.feed(dg[1], sizes[1], &sample, 1) == 0);
+
+    // Read an unaligned packet, ignoring records beyond its declared end.
+    CHECK(build(finger, 1, 24, whole, dg, sizes) == 1);
+    uint8_t padded[1 + 2 * 112] = {};
+    memcpy(padded + 1, dg[0], sizes[0]);
+    memcpy(padded + 1 + sizes[0], dg[0] + 16, sizes[0] - 16);
+    TouchSample samples[2];
+    CHECK(frames.feed(padded + 1, 2 * sizes[0] - 16, samples, 2) == 1);
+    CHECK(samples[0].count == 1 && samples[0].contacts[0].x == 640);
+    return 0;
 }
 
 static int test_frames(void) {
@@ -318,7 +356,8 @@ static int test_camera() {
 }
 
 int main(void) {
-    if (test_camera() || test_frames() || test_four_corners() || test_gestures() || app_pointer()) {
+    if (test_datagram_length() || test_frames() || test_four_corners() || test_gestures() ||
+        app_pointer() || test_camera()) {
         return 1;
     }
     puts("touch-test: OK");

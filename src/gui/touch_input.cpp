@@ -73,14 +73,17 @@ bool TouchFrames::finish(TouchSample &out) const {
 }
 
 int TouchFrames::feed(const uint8_t *datagram, size_t size, TouchSample *out, size_t max) {
-    if (!datagram || size < kHeader + kRecord || memcmp(datagram, kIdent, sizeof(kIdent))) {
+    if (!datagram || size < 8 || memcmp(datagram, kIdent, sizeof(kIdent))) {
         return -1;
     }
-    const size_t length =
-        static_cast<size_t>(datagram[4]) << 24 | datagram[5] << 16 | datagram[6] << 8 | datagram[7];
-    if (length + 8 < size && length + 8 >= kHeader + kRecord) {
-        size = length + 8; // bytes after the message are not its records
+    uint32_t wire;
+    memcpy(&wire, datagram + 4, sizeof(wire));
+    const size_t length = ntohl(wire);
+    if (length < kHeader + kRecord - 8 || length > size - 8 || length % kRecord != 0) {
+        open_ = false;
+        return -1;
     }
+    size = length + 8; // bytes after the message are not its records
     int done = 0;
     for (size_t r = 0; r < (size - kHeader) / kRecord; ++r) {
         const uint8_t *record = datagram + kHeader + kRecord * r;
