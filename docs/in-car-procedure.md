@@ -236,7 +236,11 @@ shim stays off until a new one is installed or you use **Shim on**.
    menu.
 5. Press BACK on the main menu: the manager closes. Open it again and press
    MENU: the manager closes and iDrive's menu opens.
-6. Open it again and leave it alone for two minutes: it closes by itself.
+6. Open the application list again and wait two minutes. The manager closes.
+   On the Night vision icon screen, wait ten seconds for the controls to hide.
+   The road and instruments should stay visible past two minutes. Check that
+   the first push restores the controls without opening an app. Wait for the
+   controls to hide again and press MENU to exit directly.
 7. Push on `test`: "HELLO WORLD" and "TEST v1 - native" on a green background take
    the manager's place, with "BACK TO EXIT" at the bottom. Turn the knob:
    nothing moves in iDrive underneath. Press BACK: it closes and the

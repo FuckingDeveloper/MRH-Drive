@@ -109,10 +109,13 @@ An invalid file (unknown or repeated key, bad value, MENU equal to BACK, a
 controller instance not registered) is ignored as a whole: the defaults apply
 and the application list shows "Controller config invalid; defaults used".
 
-The GUI stays open while input is available and closes after two minutes
-without input. Without the DSI library it remains a preview that closes by
-itself. Neither the idle timeout nor MENU closes the GUI while an installation
-is in progress.
+The manager normally closes after two minutes without input. On the Night vision
+icon screen, ten seconds without input hide the controls and leave the road,
+speed and gear visible. With the controller connected, this view stays open
+until exit. The first turn, push, BACK, OPTION or touch restores the controls
+and keeps the selection. MENU exits directly. Without the DSI library the
+preview still closes automatically. Neither the idle timeout nor MENU closes
+the GUI during installation.
 
 ## iDrive focus hold
 

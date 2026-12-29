@@ -170,7 +170,9 @@ as described in `README.md`; `test-runner` is the same application run by `nbt-r
 | Open and close the manager 20 times | Input keeps working; no growing number of processes; HMI controller handling normal afterwards |
 | Same with `release=1` in `controller.conf` | Each exit logs `MOST controls released` and `controller release done` (not `timed out`); iDrive's own controller handling is unaffected; the next open receives input. Keep `release=0` if anything differs |
 | Disconnect and reconnect the MOST link (if possible) | `MOST detached`, then `MOST attached` and registration again |
-| Leave the manager idle for two minutes | It closes: `gui ... exit (idle)` |
+| Leave the application list idle for two minutes | The manager closes with `gui ... exit (idle)` |
+| Leave the Night vision icon screen idle with controller input available | After 10 seconds only the road, speed and gear remain. Check that the view stays open past two minutes and responds to new readings |
+| Wake this view with a knob push, turn, BACK or touch. Repeat with MENU | The first gesture only restores the controls with the same selection, even for a held touch. MENU exits directly |
 
 ## 9. Applications' files
 
