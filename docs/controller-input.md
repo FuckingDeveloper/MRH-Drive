@@ -110,8 +110,10 @@ controller instance not registered) is ignored as a whole: the defaults apply
 and the application list shows "Controller config invalid; defaults used".
 
 The manager normally closes after two minutes without input. On the Night vision
-icon screen, ten seconds without input hide the controls and leave the road,
-speed and gear visible. With the controller connected, this view stays open
+icon screen, controls fade after ten seconds without input by default. Display →
+Personalize Night vision offers 5, 10 or 30 seconds or Off. Off keeps the normal two-minute
+exit timer. With controls hidden, the road, speed and optional gear remain visible.
+With the controller connected, this view stays open
 until exit. The first turn, push, BACK, OPTION or touch restores the controls
 and keeps the selection. MENU exits directly. Without the DSI library the
 preview still closes automatically. Neither the idle timeout nor MENU closes

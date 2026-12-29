@@ -171,7 +171,8 @@ as described in `README.md`; `test-runner` is the same application run by `nbt-r
 | Same with `release=1` in `controller.conf` | Each exit logs `MOST controls released` and `controller release done` (not `timed out`); iDrive's own controller handling is unaffected; the next open receives input. Keep `release=0` if anything differs |
 | Disconnect and reconnect the MOST link (if possible) | `MOST detached`, then `MOST attached` and registration again |
 | Leave the application list idle for two minutes | The manager closes with `gui ... exit (idle)` |
-| Leave the Night vision icon screen idle with controller input available | After 10 seconds only the road, speed and gear remain. Check that the view stays open past two minutes and responds to new readings |
+| In Night vision, open Settings → Display → Personalize Night vision. Change the timeout, transitions, road motion, units and gear. Reopen the manager | All five choices persist. Verify mph and a hidden gear, then restore defaults and check the app order and dock |
+| Leave the Night vision icon screen idle with controller input available | With default settings, after 10 seconds only the road, speed and gear remain. Check that the view stays open past two minutes and responds to new readings |
 | Wake this view with a knob push, turn, BACK or touch. Repeat with MENU | The first gesture only restores the controls with the same selection, even for a held touch. MENU exits directly |
 
 ## 9. Applications' files
