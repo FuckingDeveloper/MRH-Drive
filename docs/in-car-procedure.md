@@ -535,7 +535,7 @@ then in the app: **Applications** → **NBT Manager** (tagged Update) → **Send
 the car**. The car shows **Review update**, "NBT Manager" with both versions,
 **Reject** focused: choose **Install**. A dialog says **Updating NBT
 Manager**, "NBT Manager <version> starts in a moment", and takes no input
-(holding BACK 5 s still closes App Manager); 3 s later App Manager closes and
+(holding BACK 5 s still closes App Manager); 1 to 3 s later App Manager closes and
 opens again by itself in the new version (iDrive's screen stays blank
 meanwhile). It runs on trial, then asks **Restart head unit?** if
 its iDrive entry changed. If iDrive's menu shows instead, open App Manager:

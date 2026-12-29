@@ -882,6 +882,101 @@ class ManagerStageTests(unittest.TestCase):
                 self.assertEqual(self.stage("update").returncode, 0)
                 self.assertEqual(run(STORE, self.root, "rollback", 1).returncode, 0)
 
+    def approved(self, sequence):
+        """What the worker leaves once the driver approved a release from a phone."""
+        self.upload(sequence)
+        digest = hashlib.sha256((self.path / f"release-{sequence}").read_bytes()).hexdigest()
+        request = self.root / "state/manager/stage.request"
+        request.write_text(f"NBTSTAGE1\nsha256={digest}\n")
+        request.chmod(0o600)
+
+    def test_an_approved_release_is_moved_into_its_slot(self):
+        self.baseline()
+        self.approved(2)
+        upload = self.root / "state/manager/release.upload"
+        inode = upload.stat().st_ino
+        result = self.stage("requested")
+        self.assertEqual((result.returncode, result.stdout), (0, b"1\n"), result.stderr)
+        release = self.root / "manager/slots/1/release.nbtr"
+        self.assertEqual(release.stat().st_ino, inode)  # the file itself: no second copy written
+        self.assertEqual(release.read_bytes(), (self.path / "release-2").read_bytes())
+        self.assertFalse(upload.exists())
+        self.assertEqual((self.root / "manager/slots/1/gui").read_bytes(), (self.path / "gui-2").read_bytes())
+        self.assertEqual((self.state()["phase"], self.state()["slot"]), ("pending", "1"))
+
+    def test_an_approved_release_changed_before_staging_is_refused(self):
+        self.baseline()
+        self.approved(2)
+        upload = self.root / "state/manager/release.upload"
+        data = upload.read_bytes()
+        upload.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+        self.assertEqual(self.stage("requested").returncode, 1)
+        self.assertFalse((self.root / "manager/slots/1/release.nbtr").exists())
+        self.assertEqual((self.state()["phase"], int(self.state()["sequence"])), ("stable", 1))
+
+    def test_a_power_cut_while_an_approved_release_is_staged(self):
+        """At any step the running version stays whole and starts; sent again, the update takes."""
+        steps = ("release-moved", "release", "gui-created", "gui-written", "gui-synced", "gui",
+                 "worker-created", "worker-written", "worker-synced", "worker", "slot-synced", "record")
+        for step in steps:
+            with self.subTest(step=step), tempfile.TemporaryDirectory() as directory:
+                original = self.root
+                shutil.copytree(original, Path(directory) / "managed", symlinks=True)
+                self.root = Path(directory) / "managed"
+                try:
+                    self.baseline()
+                    self.approved(2)
+                    self.assertEqual(self.stage("requested", fault=step).returncode, 91)
+                    for name in ("gui", "worker"):
+                        self.assertEqual((self.root / "manager/slots/0" / name).read_bytes(),
+                                         (self.path / f"{name}-1").read_bytes())
+                    # The request was used up: the next opening starts what the record says.
+                    again = self.stage("requested")
+                    self.assertEqual((again.returncode, again.stdout), (0, b"0\n"))
+                    state = self.state()
+                    if step == "record":
+                        self.assertEqual((state["phase"], int(state["sequence"])), ("pending", 2))
+                        continue
+                    self.assertEqual((state["phase"], int(state["sequence"])), ("stable", 1))
+                    self.approved(2)
+                    result = self.stage("requested")
+                    self.assertEqual((result.returncode, result.stdout), (0, b"1\n"), result.stderr)
+                    self.assertEqual(self.state()["phase"], "pending")
+                finally:
+                    self.root = original
+
+    def test_a_full_or_failing_disk_keeps_the_running_version(self):
+        self.baseline()
+        for error in ("gui-sync", "worker-sync", "slot-sync"):
+            with self.subTest(error=error):
+                self.approved(2)
+                self.assertEqual(self.stage("requested", error=error).returncode, 1)
+                self.assertEqual((self.state()["phase"], int(self.state()["sequence"])), ("stable", 1))
+        self.approved(2)
+        self.assertEqual(self.stage("requested").returncode, 0)
+
+    def test_the_running_version_is_checked_once_for_an_approved_update(self):
+        # Damaged between the two steps, so that a second check would refuse it.
+        for action, expected in (("select", "1 1 2"), ("select-all", "0 0 2")):
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as directory:
+                original = self.root
+                shutil.copytree(original, Path(directory) / "managed", symlinks=True)
+                self.root = Path(directory) / "managed"
+                try:
+                    self.baseline()
+                    self.approved(2)
+                    result = self.stage(action)
+                    self.assertEqual((result.returncode, result.stdout.decode().strip()), (0, expected), result.stderr)
+                finally:
+                    self.root = original
+
+    def test_a_damaged_running_version_is_still_found_before_staging(self):
+        self.baseline()
+        self.approved(2)
+        (self.root / "manager/slots/0/gui").write_bytes(b"damaged")
+        self.assertEqual(self.stage("requested").returncode, 1)
+        self.assertEqual(int(self.state()["sequence"]), 1)
+
     def worker(self, healthy):
         # Unhealthy: gone after HELLO. One that answers, `ERR list` too, is alive
         # (tests/test_bad_state.py, test_manager_gui.py).
@@ -1320,8 +1415,7 @@ for _ in range(5):
         try:
             self.wait_for(lambda: (self.root / "worker-started").exists())
             self.assertEqual(self.state()["phase"], "trial")
-            duplicate = self.launch(worker)
-            self.assertNotEqual(duplicate.wait(timeout=8), 0)
+            # Killed within the check (5 s), so before anything that takes as long.
             first.kill()
             first.wait(timeout=10)
             self.wait_for(lambda: (self.root / "worker-stopped").exists())
@@ -1337,12 +1431,15 @@ for _ in range(5):
             self.wait_for(lambda: self.state()["phase"] == "stable")
             state = self.state()
             self.assertEqual((state["phase"], state["slot"], int(state["sequence"])), ("stable", "0", 1))
+            # One launcher at a time: another gives up after waiting for this one.
+            duplicate = self.launch(worker)
+            self.assertNotEqual(duplicate.wait(timeout=8), 0)
         finally:
             second.send_signal(signal.SIGTERM)
             second.wait(timeout=10)
             self.wait_for(lambda: (self.root / "worker-stopped").exists())
 
-    def test_healthy_candidate_confirms_after_ten_seconds(self):
+    def test_healthy_candidate_confirms_after_five_seconds(self):
         self.baseline()
         self.upload(2)
         self.assertEqual(self.stage("update").returncode, 0)
@@ -1352,7 +1449,8 @@ for _ in range(5):
             self.wait_for(lambda: (self.root / "worker-started").exists())
             self.assertEqual(self.state()["phase"], "trial")
             self.wait_for(lambda: self.state()["phase"] == "stable", timeout=18)
-            self.assertGreaterEqual(time.monotonic() - started, 10)
+            self.assertGreaterEqual(time.monotonic() - started, 5)
+            self.assertLess(time.monotonic() - started, 9)
             state = self.state()
             self.assertEqual((state["slot"], int(state["sequence"]), int(state["highwater"])), ("1", 2, 2))
         finally:

@@ -18,6 +18,7 @@ public:
     static int copyStream(int inputFd, int outputFd, uint64_t length, bool injectReleaseWrite);
     static int requireSpace(const char *root, uint64_t need, uint64_t reserveBlocks);
     static int managerBarrier(nbt_fs *fs);
+    static bool sameFile(int a, int b); // one file behind both descriptors
     static int slotBarrier(nbt_fs *fs, const char *slot);
     static int fileMatches(nbt_fs *fs, nbt_fs_path_kind kind, const char *slot, uint64_t length,
                            const unsigned char digest[32], bool executable);

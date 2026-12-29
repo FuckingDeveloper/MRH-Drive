@@ -77,13 +77,16 @@ int nbt_process_start_manager(nbt_fs *fs, unsigned slot, int worker_fd, nbt_proc
 /* Returns 1 while running, 0 when exited, -1 on a contract or I/O failure. Call
  * it several times a second, with the clock read just before. */
 int nbt_process_poll(nbt_process *child, uint64_t now_ms);
-/* Healthy: ready, heartbeating and holding its lease for NBT_HEALTHY_MS. An
- * update (application or manager) is confirmed once its process is healthy. */
+/* Healthy: ready, heartbeating and holding its lease for NBT_HEALTHY_MS (an
+ * application started with the car). An update is confirmed sooner, below. */
 #define NBT_HEALTHY_MS 10000u
 int nbt_process_healthy(const nbt_process *child, uint64_t now_ms);
 /* An application update's check is shorter: the previous version is kept
  * until it passes, and a start that fails does so in its first seconds. */
 #define NBT_UPDATE_CHECK_MS 3000u
+/* A manager update's check, ten seconds before 0.59.2: a release that cannot
+ * start or freezes shows it in the first seconds, a silent GUI after three. */
+#define NBT_MANAGER_CHECK_MS 5000u
 int nbt_process_healthy_for(const nbt_process *child, uint64_t now_ms, uint64_t for_ms);
 /* Sends `signal_number` to the child's process group when it leads one, else
  * to the child (as stop does); 0 or -1 with errno. */

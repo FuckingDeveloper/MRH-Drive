@@ -67,6 +67,18 @@ inline bool flagRecordTake(const char *path) {
 static const char kSelfTestStartPath[] = "/dev/shmem/nbt-manager.selftest-start";
 /* kSelfTestStartPath (tests: NBT_TEST_SELFTEST_START). */
 const char *selfTestStartPath();
+/* The phone read that its approved NBT Manager update starts: the worker says so,
+ * the GUI then ends for it without waiting longer (restart_ui.hpp). */
+static const char kUpdateToldPath[] = "/dev/shmem/nbt-manager.update-told";
+inline const char *updateToldPath() {
+#ifdef NBT_TESTING
+    const char *path = getenv("NBT_TEST_UPDATE_TOLD");
+    if (path) {
+        return path;
+    }
+#endif
+    return kUpdateToldPath;
+}
 /* kAutostartHandoverPath (tests: NBT_TEST_AUTOSTART_HANDOVER). */
 const char *autostartHandoverPath();
 /* An App shortcut pressed while a manager session holds the manager

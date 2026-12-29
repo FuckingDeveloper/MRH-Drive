@@ -83,8 +83,8 @@ First setup writes the stable launcher (`manager/nbt-manager-launcher`) and the
 iDrive plugin (`Plugins/NbtManager`) once; a manager update stages only the GUI
 and worker in a slot. As soon as its list is read, the GUI sends `SETUP` before
 any other request (the menu busy until it answers), and again every 1.5 s while
-the update is on trial (`SETUP\ttrial`), its list showing the check in a modal
-with its progress over the launcher's 10 s health check, the menu taking no
+the update is on trial (`SETUP\ttrial`) and as its check ends, its list showing the check in a modal
+with its progress over the launcher's 5 s health check, the menu taking no
 key meanwhile; the restart question, or "NBT Manager <version> is ready" (a
 dialog), follows in the same sitting. The worker compares both, file by file by
 SHA-256, with the active release, verified against the installed manager key.
@@ -117,8 +117,11 @@ under the operation lock, moves it to `state/manager/release.upload`, writes
 `state/manager/stage.request` (`NBTSTAGE1\nsha256=<hex>\n`) and reports state
 `4` "NBT Manager <version> starts in a moment". The worker
 does not stage it: the launcher holds the staging locks while the manager runs.
-The GUI shows the result for 3 s, then ends with status 3; the launcher removes
-the request, stages the upload as `--stage-update` would, and runs it on trial
+The GUI shows the result until the phone has read it in `/v1/status` (it asks
+once a second; the worker then sets `/dev/shmem/nbt-manager.update-told`), for
+1 s at least and 3 s at most, then ends with status 3; the launcher removes
+the request, stages the upload as `--stage-update` would, except that it moves
+the file into the slot instead of copying it, and runs it on trial
 at once (a GUI that ends otherwise leaves the request for the next opening,
 which does the same); once confirmed, `SETUP` brings the launcher and the
 plugin to it.
@@ -781,7 +784,7 @@ limit reject the whole reply. The GUI has its own Language screen for it.
 
 The controller values reported are those in effect: the defaults when `controller.conf` is absent or invalid. Changing one writes the complete configuration in effect, every key included, through `manager/controller.conf.next` (synced, then renamed), so keys set with the desktop installer keep their values and an invalid file is replaced by the defaults plus the change. The GUI reads the controller configuration when it starts, so changes apply the next time the manager opens. Instances and key slots stay with the desktop installer.
 
-Managed executables are invoked with `--ready-fd 3 --lease-fd 4`. Before signalling readiness, an executable takes a shared POSIX read lock on descriptor 4 and keeps it for its lifetime. It writes the byte `R` to descriptor 3 at least once every three seconds, sends its first `R` within five seconds, and exits if the pipe closes. The environment holds `NBT_LAUNCH`, declared bridge grants (above) and the settings: `NBT_LAUNCH=user` when its host started it from the menu, when it may take the screen and the controller until the user leaves it, and `NBT_LAUNCH=check` for the health check of an update, when it must leave the controller to the manager (input it took would end the check). Each declared setting is `NBT_SETTING_<KEY>=<value>`, the key in capitals; a setting whose files cannot be read is left out and the application uses its own default. The worker verifies that the child owns the lock and receives heartbeats. The five seconds count from the executable's start, the three from the last `R` its host read; when whoever watches it (its host, the worker's health check, the launcher for the GUI) was itself held up for more than a second (a slow disk, a MOST request, the whole unit standing still), the three seconds start again and that time does not count towards the five (`NBT_PROCESS_AWAY_MS`), so neither an `R` read late nor one that could not be sent counts against the application. An application update is confirmed after 3 seconds of continuous healthy operation (`NBT_UPDATE_CHECK_MS`; 10 seconds before 0.32.0), a manager update after 10 (`NBT_HEALTHY_MS`). The `NBTFoundry/sdk` library implements this contract for applications. A payload with the SDK's NBT ABI note (bridge `runner`, docs/app-bridge.md section 8) is not executed itself: the host and the health check start the release slot's `nbt-runner` with the same descriptors and environment and `--nbt-payload <path>` after the two descriptor arguments; the runner keeps this contract for it.
+Managed executables are invoked with `--ready-fd 3 --lease-fd 4`. Before signalling readiness, an executable takes a shared POSIX read lock on descriptor 4 and keeps it for its lifetime. It writes the byte `R` to descriptor 3 at least once every three seconds, sends its first `R` within five seconds, and exits if the pipe closes. The environment holds `NBT_LAUNCH`, declared bridge grants (above) and the settings: `NBT_LAUNCH=user` when its host started it from the menu, when it may take the screen and the controller until the user leaves it, and `NBT_LAUNCH=check` for the health check of an update, when it must leave the controller to the manager (input it took would end the check). Each declared setting is `NBT_SETTING_<KEY>=<value>`, the key in capitals; a setting whose files cannot be read is left out and the application uses its own default. The worker verifies that the child owns the lock and receives heartbeats. The five seconds count from the executable's start, the three from the last `R` its host read; when whoever watches it (its host, the worker's health check, the launcher for the GUI) was itself held up for more than a second (a slow disk, a MOST request, the whole unit standing still), the three seconds start again and that time does not count towards the five (`NBT_PROCESS_AWAY_MS`), so neither an `R` read late nor one that could not be sent counts against the application. An application update is confirmed after 3 seconds of continuous healthy operation (`NBT_UPDATE_CHECK_MS`; 10 seconds before 0.32.0), a manager update after 5 (`NBT_MANAGER_CHECK_MS`; 10 before 0.59.2). The `NBTFoundry/sdk` library implements this contract for applications. A payload with the SDK's NBT ABI note (bridge `runner`, docs/app-bridge.md section 8) is not executed itself: the host and the health check start the release slot's `nbt-runner` with the same descriptors and environment and `--nbt-payload <path>` after the two descriptor arguments; the runner keeps this contract for it.
 
 ## Manager GUI controller
 

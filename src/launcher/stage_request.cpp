@@ -12,7 +12,10 @@
 #include <string.h>
 #include <unistd.h>
 
-int nbt_manager_stage_requested(nbt_fs *fs) {
+int nbt_manager_stage_requested(nbt_fs *fs, nbt_manager_slot *checked) {
+    if (checked) {
+        memset(checked, 0, sizeof(*checked));
+    }
     char text[128];
     char error[160];
     unsigned char digest[32];
@@ -37,7 +40,7 @@ int nbt_manager_stage_requested(nbt_fs *fs) {
         nbt_logf("phone update request unreadable; ignored");
         return -1;
     }
-    if (nbt_manager_stage(fs, 0, 0, digest, error, sizeof(error))) {
+    if (nbt_manager_stage_approved(fs, digest, checked, error, sizeof(error))) {
         nbt_logf("phone update not staged: %s", error);
         return -1;
     }

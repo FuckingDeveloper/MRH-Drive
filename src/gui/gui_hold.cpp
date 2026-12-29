@@ -5,6 +5,8 @@
 #include "nbt/core/system.hpp"
 #include "nbt/display/layer_manager.hpp"
 #include "nbt/gui/gui_session.hpp"
+#include "nbt/gui/phone_wake.hpp"
+#include "nbt/gui/restart_ui.hpp"
 #include "nbt/gui/ui_renderer.hpp"
 #include "nbt/log.h"
 #include "nbt/most_input.h"
@@ -216,6 +218,10 @@ int GuiSession::showHandedOver() {
 
 // An approved manager update: the launcher starts it once this GUI ends.
 bool GuiSession::endForUpdate() {
+    if (ui_.screen == Restarting && ui_.restart.dueMs && flagRecordTake(updateToldPath())) {
+        nbt_logf("the phone knows the update starts");
+        restartTold(ui_, nowMs_);
+    }
     if (config_.readyFd < 0 || !ui_.managerRestartDue(nowMs_)) {
         return false;
     }

@@ -179,13 +179,14 @@ core::Status Supervisor::run(storage::ManagedRoot &root) {
         if (ended == Ended::Update) {
             // The approved release now, as the next opening would; iDrive stays
             // held meanwhile, and the new GUI shows itself at once.
-            (void)nbt_manager_stage_requested(root.legacy());
+            nbt_manager_slot checked;
+            (void)nbt_manager_stage_requested(root.legacy(), &checked);
             status = relockOperation(operation);
             if (!status.ok()) {
                 return status;
             }
             (void)handover.rearm();
-            status = selectSlot(root, store, state, trial);
+            status = selectSlot(root, store, state, trial, &checked);
             if (!status.ok()) {
                 return status;
             }

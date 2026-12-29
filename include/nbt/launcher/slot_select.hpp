@@ -12,9 +12,11 @@ namespace launcher {
 
 /* The slot to run, at an opening and after staging a manager update: a
  * pending candidate on trial (`trial`), a broken or interrupted one rolled
- * back, else the active slot; verified, with fresh restart attempts. */
+ * back, else the active slot; verified, with fresh restart attempts.
+ * `checked`: the slot staging just verified (nbt_manager_stage_requested); when
+ * it is the candidate's known-good one, that is not hashed a second time. */
 core::Status selectSlot(storage::ManagedRoot &root, SlotStore &store, nbt_manager_state &state,
-                        bool &trial);
+                        bool &trial, const nbt_manager_slot *checked = nullptr);
 
 } // namespace launcher
 } // namespace nbt

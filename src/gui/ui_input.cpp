@@ -291,7 +291,8 @@ int UiController::nextRequest(uint64_t nowMs, Request &request) {
     }
     int kind = queued;
     if (!kind) {
-        if (exitRequested || nowMs < nextPollMs) {
+        // An update's check that just ended is asked about at once, not at the next poll.
+        if (exitRequested || (nowMs < nextPollMs && !(trialSinceMs && setupNow(*this, nowMs)))) {
             return 0;
         }
         if (renameQuestionDue(*this, nowMs)) {

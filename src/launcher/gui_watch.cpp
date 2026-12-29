@@ -107,7 +107,7 @@ core::Status watchGui(process::ChildProcess &gui, ManagerWorker &worker, SlotSto
                 "GUI ready after %llu ms",
                 static_cast<unsigned long long>(gui.legacy().ready_ms - gui.legacy().started_ms));
         }
-        if (trial && gui.healthy(now)) {
+        if (trial && gui.healthy(now, NBT_MANAGER_CHECK_MS)) {
             core::Status status = store.confirm(gui.legacy(), now);
             if (!status.ok()) {
                 return status;

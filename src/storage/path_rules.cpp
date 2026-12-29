@@ -121,6 +121,8 @@ bool PathPolicy::canRename(PathKind from, PathKind to, const char *app) {
            (from == NBT_FS_PHONE_UPLOAD && to == NBT_FS_SESSION_UPLOAD && app &&
             !strcmp(app, "manager")) ||
            (from == NBT_FS_MANAGER_SLOT_RELEASE_NEXT && to == NBT_FS_MANAGER_SLOT_RELEASE) ||
+           (from == NBT_FS_MANAGER_UPLOAD && to == NBT_FS_MANAGER_SLOT_RELEASE && app &&
+            !strcmp(app, "manager")) ||
            (from == NBT_FS_MANAGER_SLOT_GUI_NEXT && to == NBT_FS_MANAGER_SLOT_GUI) ||
            (from == NBT_FS_MANAGER_SLOT_WORKER_NEXT && to == NBT_FS_MANAGER_SLOT_WORKER) ||
            (from == NBT_FS_MANAGER_SLOT_RUNNER_NEXT && to == NBT_FS_MANAGER_SLOT_RUNNER) ||

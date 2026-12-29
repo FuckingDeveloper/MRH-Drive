@@ -11,6 +11,12 @@
  * it or restore the previous slot before executing any manager component. */
 int nbt_manager_stage(nbt_fs *fs, int initial, int recovery, const unsigned char expected_hash[32],
                       char *error, unsigned error_size);
+/* The same for the release a paired phone sent and the driver approved: the
+ * upload is moved into the slot instead of copied (the worker synced it), so it
+ * is gone from state/manager afterwards, staged or not. `checked`: the running
+ * slot, verified on the way, for selectSlot (sequence 0: not staged). */
+int nbt_manager_stage_approved(nbt_fs *fs, const unsigned char expected_hash[32],
+                               nbt_manager_slot *checked, char *error, unsigned error_size);
 /* Drops a candidate that never confirmed (staged but never opened, or a trial
  * cut short) for the known-good slot, as the launcher does at its next start,
  * so a newer release can be staged over it. The caller holds the manager
@@ -24,7 +30,7 @@ int nbt_manager_verify_slot(nbt_fs *fs, const nbt_manager_slot *slot);
 int nbt_manager_verify_release(nbt_fs *fs, int fd, const unsigned char expected_hash[32]);
 /* At an opening: stages the release a paired phone sent and the driver
  * approved (state/manager/stage.request). 1 staged, 0 none, -1 failed (logged);
- * the request is removed either way. */
-int nbt_manager_stage_requested(nbt_fs *fs);
+ * the request is removed either way. `checked` as in nbt_manager_stage_approved. */
+int nbt_manager_stage_requested(nbt_fs *fs, nbt_manager_slot *checked = 0);
 
 #endif

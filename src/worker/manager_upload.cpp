@@ -14,6 +14,7 @@
 #include "nbt/core/system.hpp"
 #include "nbt/core/text.hpp"
 #include "nbt/fs.h"
+#include "nbt/gui/phone_wake.hpp"
 #include "nbt/install_progress.h"
 #include "nbt/launcher/slot_verifier.hpp"
 #include "nbt/log.h"
@@ -173,6 +174,7 @@ core::Status Worker::approveManager(const unsigned char digest[32], uint64_t now
         (void)nbt_fs_unlink(fs, NBT_FS_MANAGER_STAGE_REQUEST, "manager", NULL);
         return fail("cannot record the update");
     }
+    (void)gui::flagRecordTake(gui::updateToldPath()); // an earlier update's
     nbt_logf("manager %s approved; the launcher stages it when the GUI ends", release.version);
     sessionEnd(nowMs, Ended::None);
     state_.managerUpdate = false;

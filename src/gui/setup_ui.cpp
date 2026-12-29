@@ -7,7 +7,7 @@
  * That request runs OnOffDSICommander appreset, which restarts the whole head
  * unit (the user, 2026-11-18), not iDrive alone. While the update is on trial
  * the list shows a modal with the check's progress (the launcher confirms
- * after NBT_HEALTHY_MS), so the question follows in the same sitting.
+ * after NBT_MANAGER_CHECK_MS), so the question follows in the same sitting.
  * After an App shortcut change the list asks the same question: Restart first
  * writes the entries' names (SETUP NAMES), then restarts; Later changes
  * nothing in iDrive's folder. */
@@ -34,6 +34,14 @@ bool shortcutStarts(const UiController &ui, uint64_t nowMs) {
     return ui.launching[0] || ui.handover || ui.appRun ||
            (shortcutRecordRead(shortcutRecordPath(), record) && record.word == ShortcutStart &&
             shortcutRecordDue(record, 0, nowMs));
+}
+
+/* When to ask again whether the update's check is over, which ends at `endMs`. */
+uint64_t trialNext(uint64_t endMs, uint64_t nowMs) {
+    if (nowMs >= endMs) {
+        return nowMs + kTrialLateMs;
+    }
+    return nowMs + kTrialPollMs < endMs ? nowMs + kTrialPollMs : endMs;
 }
 
 } // namespace
@@ -161,7 +169,8 @@ int setupReply(UiController &ui, int kind, const char *reply, uint64_t now) {
             ui.trialSinceMs = now ? now : 1;
         }
         ui.setupDue = 1;
-        ui.setupAtMs = now + (trial ? kTrialPollMs : kSetupRetryMs);
+        ui.setupAtMs =
+            trial ? trialNext(ui.trialSinceMs + kTrialCheckMs, now) : now + kSetupRetryMs;
     } else if (!strcmp(reply, "SETUP\tplugin") || !strcmp(reply, "SETUP\tboth")) {
         nbt_logf("the iDrive entry was updated; asking to restart the head unit");
         if (ui.screen == Apps) {

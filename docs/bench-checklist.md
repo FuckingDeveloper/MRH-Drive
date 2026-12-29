@@ -312,9 +312,9 @@ A kit newer than the installed one, its `.nbtr` sent from the phone's Library.
 
 | Action | Expected |
 | --- | --- |
-| Install on Review update | A dialog "Updating NBT Manager", "NBT Manager <version> starts in a moment", its bar filling; turning, pushing, BACK, OPTION, a tap or a swipe change nothing; 3 s later iDrive's blank screen for a moment, then App Manager in the new version without choosing it again; the launcher log has `GUI closed for the manager update`, `phone update staged`, `slot <n> verified, release <seq> (trial)`; the GUI log `started after the manager update; shown at once` |
+| Install on Review update | A dialog "Updating NBT Manager", "NBT Manager <version> starts in a moment", its bar filling; turning, pushing, BACK, OPTION, a tap or a swipe change nothing; 1 to 3 s later (as soon as the phone says it is done) iDrive's blank screen for a moment, then App Manager in the new version without choosing it again; the launcher log has `GUI closed for the manager update`, `phone update staged`, `slot <n> verified, release <seq> (trial)`; the GUI log `started after the manager update; shown at once` |
 | A camera or warning during those seconds | The camera or warning shows; App Manager stays hidden until it is chosen again |
-| BACK out before the 3 s | App Manager closes; the new version starts at the next opening |
+| BACK out before that | App Manager closes; the new version starts at the next opening |
 
 ## 11f. The gateway for engine data
 

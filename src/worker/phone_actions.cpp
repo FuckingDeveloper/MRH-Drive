@@ -2,6 +2,7 @@
 #include "nbt/worker/phone_actions.hpp"
 #include "nbt/app_remove.h"
 #include "nbt/crypto/ec_public_key.hpp"
+#include "nbt/gui/phone_wake.hpp"
 #include "nbt/util.h"
 #include "nbt/worker/phone_auth.hpp"
 #include "nbt/worker/worker.hpp"
@@ -248,6 +249,9 @@ int PhoneActions::status(const char *key, uint64_t now, const char *bssid, const
         } else if (state.ended == Ended::Expired) {
             code = "expired";
         }
+    }
+    if (!result_[0] && !strcmp(code, "installed") && !strcmp(state.app, "manager")) {
+        (void)gui::flagRecordSet(gui::updateToldPath()); // the GUI waits for this to end
     }
     if (!strcmp(code, "pairing") || !strcmp(code, "removal") || !strcmp(code, "key") ||
         !strcmp(code, "unkey")) {

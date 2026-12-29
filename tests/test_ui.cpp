@@ -2124,7 +2124,78 @@ static void test_manager_update_review(void) {
           !strcmp(v.items[1], "Install") && v.focus == 0);
 }
 
-/* An approved manager update shows 3 s in a dialog that takes no input, then
+/* The wait before an approved manager update ends once its phone knows. */
+static void test_manager_update_waits_for_its_phone_only(void) {
+    const uint64_t most = nbt::gui::kManagerRestartMs, read = nbt::gui::kManagerRestartReadMs,
+                   leave = nbt::gui::kManagerRestartToldMs;
+    const struct {
+        uint64_t toldAt, dueAt;
+    } cases[] = {{0, read}, {300, read}, {read, read + leave}, {1700, 1700 + leave}, {most, most}};
+    CHECK(read + leave < most);
+    for (const auto &c : cases) {
+        UiController ui;
+        loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
+        nbt::gui::restartTold(ui, now); /* no update under way: nothing */
+        CHECK(!ui.restart.dueMs && ui.screen == nbt::gui::Apps);
+        nbt::gui::restartForUpdate(ui, "NBT Manager v3 starts in a moment");
+        const uint64_t since = ui.restart.sinceMs;
+        CHECK(ui.restart.dueMs == since + most);
+        nbt::gui::restartTold(ui, since + c.toldAt);
+        CHECK(ui.restart.dueMs == since + c.dueAt);
+        CHECK(!ui.managerRestartDue(since + c.dueAt - 1) && ui.managerRestartDue(since + c.dueAt));
+        nbt::gui::restartTold(ui, since + most); /* said again: never later */
+        CHECK(ui.restart.dueMs == since + c.dueAt);
+    }
+    /* A head unit restart waits for no phone. */
+    UiController unit;
+    loaded(&unit, "APPS\t1\ttest", "RUNNING\t0");
+    nbt::gui::restartHeadUnit(unit, 0);
+    nbt::gui::restartTold(unit, now);
+    CHECK(!unit.restart.dueMs && !unit.managerRestartDue(now + most));
+}
+
+/* The check of an update on trial is asked about as it ends, not at the next poll. */
+static void test_trial_dialog_closes_as_the_check_ends(void) {
+    UiController ui;
+    Request request;
+    loaded(&ui, "APPS\t1\ttest", "RUNNING\t0");
+    ui.setupDue = 1;
+    ui.queued = nbt::gui::R_SETUP;
+    CHECK(ui.nextRequest(now, request) == 1 && !strcmp(request.command, "SETUP"));
+    CHECK(ui.reply("SETUP\ttrial", now) == 0 && ui.trialSinceMs == now);
+    const uint64_t since = now, end = since + nbt::gui::kTrialCheckMs;
+    CHECK(nbt::gui::kTrialCheckMs > NBT_MANAGER_CHECK_MS && NBT_MANAGER_CHECK_MS == 5000u);
+    unsigned asked = 0;
+    uint64_t last = 0;
+    for (; now <= end; now += 20) {
+        while (ui.nextRequest(now, request) == 1) {
+            const bool setup = !strcmp(request.command, "SETUP");
+            asked += setup;
+            last = setup ? now : last;
+            CHECK(ui.reply(setup                                        ? "SETUP\ttrial"
+                           : !strcmp(request.command, "RUNNING status") ? "RUNNING\t0"
+                           : !strcmp(request.command, "PHONE STATUS")   ? "PHONE\tnone"
+                           : !strcmp(request.command, "SERVICES")
+                               ? "SERVICES\t0"
+                               : "STATUS\t0\t-\t-\t-\t0\t-\tIdle",
+                           now) == 0);
+        }
+    }
+    CHECK(last >= end - 20 && last <= end && asked >= 3 && asked <= 6 && ui.trialSinceMs == since);
+    /* Not over yet (a slow disk): asked again in a moment, then the dialog closes. */
+    now = last + nbt::gui::kTrialLateMs;
+    while (ui.nextRequest(now, request) == 1 && strcmp(request.command, "SETUP")) {
+        CHECK(ui.reply(!strcmp(request.command, "RUNNING status") ? "RUNNING\t0"
+                       : !strcmp(request.command, "PHONE STATUS") ? "PHONE\tnone"
+                       : !strcmp(request.command, "SERVICES")     ? "SERVICES\t0"
+                                                              : "STATUS\t0\t-\t-\t-\t0\t-\tIdle",
+                       now) == 0);
+    }
+    CHECK(!strcmp(request.command, "SETUP") && ui.reply("SETUP\tlauncher", now) == 0);
+    CHECK(!ui.trialSinceMs && view_contains(&ui, "is ready"));
+}
+
+/* An approved manager update shows 3 s at most in a dialog that takes no input, then
  * the GUI ends for the launcher to start it (NBT_MANAGER_GUI_EXIT_UPDATE). */
 static void test_manager_update_restarts(void) {
     UiController ui;
@@ -3741,6 +3812,8 @@ int main(void) {
     test_self_test();
     test_manager_update_review();
     test_manager_update_restarts();
+    test_manager_update_waits_for_its_phone_only();
+    test_trial_dialog_closes_as_the_check_ends();
     test_shortcut_names_question();
     test_shortcuts_section();
     test_review_after_a_hold_stop();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "nbt/gui/menu_keys.hpp"
 #include "nbt/gui/app_icons.hpp"
+#include "nbt/gui/setup_ui.hpp"
 #include "nbt/gui/view_builder.hpp"
 
 #include <string.h>
@@ -71,7 +72,7 @@ void menuDialog(const UiController &ui, UiView &v) {
         textf(v.modal.title, sizeof(v.modal.title), T_UPDATING_MANAGER);
         textf(v.modal.text, sizeof(v.modal.text), T_CHECKING_MANAGER, ui.version);
         v.modal.progress =
-            spent >= kAppHealthMs ? 99 : static_cast<int>(spent * 100u / kAppHealthMs);
+            spent >= kTrialCheckMs ? 99 : static_cast<int>(spent * 100u / kTrialCheckMs);
     } else if (ui.holding && !ui.appMenu.enabled() && ui.holdIndex < ui.appCount &&
                ui.runs(ui.holdIndex) && ui.clockMs >= ui.holdMs &&
                ui.clockMs - ui.holdMs >= kHoldShowMs) {

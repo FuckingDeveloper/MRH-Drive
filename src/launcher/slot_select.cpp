@@ -5,19 +5,30 @@
 #include "nbt/manager_stage.h"
 
 #include <errno.h>
+#include <string.h>
 
 namespace nbt {
 namespace launcher {
 
+namespace {
+
+bool sameSlot(const nbt_manager_slot &a, const nbt_manager_slot *b) {
+    return b && b->sequence && a.slot == b->slot && a.sequence == b->sequence &&
+           !memcmp(a.release_hash, b->release_hash, sizeof(a.release_hash));
+}
+
+} // namespace
+
 core::Status selectSlot(storage::ManagedRoot &root, SlotStore &store, nbt_manager_state &state,
-                        bool &trial) {
+                        bool &trial, const nbt_manager_slot *checked) {
     core::Status status = store.load(state);
     if (!status.ok()) {
         return status;
     }
     trial = false;
     if (state.pending) {
-        if (nbt_manager_verify_slot(root.legacy(), &state.previous)) {
+        if (!sameSlot(state.previous, checked) &&
+            nbt_manager_verify_slot(root.legacy(), &state.previous)) {
             return core::Status::error(errno ? errno : EIO,
                                        "known-good manager slot verification failed");
         }

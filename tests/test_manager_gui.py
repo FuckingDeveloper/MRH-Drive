@@ -527,6 +527,68 @@ open(root + "/stopped", "w").close()
         self.assertNotIn("shown at once", log)
         self.assertIn("shown once iDrive holds its focus", log)
 
+    def update_wait(self, told_after):
+        """Seconds the GUI shows an approved update of itself before it ends for it
+        (status 3), its phone told `told_after` seconds into the wait, or never."""
+        import struct
+        digest = "a" * 64
+        script = self.worker.read_text()
+        script = script.replace('pending = b""\n', 'pending = b""\nstep = 0\n', 1)
+        script = script.replace('''            os.write(fd, b"STATUS\\t0\\t-\\t-\\t-\\t0\\t-\\tIdle\\n")
+''', '''            os.write(fd, b"STATUS\\t4\\tmanager\\tv3\\t-\\t0\\t-\\tNBT Manager v3 starts in a moment\\n" if step == 2 else
+                     b"STATUS\\t2\\tmanager\\tv2\\tv3\\t3\\t%s\\tPackage verified; approve in iDrive\\n")
+        elif line == b"PROGRESS":
+            os.write(fd, b"PROGRESS\\t0\\t0\\n")
+        elif line.startswith(b"APPROVE "):
+            step = 2
+            os.write(fd, b"OK installing\\n")
+''' % digest)
+        self.worker.write_text(script)
+        debug = self.root / "manager" / "debug.log"
+        debug.write_text("")
+        debug.chmod(0o600)
+        told = Path(self.tmp.name) / "told"
+        lease = os.open(self.root / "lease", os.O_CREAT | os.O_RDWR, 0o600)
+        reader, writer = os.pipe()
+        self.addCleanup(os.close, lease)
+        self.addCleanup(os.close, reader)
+        controller = Path(self.tmp.name) / "controller"
+        # On the review, once it shows: the knob to Install, and a push.
+        header = struct.pack("<IIIHHBBHB3xII", 0, 2, 0, 0x100, 0x5000, 0xE5, 3, 0xC46, 0xC, 0, 8)
+        controller.write_text("WAIT 3000\n" + "\n".join(
+            (header + bytes([1, 0, position, push, 0, 0, 0, 0xFF])).hex()
+            for position, push in ((100, 0), (99, 0), (99, 1), (99, 0))) + "\n")
+        process = subprocess.Popen([GUI, "--test-root", self.root, "--test-worker", self.worker,
+                                    "--ready-fd", str(writer), "--lease-fd", str(lease)],
+                                   pass_fds=(writer, lease),
+                                   env=dict(self.env, NBT_TEST_UPDATE_TOLD=str(told),
+                                            NBT_TEST_INPUT_LIBRARY=str(BUILD / "libfake_dsi.so"),
+                                            NBT_FAKE_DSI_SCRIPT=str(controller),
+                                            NBT_FAKE_DSI_LOG=str(Path(self.tmp.name) / "dsi.log")))
+        self.processes.append(process)
+        os.close(writer)
+        self.wait_for(lambda: "-> restarting" in debug.read_text())
+        started = time.monotonic()
+        if told_after is not None:
+            time.sleep(told_after)
+            told.write_text("1")
+            told.chmod(0o600)
+        self.assertEqual(process.wait(timeout=10), 3)
+        return time.monotonic() - started, debug.read_text()
+
+    def test_an_approved_update_waits_until_its_phone_knows(self):
+        waited, log = self.update_wait(told_after=0.2)
+        self.assertGreater(waited, 0.8)  # the dialog can be read
+        self.assertLess(waited, 2.3)
+        self.assertIn("the phone knows the update starts", log)
+        self.assertIn("the manager update starts", log)
+
+    def test_an_approved_update_starts_without_word_from_its_phone(self):
+        waited, log = self.update_wait(told_after=None)
+        self.assertGreater(waited, 2.5)
+        self.assertLess(waited, 5)
+        self.assertNotIn("the phone knows", log)
+
     @staticmethod
     def touch_datagrams(x, y, state, first, split=(2, 5, 5)):
         """One touch message (one finger) as a 1440x540 unit sends it: 12

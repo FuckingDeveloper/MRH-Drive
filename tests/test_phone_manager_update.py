@@ -78,8 +78,10 @@ class PhoneManagerUpdateTests(unittest.TestCase):
             (self.root / part).mkdir(parents=True, exist_ok=True, mode=0o700)
         self.parent, child = socket.socketpair()
         self.parent.settimeout(5)
+        self.told = Path(self.tmp.name) / 'told'
         self.worker = subprocess.Popen([BUILD / 'managerd-test', '--control-fd', str(child.fileno()),
                                         '--root', self.root], pass_fds=[child.fileno()],
+                                       env=dict(os.environ, NBT_TEST_UPDATE_TOLD=str(self.told)),
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         child.close()
         self.stream = self.parent.makefile('rb')
@@ -132,6 +134,22 @@ class PhoneManagerUpdateTests(unittest.TestCase):
         self.assertEqual((record['phase'], int(record['sequence'])), ('pending', 3))
         again = run(BUILD / 'manager-stage-probe', self.root, 'requested')
         self.assertEqual((again.returncode, again.stdout), (0, b'0\n'))
+
+    def test_the_gui_learns_when_the_phone_knows_the_update_starts(self):
+        def flag():
+            return self.told.read_text() if self.told.exists() else ''
+        self.told.write_text('1')  # an earlier update's, never read
+        self.told.chmod(0o600)
+        digest, _ = self.send(3)
+        status = self.phone.request(self.host, 'GET', '/v1/status')[1]
+        self.assertTrue(status.startswith(b'STATUS\tverified\t'), status)
+        self.assertEqual(self.command(f'APPROVE {digest} normal'), 'OK installing')
+        self.assertEqual(flag(), '0')  # approved: nobody was told yet
+        self.command('STATUS')         # the car's own screen is not the phone
+        self.assertEqual(flag(), '0')
+        self.assertEqual(self.phone.request(self.host, 'GET', '/v1/status')[1],
+                         b'STATUS\tinstalled\tNBT Manager v3 starts in a moment\n')
+        self.assertEqual(flag(), '1')
 
     def rejected(self, sequence, reason):
         _, status = self.send(sequence)

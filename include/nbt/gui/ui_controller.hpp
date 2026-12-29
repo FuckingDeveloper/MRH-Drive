@@ -40,8 +40,6 @@ static const unsigned kToastMs = 2600;
 static const unsigned kStaleListMs = 5000; // LIST again for an unlisted application
 static const size_t kVersionMax = 23;
 static const size_t kShortcutEntries = 3; // iDrive's App shortcut entries (NBT_SHORTCUTS)
-/* An installed candidate counts as healthy after NBT_HEALTHY_MS ready. */
-static const unsigned kAppHealthMs = NBT_HEALTHY_MS;
 
 /* Worker STATUS state numbers; see PROTOCOL.md. */
 enum WorkerStateCode {
