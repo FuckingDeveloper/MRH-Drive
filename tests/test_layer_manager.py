@@ -941,6 +941,19 @@ class LingeringToolTests(unittest.TestCase):
                 os.kill(pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+        # The GUI does not wait for its last call, which still writes in the folder that goes next.
+        self.wait_for(lambda: not self.of_this_test(), 15)
+
+    def of_this_test(self):
+        """The pids of the processes started with this test's LayerManager."""
+        mark, found = f"NBT_FAKE_LM_STATE={self.state_path}\0".encode(), []
+        for environ in Path("/proc").glob("[0-9]*/environ"):
+            try:
+                if mark in environ.read_bytes():
+                    found.append(int(environ.parent.name))
+            except OSError:  # another user's, or gone
+                pass
+        return found
 
     def wait_for(self, predicate, timeout=10):
         deadline = time.monotonic() + timeout

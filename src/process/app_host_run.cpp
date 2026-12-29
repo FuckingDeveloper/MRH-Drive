@@ -26,9 +26,9 @@ namespace {
 
 #ifdef NBT_TESTING
 /* Holds the loop up once, as a slow fsync or call would: when the file
- * NBT_TEST_HOST_STALL names appears, for the milliseconds it holds. */
-void stallForTests() {
-    const char *path = getenv("NBT_TEST_HOST_STALL");
+ * the variable `name` names appears, for the milliseconds it holds. */
+void stallForTests(const char *name) {
+    const char *path = getenv(name);
     FILE *file = path && path[0] ? fopen(path, "r") : NULL;
     if (!file) {
         return;
@@ -103,7 +103,7 @@ int AppHostSupervisor::superviseLoop() {
         wirelessLogDrain(output_.log());
         output_.log().syncDue();
 #ifdef NBT_TESTING
-        stallForTests();
+        stallForTests("NBT_TEST_HOST_STALL");
 #endif
         channels_.poll(now, ready[0].revents);
         bridge_.poll(now, child_.ready != 0, pause_.paused());
@@ -160,22 +160,28 @@ int AppHostSupervisor::superviseLoop() {
         }
         // Asked while it still starts (MENU pressed meanwhile): paused once ready.
         const bool pauseNow = !service_ && child_.ready && takePause();
+        // Read once, for the resume and the forward: a show that comes while it is being
+        // paused stays for the next turn. Read again below, it was forwarded to an
+        // application that stayed stopped.
+        const bool showNow = takeShow();
         const int step =
-            pause_.service(app_, child_, channels_, output_.log(), now, pauseNow, showPending());
+            pause_.service(app_, child_, channels_, output_.log(), now, pauseNow, showNow);
+#ifdef NBT_TESTING
+        if (pauseNow) {
+            stallForTests("NBT_TEST_PAUSE_STALL");
+        }
+#endif
         if (step) {
             if (step > 0) {
                 stopHost(); // paused for 2 minutes
             }
             return step > 0 ? 0 : 1;
         }
-        if (showPending()) {
-            showDone();
-            if (advertised_) {
-                if (kill(child_.pid, SIGUSR1) && errno != ESRCH) {
-                    return 1;
-                }
-                nbt_logf("host %s: show forwarded", app_);
+        if (showNow && advertised_) {
+            if (kill(child_.pid, SIGUSR1) && errno != ESRCH) {
+                return 1;
             }
+            nbt_logf("host %s: show forwarded", app_);
         }
     }
     return 0;

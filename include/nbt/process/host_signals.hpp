@@ -12,9 +12,9 @@ namespace process {
 int installHostSignals();
 bool hostStopping();
 void stopHost();
-bool showPending();
-void showDone();
-/* Whether a pause was asked since the last call. */
+/* Whether a show, a pause was asked since the last call. Each is taken once, by one
+ * read: what comes after it stays for the next call. */
+bool takeShow();
 bool takePause();
 
 } // namespace process

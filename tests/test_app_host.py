@@ -908,6 +908,29 @@ while not stopping:
         self.wait_for(lambda: command("RUNNING") == "RUNNING\t0")
         self.assertEqual(command("QUIT"), "OK")
 
+    def test_a_show_asked_while_it_is_being_paused_is_not_lost(self):
+        """Opened again while the host was still setting it aside: the show was taken as done and
+        the application stayed stopped, behind its own screen, for the two minutes of a pause."""
+        note, stall = self.root / "number-keys", self.root / "pause-stall"
+        for name, path in (("NBT_TEST_NUMBER_KEYS", note), ("NBT_TEST_PAUSE_STALL", stall)):
+            os.environ[name] = str(path)
+            self.addCleanup(os.environ.pop, name, None)
+        self.traced_app(uses="show", optional="number-keys", bridge="1.26")
+        _, command = self.worker()
+        self.assertEqual(command("START test"), "OK screen")
+        self.wait_for(lambda: show_holder(self.host_lock))
+        self.wait_for(note.exists)
+        stall.write_text("700")  # the host is held up between its pause and what follows
+        os.kill(lock_holder(self.host_lock), signal.SIGUSR2)
+        self.wait_for(lambda: not note.exists())
+        self.assertEqual(command("START test"), "OK screen")
+        self.wait_for(lambda: not stall.exists())
+        self.wait_for(lambda: "show" in self.events())
+        self.assertTrue(note.exists())
+        self.assertEqual(command("STOP test"), "OK")
+        self.wait_for(lambda: command("RUNNING") == "RUNNING\t0")
+        self.assertEqual(command("QUIT"), "OK")
+
     def test_a_pause_asked_while_it_starts_waits_for_readiness(self):
         def state():
             return Path(f"/proc/{lock_holder(self.lease)}/stat").read_text().rsplit(")", 1)[1].split()[0]

@@ -61,18 +61,21 @@ void stopHost() {
     stopping = 1;
 }
 
-bool showPending() {
-    return showRequested != 0;
-}
-
-void showDone() {
+// Cleared only when seen: one that comes between the two is not lost.
+bool takeShow() {
+    if (!showRequested) {
+        return false;
+    }
     showRequested = 0;
+    return true;
 }
 
 bool takePause() {
-    const bool asked = pauseRequested != 0;
+    if (!pauseRequested) {
+        return false;
+    }
     pauseRequested = 0;
-    return asked;
+    return true;
 }
 
 } // namespace process

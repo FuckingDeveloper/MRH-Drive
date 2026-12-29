@@ -30,6 +30,7 @@ gone; the last release's own tests run against every change (docs/manager-releas
 | Takes a call, then has the application back | until 0.35 | `tests/test_app_return.cpp: test_call_after_the_screen` |
 | Has an application back after a call or the reverse camera on NBT, wherever its frame was | until 0.57.4 | `tests/test_display_deadline.cpp: test_a_pause_is_not_the_frames_time` |
 | Accepts or ends a call with the knob, moves a camera view with it, then has the application back | 0.55.0 to 0.57.1 | `tests/test_capture_shim.py: test_a_call_handled_with_the_controller_brings_the_application_back`, `tests/test_app_return.cpp: test_call_handled_with_the_knob`, `tests/test_app_return.cpp: test_push_just_before_a_call`, `tests/test_app_return.cpp: test_camera_with_a_tilt` |
+| Opens an application again at the moment it is set aside for iDrive | until 0.57.4 | `tests/test_app_host.py: test_a_show_asked_while_it_is_being_paused_is_not_lost` |
 | Presses MENU or NAV during a call and stays in iDrive | | `tests/test_app_return.cpp: test_menu_during_a_call`, `tests/test_capture.cpp: test_native_key_class` |
 | Presses a number key for the screen iDrive is on already (CarPlay) in an application opened over it: iDrive shows | 0.57.0, 0.57.1 | `tests/test_hmi_hold.cpp: test_phone_show_number_key`, `tests/test_capture.cpp: test_number_keys` |
 | Touches an application after iDrive took its focus for a moment | until 0.57.1 | `tests/test_layer_manager.py: test_shown_app_has_its_touch_back_after_a_pause` |
