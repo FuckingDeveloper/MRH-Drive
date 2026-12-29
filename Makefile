@@ -199,10 +199,8 @@ $(LVGL_DIR)/lvgl.h:
 # LVGL itself, built by the SDK (libnbt-lvgl, its NEON blending on the car).
 SDK_LIB = $(BUILD_DIR)/sdk/lib
 SDK_MAKE = $(MAKE) --no-print-directory -C "$(NBT_SDK_DIR)" BUILD_DIR=$(BUILD_DIR)/sdk QNX_ENV="$(QNX_ENV)"
-$(SDK_LIB)/libnbt-lvgl-host.a: $(LVGL_DEPS) FORCE
-	+$(SDK_MAKE) $@
-$(SDK_LIB)/libnbt-lvgl-qnx-sdp.a: $(LVGL_DEPS) FORCE
-	+$(SDK_MAKE) $@
+$(SDK_LIB)/libnbt-lvgl-host.a $(SDK_LIB)/libnbt-lvgl-qnx-sdp.a: $(LVGL_DEPS) FORCE
+	+$(SDK_MAKE) -f Makefile -f "$(abspath tools/lvgl-neon.mk)" $@
 $(SDK_LIB)/libnbt-ui-text-host.a $(SDK_LIB)/libnbt-ui-text-qnx-sdp.a: FORCE
 	+$(SDK_MAKE) $@
 # The kit's pages (nbt/ui/renderer.hpp) the GUI draws with; its fonts are the
