@@ -144,23 +144,23 @@ $(ZSTD_DIR)/zstd.h:
 
 $(OBJ_DIR)/host/zstd/%.o: $(ZSTD_DIR)/%.c $(ZSTD_DIR)/zstd.h $(call stamp,host)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(ZSTD_DEFS) -fstack-protector-all -w -MMD -MP -c $< -o $@
+	$(CC) $(CFLAGS) $(ZSTD_DEFS) -fstack-protector-all -w -MD -MP -c $< -o $@
 
 $(OBJ_DIR)/host/%.o: %.cpp $(call stamp,host)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(NBT_CXXFLAGS) -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(NBT_CXXFLAGS) -MD -MP -c $< -o $@
 
 $(OBJ_DIR)/testing/%.o: %.cpp $(call stamp,host)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(NBT_CXXFLAGS) -DNBT_TESTING -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(NBT_CXXFLAGS) -DNBT_TESTING -MD -MP -c $< -o $@
 
 $(OBJ_DIR)/host/%.o: %.c $(call stamp,host)
 	@mkdir -p $(dir $@)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(NBT_CFLAGS) -MMD -MP -c $< -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(NBT_CFLAGS) -MD -MP -c $< -o $@
 
 $(OBJ_DIR)/testing/%.o: %.c $(call stamp,host)
 	@mkdir -p $(dir $@)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(NBT_CFLAGS) -DNBT_TESTING -MMD -MP -c $< -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(NBT_CFLAGS) -DNBT_TESTING -MD -MP -c $< -o $@
 
 # Each program links the SDK's kit after them (LDLIBS); a newer one rebuilds
 # them, so the programs relink.
@@ -217,7 +217,7 @@ GUI_FONT_SRC = $(sort $(wildcard src/gui/fonts/*.c))
 
 $(BUILD_DIR)/gui-fonts/%.o: src/gui/fonts/%.c $(LVGL_DEPS) $(call stamp,lvgl)
 	@mkdir -p $(dir $@)
-	$(CC) $(LVGL_CPPFLAGS) -idirafter $(NBT_SDK_DIR)/include -D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE $(LVGL_CFLAGS) -MMD -MP -c $< -o $@
+	$(CC) $(LVGL_CPPFLAGS) -idirafter $(NBT_SDK_DIR)/include -D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE $(LVGL_CFLAGS) -MD -MP -c $< -o $@
 
 $(BUILD_DIR)/libgui-fonts.a: $(patsubst src/gui/fonts/%.c,$(BUILD_DIR)/gui-fonts/%.o,$(GUI_FONT_SRC))
 	rm -f $@
@@ -263,16 +263,16 @@ $(BUILD_DIR)/bridge-test: $(OBJ_DIR)/host/tests/test_bridge.o $(HOST_LIB)
 
 $(OBJ_DIR)/usb-shim/%.o: src/gamepad/%.cpp $(call stamp,host)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CPPFLAGS) -Itests/fake_usb -D__QNX__ $(CXXFLAGS) $(NBT_CXXFLAGS) -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) -Itests/fake_usb -D__QNX__ $(CXXFLAGS) $(NBT_CXXFLAGS) -MD -MP -c $< -o $@
 $(OBJ_DIR)/usb-shim/%.o: src/usb/%.cpp $(call stamp,host)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CPPFLAGS) -Itests/fake_usb -D__QNX__ $(CXXFLAGS) $(NBT_CXXFLAGS) -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) -Itests/fake_usb -D__QNX__ $(CXXFLAGS) $(NBT_CXXFLAGS) -MD -MP -c $< -o $@
 # Desktop builds of the USB code (src/usb) run on tests/fake_usb: libusbdi
 # comes from NBT_TEST_USBDI_LIBRARY (tests/fake_usbdi.c) under NBT_TESTING.
 $(OBJ_DIR)/host/src/usb/%.o $(OBJ_DIR)/testing/src/usb/%.o: CPPFLAGS += -Itests/fake_usb -DNBT_USB_FAKE
 $(OBJ_DIR)/host/tests/test_usb_gamepad.o: tests/test_usb_gamepad.cpp $(call stamp,host)
 	@mkdir -p $(dir $@)
-	$(CXX) $(CPPFLAGS) -Itests/fake_usb $(CXXFLAGS) $(NBT_CXXFLAGS) -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) -Itests/fake_usb $(CXXFLAGS) $(NBT_CXXFLAGS) -MD -MP -c $< -o $@
 $(BUILD_DIR)/usb-gamepad-test: $(OBJ_DIR)/host/tests/test_usb_gamepad.o $(OBJ_DIR)/usb-shim/usb_device.o $(OBJ_DIR)/usb-shim/usb_transport.o $(OBJ_DIR)/usb-shim/usb_discovery.o $(OBJ_DIR)/usb-shim/usb_configuration.o $(OBJ_DIR)/usb-shim/usbdi.o $(HOST_LIB)
 	$(HOST_LINK) -pthread -ldl
 
@@ -574,7 +574,7 @@ QNX_EXECUTABLES = nbt-managerd-qnx nbt-manager-launcher nbt-manager-gui nbt-veri
 # qcc ignores -MMD/-MP (it once wrote a file named "-MP"), so no QNX object
 # was rebuilt when a header changed: dev31 shipped a GUI whose objects
 # disagreed on UiController's layout. The preprocessor takes them directly.
-QNX_DEPFLAGS = -Wp,-MMD,$(@:.o=.d) -Wp,-MP -Wp,-MT,$@
+QNX_DEPFLAGS = -Wp,-MD,$(@:.o=.d) -Wp,-MP -Wp,-MT,$@
 QNX_ZSTD_OBJ = $(patsubst $(ZSTD_DIR)/%.c,$(OBJ_DIR)/qnx/zstd/%.o,$(ZSTD_SRC))
 QNX_OBJ = $(patsubst %.cpp,$(OBJ_DIR)/qnx/%.o,$(NBT_SRC)) $(patsubst %.c,$(OBJ_DIR)/qnx/%.o,$(NBT_LIB_C)) $(QNX_ZSTD_OBJ)
 QNX_LIB = $(BUILD_DIR)/libnbt-qnx.a

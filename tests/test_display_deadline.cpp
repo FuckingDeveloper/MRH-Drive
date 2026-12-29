@@ -7,6 +7,7 @@
 
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -37,21 +38,26 @@ int pausedInAFrame(bool stuck) {
     return waitpid(child, &status, 0) == child && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
-bool test_a_pause_is_not_the_frames_time() {
-    return pausedInAFrame(false) == 0;
+void check(bool held, const char *what) {
+    if (held)
+        return;
+    fprintf(stderr, "failed: %s\n", what);
+    exit(1);
 }
 
-bool test_a_stuck_display_still_ends_it() {
-    return pausedInAFrame(true) == 7;
+void test_a_pause_is_not_the_frames_time() {
+    check(pausedInAFrame(false) == 0, "an application paused in a frame goes on");
+}
+
+void test_a_stuck_display_still_ends_it() {
+    check(pausedInAFrame(true) == 7, "a call that does not return ends the application");
 }
 
 } // namespace
 
 int main() {
-    if (!test_a_pause_is_not_the_frames_time() || !test_a_stuck_display_still_ends_it()) {
-        fprintf(stderr, "the display's limit counts a pause, or no longer ends a stuck call\n");
-        return 1;
-    }
+    test_a_pause_is_not_the_frames_time();
+    test_a_stuck_display_still_ends_it();
     printf("display deadline tests passed\n");
     return 0;
 }
