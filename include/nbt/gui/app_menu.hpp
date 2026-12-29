@@ -16,6 +16,8 @@ class AppMenu {
 public:
     Dock dock;
     void start(const char *root);
+    // The preview keeps demo artwork and persistent preferences in separate roots.
+    void loadPreferences(const char *root);
     void reconcile(UiController &ui);
     void leave(size_t focus);
     bool reset(UiController &ui);

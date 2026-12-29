@@ -39,6 +39,10 @@ const char *name(const char *id) {
 
 void AppMenu::start(const char *root) {
     appIconsStart(root);
+    loadPreferences(root);
+}
+
+void AppMenu::loadPreferences(const char *root) {
     dock.start(root);
     enabled_ = icons_ = true;
     custom_ = false;

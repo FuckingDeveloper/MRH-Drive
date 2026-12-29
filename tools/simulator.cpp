@@ -500,8 +500,10 @@ static void worker(const char *command, char *reply, size_t size, uint64_t now) 
         }
         if (setting >= 0 && nbt_setting_allows(&list->items[setting], value)) {
 #ifdef NBT_MACOS_PREVIEW
-            if (list == &manager_settings && !strcmp(key, "theme") &&
-                !display.save(preview::DisplaySettings::Theme, value)) {
+            if (list == &manager_settings &&
+                ((!strcmp(key, "theme") && !display.save(preview::DisplaySettings::Theme, value)) ||
+                 (!strcmp(key, "motion") &&
+                  !display.save(preview::DisplaySettings::Motion, value)))) {
                 snprintf(reply, size, "ERR settings");
                 return;
             }
@@ -580,7 +582,16 @@ static int render(const nbt::gui::UiController &ui, nbt::gui::Frame &frame,
 #ifdef NBT_MACOS_PREVIEW
 void preview::Session::restore(const char *root) {
     display.directory = std::string(root) + "/manager";
-    ui.appMenu.dock.start(root);
+    ui.appMenu.loadPreferences(root);
+    const int motion = nbt_settings_find(&manager_settings, "motion");
+    if (motion >= 0) {
+        auto &setting = manager_settings.items[motion];
+        const auto id = display.read(DisplaySettings::Motion);
+        if (!id.empty() && nbt_setting_allows(&setting, id.c_str())) {
+            strcpy(setting.value, id.c_str());
+        }
+        nbt::ui::set_motion(!strcmp(setting.value, "on"));
+    }
     const int index = nbt_settings_find(&manager_settings, "theme");
     if (index >= 0 && !getenv("NBT_THEME") && !getenv("MRH_STOCK")) {
         const auto id = display.read(DisplaySettings::Theme);

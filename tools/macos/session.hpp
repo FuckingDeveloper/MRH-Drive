@@ -10,7 +10,7 @@ namespace preview {
 // Only enabled by the interactive demo. Each choice has an independent file.
 struct DisplaySettings {
     std::string directory;
-    enum Key { Theme, Language };
+    enum Key { Theme, Language, Motion };
     std::string read(Key key) const;
     bool save(Key key, const char *code) const;
 };

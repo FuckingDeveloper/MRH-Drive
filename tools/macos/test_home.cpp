@@ -27,7 +27,10 @@ static int checkDisplay(const char *mode, const char *root) {
     auto &s = *session;
     assert(s.start());
     s.restore(root);
-    nbt::ui::set_motion(false);
+    const bool motionAtStart = nbt::ui::motion();
+    if (strcmp(mode, "layout-save")) {
+        nbt::ui::set_motion(false);
+    }
     uint64_t now = 10000;
     auto settle = [&] {
         for (int i = 0; i < 10; ++i, now += 10) {
@@ -69,6 +72,43 @@ static int checkDisplay(const char *mode, const char *root) {
         assert(s.ui.focus == s.ui.uninstallItem());
         return 0;
     }
+    if (!strcmp(mode, "layout-save")) {
+        s.switchTheme(preview::Orbit);
+        settle();
+        press(KeyUp);
+        press(KeySelect);
+        press(KeySelect);
+        assert(s.view.screen == Settings);
+        press(KeyDown);
+        press(KeySelect);
+        assert(s.view.screen == Choice && s.view.focus == 1);
+        press(KeyUp);
+        press(KeySelect);
+        assert(!nbt::ui::motion());
+        press(KeyBack);
+        press(KeyBack);
+        assert(s.view.screen == Apps);
+        assert(s.ui.appMenu.tap(s.ui, s.ui.appCount + 1, false));
+        settle();
+        assert(!s.view.appGrid);
+        assert(s.ui.appMenu.tap(s.ui, 0, true));
+        settle();
+        press(KeyDown);
+        press(KeySelect);
+        assert(!s.ui.appMenu.picked() && !strcmp(s.view.items[0], "b"));
+        return 0;
+    }
+    if (!strcmp(mode, "layout-restore")) {
+        assert(s.view.orbit && !s.view.appGrid && !strcmp(s.view.items[0], "b"));
+        assert(!motionAtStart);
+        press(KeyUp);
+        press(KeySelect);
+        press(KeySelect);
+        press(KeyDown);
+        press(KeySelect);
+        assert(s.view.screen == Choice && s.view.focus == 0);
+        return 0;
+    }
     if (!strcmp(mode, "save")) {
         s.switchTheme(preview::Orbit);
         settle();
@@ -105,7 +145,7 @@ static int checkDisplay(const char *mode, const char *root) {
         assert(s.view.orbit && s.ui.languageChoice == nbt::model::LangRu);
         assert(!strcmp(s.view.items[s.view.appTiles + 1], "Список"));
     } else {
-        assert(!strcmp(mode, "invalid") && preview::design() == preview::Apple &&
+        assert(!strcmp(mode, "invalid") && motionAtStart && preview::design() == preview::Apple &&
                s.ui.languageChoice == nbt::model::kLanguageAuto);
     }
     return 0;

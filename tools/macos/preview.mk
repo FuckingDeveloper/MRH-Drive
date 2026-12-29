@@ -51,9 +51,10 @@ $(OBJ_DIR)/sdk-grid.o: $(NBT_SDK_DIR)/ui/grid.cpp $(call stamp,host)
 check-home: $(BUILD_DIR)/home-test
 	@set -e; state=$$(mktemp -d); trap 'rm -rf "$$state"' EXIT; \
 	mkdir -p "$$state/manager" "$$state/state/manager"; \
-	for step in save menu override restore shortcuts; do "$<" "$$step" "$$state"; done; \
+	for step in save menu override restore shortcuts layout-save layout-restore; do "$<" "$$step" "$$state"; done; \
 	printf 'orbit\ninvalid\n' > "$$state/manager/theme"; \
 	printf 'ru' > "$$state/manager/language"; \
+	printf 'unknown\n' > "$$state/manager/motion"; \
 	"$<" invalid "$$state"; echo 'Preview display settings across restarts: OK'
 	@set -e; for frame in 720x270 1280x480 1440x540; do \
 		NBT_SIM_FRAME=$$frame $<; \

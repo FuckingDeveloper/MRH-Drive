@@ -292,7 +292,7 @@ int main(int argc, char **argv) {
         }
         if (remember) {
             // The disposable app fixtures and deterministic snapshots do not own
-            // the interactive user's dock, theme or language.
+            // the interactive user's display and app menu preferences.
             NSString *root = [NSFileManager.defaultManager.currentDirectoryPath
                 stringByAppendingPathComponent:@"build/preview/user-state"];
             bool ready = true;

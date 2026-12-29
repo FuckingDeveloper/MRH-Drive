@@ -202,8 +202,10 @@ namespace preview {
 namespace {
 NSString *recordPath(const DisplaySettings &settings, DisplaySettings::Key key) {
     NSString *base = [NSString stringWithUTF8String:settings.directory.c_str()];
-    return [base
-        stringByAppendingPathComponent:key == DisplaySettings::Theme ? @"theme" : @"language"];
+    NSString *name = key == DisplaySettings::Theme    ? @"theme"
+                     : key == DisplaySettings::Motion ? @"motion"
+                                                      : @"language";
+    return [base stringByAppendingPathComponent:name];
 }
 } // namespace
 std::string DisplaySettings::read(Key key) const {
