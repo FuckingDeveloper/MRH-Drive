@@ -79,6 +79,9 @@ Clearing on normal expiry and exit is best effort after connection loss
 or a process crash. Verify takeover, cancellation, battery cycling and
 terminal placement on each vehicle before relying on output.
 
+See the [navigation design](navigation-core.md) for the proposed CarPlay
+source, its lifetime outside the GUI and ownership of the cluster.
+
 ## Protocol
 
 `include/nbt/hud_wire.h` defines the complete codec shared with the SDK.
