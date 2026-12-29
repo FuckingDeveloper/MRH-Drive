@@ -45,46 +45,55 @@ struct Scene {
     static int aboveBaseline(const lv_font_t *font) {
         return lv_font_get_line_height(font) - font->base_line;
     }
-    bool title(lv_area_t &status) const {
-        status = none();
+    bool title(lv_area_t &heading, lv_area_t &status) const {
+        // Keep the right column clear of the dock even with both recent apps.
+        const int left = x(536), right = x(696), room = right - left;
+        const bool app = v.focus < v.appTiles;
+        const bool hasStatus = app && v.lineCount && v.appControls[0] && v.lines[0][0];
         const char *name = v.items[v.focus];
-        const auto *font = s.fonts.item;
+        const auto *font = s.fonts.line;
         const int length = text_width(name, font), height = lv_font_get_line_height(font);
-        const int left = x(24), top = y(22) - height / 2;
-        const int room = x(224);
+        const int top = y(hasStatus ? 223 : 233) - height / 2;
+        heading = area(left, top, room, height);
+        status = none();
         auto *clip = box(screen, left, top, room, height, 0, LV_OPA_TRANSP, 0);
         if (!clip) {
             return false;
         }
         lv_obj_set_scrollable(clip, false);
-        s.name_overflows = length > room && v.focus < v.appTiles;
+        s.name_overflows = length > room && app;
         const int shift =
             s.name_overflows ? (length - room) * static_cast<int>(s.p->name_tick % 41) / 40 : 0;
-        if (!label(clip, name, font, snow, -shift, 0, s.name_overflows ? length + 1 : room)) {
+        auto *title =
+            label(clip, name, font, snow, -shift, 0, s.name_overflows ? length + 1 : room);
+        if (!title) {
             return false;
         }
-        if (v.focus >= v.appTiles) {
-            return true;
+        if (!s.name_overflows) {
+            lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_RIGHT, 0);
         }
-        int end = left + (length < room ? length : room);
-        if (v.lineCount && v.appControls[0] && v.lines[0][0]) {
-            const int dot = end + x(12), start = dot + x(10);
-            const int limit = x(530) - start;
-            const int baseline = top + aboveBaseline(font);
+        int start = right - (length > x(96) ? length : x(96));
+        if (hasStatus) {
+            const int limit = room - x(12), cy = y(243);
+            const int noteWidth = text_width(v.lines[0], font);
+            const int dot = right - (noteWidth < limit ? noteWidth : limit) - x(10);
+            if (dot - x(2) < start) {
+                start = dot - x(2);
+            }
             const unsigned ink = v.appPicked ? 0xffbe55 : v.appActive[v.focus] ? 0x62efc9 : coral;
-            if (!box(screen, dot - x(2), y(20), x(4), y(4), ink, LV_OPA_COVER, LV_RADIUS_CIRCLE) ||
-                !label(screen, v.lines[0], s.fonts.line, 0xb9bac8, start,
-                       baseline - aboveBaseline(s.fonts.line), limit)) {
+            auto *note =
+                label(screen, v.lines[0], font, 0xaaaaba, right - limit, cy - height / 2, limit);
+            if (!note || !box(screen, dot - x(2), cy - y(2), x(4), y(4), ink, LV_OPA_COVER,
+                              LV_RADIUS_CIRCLE)) {
                 return false;
             }
-            const int note = text_width(v.lines[0], s.fonts.line);
-            end = start + (note < limit ? note : limit);
-            status = area(dot - x(5), 0, end - dot + x(10), y(44));
+            lv_obj_set_style_text_align(note, LV_TEXT_ALIGN_RIGHT, 0);
+            status = area(left, cy - height / 2, room, height);
         }
-        if (end < x(120)) {
-            end = x(120);
+        if (app) {
+            const int hitLeft = start - x(10) < left ? left : start - x(10);
+            s.target(area(hitLeft, y(208), right + x(10) - hitLeft, y(50)), Hit::kSlot, v.focus);
         }
-        s.target(area(x(14), 0, end + x(10) - x(14), y(44)), Hit::kSlot, v.focus);
         return true;
     }
     bool button(int cx, bool gear) const {
@@ -214,8 +223,8 @@ int draw(void *context, const ui::DrawContext &where) {
         return -1;
     }
     auto &d = s.next;
-    if (!panel.instruments() || !panel.title(d.row[4].area) || !panel.button(657, false) ||
-        !panel.button(693, true)) {
+    if (!panel.instruments() || !panel.title(d.row[0].area, d.row[4].area) ||
+        !panel.button(657, false) || !panel.button(693, true)) {
         return -1;
     }
     if (v.busy && !box(where.screen, panel.x(567), panel.y(19), panel.x(23), panel.y(3), coral,
@@ -232,8 +241,7 @@ int draw(void *context, const ui::DrawContext &where) {
     d.rows = 5;
     d.first = 0;
     d.list = area(0, 0, width, height);
-    // Scrolling only moves the name. The status has its own bounds beside it.
-    d.row[0].area = panel.bounds(14, 0, 240, 44);
+    // Scrolling the name leaves the status line below it untouched.
     d.row[0].key = hash_value(hash_text(kSeed, v.items[v.focus]), s.p->name_tick);
     d.row[4].key = titleKey(v);
     d.row[1].area = roadBounds(panel);

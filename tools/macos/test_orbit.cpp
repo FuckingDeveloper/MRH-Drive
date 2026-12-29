@@ -137,9 +137,12 @@ int main(int argc, char **argv) {
             capture(v);
             CHECK(hit(657, 21) == 8 && hit(693, 21) == 7);
             CHECK(hit(40, 110) < 0 && hit(40, 233) < 0);
-            CHECK(hit(40, 22) == (i < v.appTiles ? int(i) : -1));
+            CHECK(hit(40, 22) < 0 && hit(160, 22) < 0);
+            CHECK(hit(525, 233) < 0);
+            CHECK(hit(670, 223) == (i < v.appTiles ? int(i) : -1));
+            CHECK(hit(670, 243) == (i < v.appTiles ? int(i) : -1));
             if (!i) {
-                CHECK(hit(160, 22) == 0 && hit(540, 22) < 0);
+                CHECK(hit(540, 233) < 0 && hit(610, 223) == 0);
                 // Simulated readings are marked in the Mac window, outside the shared frame.
                 const auto connected = data;
                 v.telemetry.simulated = true;

@@ -130,7 +130,7 @@ void appMenuSteps(int theme, std::vector<Step> &steps) {
     steps.push_back(Step{"Orbit title scroll", v, false});
     strcpy(v.appControls, "Options");
     strcpy(v.lines[0], "Connected to the phone with an unusually long name");
-    steps.push_back(Step{"Orbit status beside scrolling title", v, false});
+    steps.push_back(Step{"Orbit status below scrolling title", v, false});
     v.appNameTick = 0;
     steps.push_back(Step{"Orbit title scroll", v, false});
     v.lines[0][0] = 0;
@@ -388,7 +388,10 @@ void test_partial(size_t width, size_t height, int theme) {
             CHECK(UiRenderer::itemAt(static_cast<int>(width * 657 / 720),
                                      static_cast<int>(height * 21 / 270)) ==
                   static_cast<int>(s.view.appTiles + 1));
-            if (!strcmp(s.what, "Orbit title scroll") || !strcmp(s.what, "Orbit moving")) {
+            if (!strcmp(s.what, "Orbit title scroll") || !strcmp(s.what, "Orbit status removed")) {
+                CHECK(changed.width > 0 && changed.x > width * 2 / 3 && changed.y > height * 2 / 3);
+            }
+            if (!strcmp(s.what, "Orbit moving")) {
                 CHECK(changed.width > 0 && changed.width < width / 2);
             }
         }
