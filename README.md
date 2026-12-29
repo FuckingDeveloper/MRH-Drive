@@ -330,6 +330,7 @@ link.
 
 | Document | Contents |
 | --- | --- |
+| [Ревью от 29.12.2026](docs/code-review-2026-12-29.md) | Результаты проверок, воспроизведение сбоев и приоритеты исправлений для версии `3e148da` |
 | [PROTOCOL.md](PROTOCOL.md) | Control channel, application contract, settings, paired-phone HTTP protocol |
 | [docs/app-bridge.md](docs/app-bridge.md) | The application bridge: capabilities, versioning, life of an application |
 | [docs/bridge-design.md](docs/bridge-design.md) | Designs beyond bridge 1.4: car data, focus hold, autostart, favourite entry |
