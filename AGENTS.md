@@ -22,6 +22,30 @@ existing contracts and callers before changing behavior.
 - Use isolated fixtures for local development. Preview results describe the
   host build. Record Linux, QNX VM and bench results separately.
 
+## Core changes, documentation and review
+
+- Trace shared behavior from the producer to every consumer with `git grep`.
+  Keep state, validation and expiry rules in the owning core component.
+  Themes render the same model. Keep demo input and AppKit in the Mac adapter.
+  For MRH Ecosystem the adjacent project owns its panel, IPC and recording
+  service. Follow [the integration checks](tools/macos/AGENTS.md) when changing
+  either side. Check each repository's status and commit its changes separately.
+- Update the existing guide in the same commit as the behavior. Use
+  [PROTOCOL.md](PROTOCOL.md) for wire changes, [app-bridge](docs/app-bridge.md)
+  for capabilities, [Night vision](docs/orbit.md) for shared screens and
+  [preview-macos](docs/preview-macos.md) for Mac controls. Document prerequisites,
+  steps, observable results, failure cases and limits. Link the guarding test.
+  For a new topic, add one page under `docs/` and link it from [README](README.md).
+  Verify links and examples. Use synthetic data for screenshots and fixtures.
+- Use `$ponytail:ponytail` to check scope and reuse before coding, then
+  `$ponytail:ponytail-review` on the staged diff and its callers. Reserve
+  `$ponytail:ponytail-audit` for repository-wide reviews. If unavailable, review
+  manually for broken contracts, failure paths, redundant code and missing
+  tests. Give a reproducer for each finding. Still run the checks below.
+- Check `git diff --cached --check`. Report exact commands, outcomes and skips.
+  Verify any claim of a pre-existing failure against the base commit or its CI.
+  Never silence warnings or weaken test coverage to obtain a passing build.
+
 ## Architecture and boundaries
 
 - Keep `plugin/` a small iDrive bridge. The manager GUI owns its screens, QR
