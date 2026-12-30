@@ -45,6 +45,17 @@ int main() {
                                    stringByAppendingPathComponent:name]));
             }
         };
+        auto checkReturn = [&](NSString *name) {
+            assert(!s.inside() && s.view.screen == Apps);
+            shot(name);
+            const auto first = s.pixels;
+            const size_t width = s.width, height = s.height;
+            Frame frame = {s.pixels.data(), s.pixels.size(), width, height, width * 4};
+            UiRenderer::invalidate();
+            UiRenderer renderer;
+            assert(renderer.render(s.view, nullptr, frame).ok());
+            assert(first == s.pixels);
+        };
         for (int i = 0; i < 10; ++i) {
             tick();
         }
@@ -72,6 +83,12 @@ int main() {
         assert(s.guest->online);
         assert(!s.guest->recording && !s.guest->buffered);
         shot(@"vehicle.png");
+        nbt::ui::set_motion(true);
+        key(27);
+        checkReturn(@"return-overview.png");
+        nbt::ui::set_motion(false);
+        key('\r');
+        assert(s.inside() && s.guest->pid == pid);
         s.click(500 * s.width / 1440, 40 * s.height / 540);
         tick();
         key('\r');
@@ -87,7 +104,8 @@ int main() {
         assert(marked && s.guest->remainingMs);
         const auto before = s.guest->sequence;
         key('m');
-        assert(!s.inside() && s.view.focus == selected && s.view.screen == Apps);
+        assert(s.view.focus == selected);
+        checkReturn(@"return-list.png");
         key('+');
         for (int i = 0;
              i < 150 && (s.guest->sequence < before + 3 || s.guest->eventSamples <= marked); ++i) {
@@ -115,13 +133,15 @@ int main() {
         tick();
         s.click(70 * s.width / 1440, 40 * s.height / 540);
         tick();
-        assert(!s.inside() && s.guest->recording);
+        checkReturn(@"return-tap.png");
+        assert(s.guest->recording);
         key('\r');
         assert(s.inside());
         key(27);
         assert(s.inside());
         key(27);
-        assert(!s.inside() && s.guest->recording);
+        checkReturn(@"return-back.png");
+        assert(s.guest->recording);
         key('x');
         for (int i = 0; i < 35; ++i) {
             tick();
@@ -165,7 +185,7 @@ int main() {
         tick();
         assert(hit && s.inside() && s.guest->pid == pid);
         key('m');
-        assert(!s.inside());
+        checkReturn(@"return-dock.png");
         for (int i = 0; i < 250 && !s.ui.service[guestIndex]; ++i) {
             tick();
         }

@@ -789,6 +789,7 @@ void preview::Session::click(int x, int y) {
 }
 
 int preview::Session::tick(uint64_t now) {
+    const bool wasInside = inside();
     liveClock = !now;
     if (!now) {
         const auto clock = nbt::core::monotonicMs();
@@ -836,12 +837,14 @@ int preview::Session::tick(uint64_t now) {
     }
     navigation.tick(now, instruments.hasSpeed ? instruments.speed : 0);
     if (guest) {
-        const bool active = inside();
         const bool drawn = guest->tick(*this, now);
         if (inside()) {
             return drawn ? 1 : 0;
         }
-        if (active) {
+        if (wasInside) {
+            // The guest replaced every pixel. None of the launcher's cached
+            // regions can be reused on the first frame back.
+            nbt::gui::UiRenderer::invalidate();
             ui.appMenu.wake();
             dirty = true;
         }
