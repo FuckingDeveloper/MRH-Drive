@@ -199,6 +199,9 @@ void toPage(const UiView &v, const ViewItems &items, ui::Dialog &dialog, char *d
         page.dialog = &dialog;
     }
     if (allowOrbit && v.showsOrbitRoad()) {
+        // This scene owns the whole screen. A kit depth slide would clip the
+        // road below the stock title while our own controls are fading in.
+        page.depth = 0;
         if (v.appGrid) {
             orbitPage(v, page, custom);
         } else {

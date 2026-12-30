@@ -797,6 +797,45 @@ static void test_message_shown_whole() {
     setCurrentLanguage(nbt::model::LangEn);
 }
 
+// BACK from Settings changes SDK depth, but Night vision owns the entire frame.
+static void test_night_back_to_apps() {
+    const bool motion = nbt::ui::motion();
+    nbt::ui::set_motion(true);
+    UiRenderer renderer;
+    UiView home = menu(0, 5);
+    home.orbit = home.appGrid = home.appViewSelector = true;
+    home.appTiles = home.focus = 3;
+    home.dock[0] = 1;
+    UiView settings = menu(0, 7);
+    settings.orbit = true;
+    settings.screen = SettingsSections;
+    settings.depth = 1;
+    strcpy(settings.title, "Settings");
+    for (size_t w : {720u, 1280u, 1440u}) {
+        const size_t h = w * 3 / 8;
+        std::vector<unsigned char> data(w * h * 4);
+        Frame frame = {data.data(), data.size(), w, h, w * 4};
+        auto draw = [&](UiView &v, uint64_t now) {
+            UiRenderer::prepare(v, now);
+            CHECK(renderer.render(v, NULL, frame).ok());
+        };
+        UiRenderer::invalidate();
+        draw(home, 1000);
+        draw(home, 1500);
+        const auto settled = data;
+        draw(settings, 2000);
+        draw(settings, 2500);
+        for (unsigned ms : {0u, 32u, 80u, 150u, 250u}) {
+            draw(home, 3000 + ms);
+            // Sky above the road, clear of the fading buttons and dock.
+            for (size_t y = 0; y < h / 8; ++y) {
+                CHECK(!memcmp(&data[y * w * 4], &settled[y * w * 4], w * 2));
+            }
+        }
+    }
+    nbt::ui::set_motion(motion);
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "--digests")) {
         print_digests();
@@ -823,6 +862,7 @@ int main(int argc, char **argv) {
     nbt::ui::set_motion(true);
     CHECK(osd.level(1010) < 256u && osd.level(2410) > 0u);
 #endif
+    test_night_back_to_apps();
     test_nothing_is_cut();
     test_message_shown_whole();
     test_volume_intent();
