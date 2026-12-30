@@ -79,19 +79,40 @@ int main() {
             tick();
         }
         assert(s.guest->recording && s.guest->buffered >= 4);
+        s.click(220 * s.width / 1440, 345 * s.height / 540);
+        for (int i = 0; i < 150 && !s.guest->remainingMs; ++i) {
+            tick();
+        }
+        const unsigned marked = s.guest->eventSamples;
+        assert(marked && s.guest->remainingMs);
         const auto before = s.guest->sequence;
         key('m');
         assert(!s.inside() && s.view.focus == selected && s.view.screen == Apps);
         key('+');
-        for (int i = 0; i < 150 && s.guest->sequence < before + 3; ++i) {
+        for (int i = 0;
+             i < 150 && (s.guest->sequence < before + 3 || s.guest->eventSamples <= marked); ++i) {
             tick();
         }
         const auto after = s.guest->sequence;
         assert(after >= before + 3 && s.instruments.speed == 91 && s.guest->pid == pid);
         assert(s.guest->lastEvent == "{\"speedDisplayed\":91}");
+        assert(s.guest->eventSamples > marked);
+        if (s.width == 1440) {
+            for (int i = 0; i < 1300 && s.guest->remainingMs; ++i) {
+                tick();
+            }
+            assert(s.guest->online && !s.guest->remainingMs && s.guest->eventSamples > marked);
+        }
+        const unsigned collected = s.guest->eventSamples;
         key('\r');
         assert(s.inside() && s.guest->recording && s.guest->pid == pid);
+        assert(s.guest->eventSamples >= collected);
         shot(@"blackbox.png");
+        s.click(685 * s.width / 1440, 40 * s.height / 540);
+        tick();
+        shot(@"signals.png");
+        s.click(525 * s.width / 1440, 40 * s.height / 540);
+        tick();
         s.click(70 * s.width / 1440, 40 * s.height / 540);
         tick();
         assert(!s.inside() && s.guest->recording);
@@ -113,11 +134,13 @@ int main() {
         key('x');
         key('\r');
         key(NSRightArrowFunctionKey);
+        key(NSDownArrowFunctionKey);
         key('\r');
         for (int i = 0; i < 150 && s.guest->recording; ++i) {
             tick();
         }
         assert(!s.guest->recording && !s.guest->buffered);
+        assert(!s.guest->eventSamples && !s.guest->remainingMs);
         key('m');
         assert(!s.inside() && s.guest->pid == pid);
         // The recent tile should route through the same START as the list.

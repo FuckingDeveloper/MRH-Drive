@@ -15,7 +15,7 @@ struct Embedded {
     virtual void tap(int x, int y) = 0;
     virtual bool tick(Session &session, uint64_t now) = 0;
     bool visible = false, running = false, online = false, recording = false;
-    unsigned buffered = 0;
+    unsigned buffered = 0, eventSamples = 0, remainingMs = 0;
     uint64_t sequence = 0;
     std::string lastEvent;
     int pid = 0;

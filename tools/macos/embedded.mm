@@ -20,7 +20,7 @@ struct Pending {
     std::atomic<bool> done{false};
     mrh::Snapshot snapshot{};
     bool ok = false;
-    unsigned speed = 0, gear = 0;
+    unsigned speed = 0, gear = 0, rpm = 0;
     uint64_t stamp = 0;
 };
 
@@ -69,6 +69,7 @@ class Ecosystem final : public Embedded {
         const auto &t = s.instruments;
         pending->speed = t.hasSpeed ? t.speed : mrh::DriveHistory::missing;
         pending->gear = t.gear;
+        pending->rpm = s.drive.connected ? s.drive.rpm : 65535;
         pending->stamp = now;
         job = pending;
         NSString *root = directory;
@@ -79,7 +80,7 @@ class Ecosystem final : public Embedded {
           const char *path = root.fileSystemRepresentation;
           mrh::Snapshot status{};
           const bool write = command.action != mrh::Action::Read;
-          const auto sample = mrh::drive_sample(pending->speed, pending->gear);
+          const auto sample = mrh::drive_sample(pending->speed, pending->gear, pending->rpm);
           pending->ok = (!write || mrh::exchange(path, command, status)) &&
                         mrh::exchange(path, sample, pending->snapshot) &&
                         pending->snapshot.result == mrh::Result::Ok;
@@ -106,6 +107,8 @@ class Ecosystem final : public Embedded {
         const auto &data = screen.data;
         recording = data.recording;
         buffered = data.buffered;
+        eventSamples = data.event.count;
+        remainingMs = data.event.remaining_ms;
         sequence = data.recent[0].sequence;
         lastEvent = data.recent[0].raw;
         if (screen.online && data.vehicle) {
@@ -166,7 +169,7 @@ public:
         running = recording = visible = online = screen.connecting = false;
         lastEvent.clear();
         pid = 0;
-        sequence = buffered = 0;
+        sequence = buffered = eventSamples = remainingMs = 0;
         job.reset();
         history = {};
         updating = false;
