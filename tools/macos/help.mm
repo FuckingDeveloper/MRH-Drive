@@ -270,8 +270,8 @@ NSTextField *label(NSView *view, CGFloat x, CGFloat y, CGFloat w, CGFloat h, CGF
     NSString *item = selection(v), *hint = tip(v);
     if (session.inside()) {
         title = @"MRH Ecosystem";
-        item = @"← → Разделы    ↑ ↓ Модули";
-        hint = @"Enter — выбрать. Esc — назад. M — в Drive без остановки записи.";
+        item = @"← → Разделы    Tab / ⇧Tab — шайба";
+        hint = @"Enter — выбрать. O — настройки. Esc — назад. M — в Drive, запись продолжится.";
     }
     if (!_car.hidden) {
         title = @"Симулятор поездки";

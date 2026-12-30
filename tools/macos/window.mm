@@ -123,7 +123,10 @@ static void quitPreview(int) {
     if (!chars.length) {
         return;
     }
-    const unichar key = [chars characterAtIndex:0];
+    unichar key = [chars characterAtIndex:0];
+    if (key == '\t' && (event.modifierFlags & NSEventModifierFlagShift)) {
+        key = NSBackTabCharacter;
+    }
     if (key == 'q' && down) {
         [NSApp terminate:nil];
     } else if (key == 'h' && down && !event.isARepeat) {

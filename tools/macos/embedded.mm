@@ -178,11 +178,14 @@ public:
 
     void key(unsigned key, bool repeat) override {
         using mrh::Key;
-        if (repeat && (key == 27 || key == 'b' || key == NSDeleteCharacter || key == ' ' ||
-                       key == 'e' || key == 3 || key == '\r')) {
+        if (repeat && (key == 27 || key == 'o' || key == 'b' || key == NSDeleteCharacter ||
+                       key == ' ' || key == 'e' || key == 3 || key == '\r')) {
             return;
         }
         switch (key) {
+        case 'o':
+            screen.show(mrh::Page::Settings);
+            break;
         case 'm':
             screen.exit = true;
             break;

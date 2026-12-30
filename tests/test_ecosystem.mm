@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "input.hpp"
+#include "nbt/gui/settings_sections.hpp"
 #include "nbt/gui/ui_renderer.hpp"
 #include "nbt/ui/motion.hpp"
 #include <cassert>
@@ -61,18 +62,65 @@ int main() {
         }
         assert(s.view.appTiles == 6 && s.view.appGrid);
         shot(@"home.png");
-        s.click(657 * s.width / 720, 21 * s.height / 270);
-        s.ui.release(KeySelect);
-        for (int i = 0; i < 8; i++) {
-            tick();
+        // A non-touch display must reach every Settings tile, then the list.
+        auto rotateTo = [&](size_t row, unichar direction) {
+            for (size_t i = 0; i < s.ui.itemCount() && s.ui.focus != row; ++i) {
+                key(direction);
+            }
+            assert(s.ui.focus == row);
+        };
+        rotateTo(s.ui.appCount, NSBackTabCharacter);
+        key('\r');
+        assert(s.view.screen == SettingsSections);
+        for (int section = 0; section < kSettingsSections; ++section) {
+            assert(s.ui.focus == size_t(section));
+            key('\r');
+            if (section == SectionShortcuts) {
+                assert(s.view.screen == Shortcuts);
+            } else {
+                assert(s.view.screen == Settings && s.ui.settingsSection == section);
+                assert(s.view.itemCount);
+            }
+            if (section == SectionDisplay) {
+                rotateTo(s.ui.managerEntry(EntryNight), '\t');
+                key('\r');
+                assert(s.ui.settingsSection == SectionNight);
+                for (size_t i = 1; i < NightOptions::Count; ++i) {
+                    key('\t');
+                    assert(s.view.focus == i);
+                }
+                key(27);
+                assert(s.ui.settingsSection == SectionDisplay);
+            }
+            key(27);
+            assert(s.view.screen == SettingsSections && s.ui.focus == size_t(section));
+            key('\t');
         }
+        key('\r');
+        assert(s.view.modal.shown && !s.view.modal.focus);
+        key(27);
+        assert(!s.view.modal.shown);
+        key(27);
+        assert(s.view.screen == Apps);
+        rotateTo(s.ui.appCount + 1, '\t');
+        key('\r');
         assert(!s.view.appGrid);
-        for (size_t n = 0;
-             n < s.view.itemCount && strcmp(s.view.items[s.view.focus], "MRH Ecosystem"); ++n) {
-            key(NSDownArrowFunctionKey);
+        // A launcher with only three pins still exposes every other app.
+        rotateTo(0, '\t');
+        size_t selected = s.ui.appCount;
+        for (size_t row = 0; row < s.ui.appCount; ++row) {
+            assert(s.view.focus == row && row < s.view.itemCount);
+            if (!strcmp(s.view.items[row], "MRH Ecosystem")) {
+                selected = row;
+            }
+            key('\t');
         }
-        assert(!strcmp(s.view.items[s.view.focus], "MRH Ecosystem"));
-        const size_t selected = s.view.focus;
+        assert(selected < s.ui.appCount);
+        rotateTo(selected, NSBackTabCharacter);
+        key('o');
+        assert(s.view.screen == Settings && s.ui.dockEntry());
+        key(27);
+        assert(s.view.screen == Apps && !s.view.appGrid && s.view.focus == selected);
         shot(@"drive.png");
         key('\r');
         assert(s.inside() && s.guest->pid > 0);
@@ -89,14 +137,16 @@ int main() {
         nbt::ui::set_motion(false);
         key('\r');
         assert(s.inside() && s.guest->pid == pid);
-        s.click(500 * s.width / 1440, 40 * s.height / 540);
-        tick();
+        key('o');
+        key(27);
+        assert(s.inside()); // OPTION opened Settings. BACK only returned to Overview.
+        key('\t');
         key('\r');
         for (int i = 0; i < 200 && s.guest->buffered < 4; ++i) {
             tick();
         }
         assert(s.guest->recording && s.guest->buffered >= 4);
-        s.click(220 * s.width / 1440, 345 * s.height / 540);
+        key('\r');
         for (int i = 0; i < 150 && !s.guest->remainingMs; ++i) {
             tick();
         }
@@ -153,8 +203,8 @@ int main() {
         assert(s.guest->sequence == atLoss && !s.instruments.hasSpeed);
         key('x');
         key('\r');
-        key(NSRightArrowFunctionKey);
-        key(NSDownArrowFunctionKey);
+        key('\t');
+        key('\t');
         key('\r');
         for (int i = 0; i < 150 && s.guest->recording; ++i) {
             tick();

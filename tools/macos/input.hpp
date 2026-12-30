@@ -15,11 +15,13 @@ inline bool input(Session &s, unichar key, bool down, bool repeated) {
         }
         return true;
     }
-    if (key == NSDownArrowFunctionKey || key == 'd' || key == NSRightArrowFunctionKey) {
+    if (key == '\t' || key == NSDownArrowFunctionKey || key == 'd' ||
+        key == NSRightArrowFunctionKey) {
         if (down) {
             s.ui.press(KeyDown);
         }
-    } else if (key == NSUpArrowFunctionKey || key == 'a' || key == NSLeftArrowFunctionKey) {
+    } else if (key == NSBackTabCharacter || key == NSUpArrowFunctionKey || key == 'a' ||
+               key == NSLeftArrowFunctionKey) {
         if (down) {
             s.ui.press(KeyUp);
         }
