@@ -6,20 +6,36 @@ import signal
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 
 BUILD = Path(os.environ.get("NBT_BUILD_DIR", Path(__file__).resolve().parents[1] / "build"))
 
 
 class MonitorTests(unittest.TestCase):
-    def launch(self, get="off", managed=False, health=False, directory=None):
+    def launch(self, get="off", managed=False, health=False, directory=None,
+               mdrive=None, status=False):
         left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
         self.addCleanup(left.close)
         self.addCleanup(right.close)
+        # Darwin's default local datagrams cap out below a full Bridge record.
+        if sys.platform == "darwin":
+            left.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 16384)
+            right.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
         env = dict(os.environ, NBT_MOST_FD="6", NBT_SETTING_GET=get,
                    NBT_LAUNCH="check" if health else "user")
         mapping = [(right.fileno(), 6)]
+        env.pop("NBT_SETTING_MDRIVE", None)
+        env.pop("NBT_STATUS_FD", None)
+        if mdrive is not None:
+            env["NBT_SETTING_MDRIVE"] = mdrive
+        if status:
+            self.status = tempfile.NamedTemporaryFile()
+            self.addCleanup(self.status.close)
+            mapping.append((self.status.fileno(), 5))
+            env["NBT_STATUS_FD"] = "5"
         args = []
         if managed:
             if directory is None:
@@ -63,6 +79,107 @@ os.execv(sys.argv[1], sys.argv[1:])
     @staticmethod
     def registry():
         return struct.pack("<BBBBIHH", 1, 2, 0, 0, 1, 0x101, 0x500)
+
+    @staticmethod
+    def message(function, data=b"", block=5, instance=0, op=12, drops=0):
+        return struct.pack("<BBBBHHBBHIIHH", 1, 3, 0, op, 0x101, 0x5011, block, instance,
+                           function, 7, drops, len(data), 0) + data
+
+    def wait_label(self, expected):
+        path = Path(self.status.name)
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            label = path.read_bytes()
+            if label.partition(b" ")[2] == expected + b"\n":
+                self.assertLessEqual(len(expected), 24)
+                return
+            time.sleep(0.02)
+        self.fail(f"expected {expected!r}, got {label!r}")
+
+    def test_mdrive_counts_and_raw_capture_are_receive_only(self):
+        process, sock = self.launch(managed=True, mdrive="counts", status=True)
+        self.wait_label(b"MOST detached")
+        sock.send(self.state())
+        sock.send(self.registry())
+        sock.send(self.message(0xC72, b"\x00\xff", instance=9, drops=3))
+        sock.send(self.message(0xC72, b"\x00\xff", instance=9, drops=3))
+        sock.send(self.message(0xCF3, b"\xab", op=1))
+        sock.send(self.message(0xD05))
+        sock.send(self.message(0xC72, b"secret", block=0x24))
+        sock.send(self.message(0xC6F, b"secret"))
+        self.wait_label(b"C72:2 CF3:1 D05:1")
+        self.assertFalse(select.select([sock], [], [], 0.1)[0])
+        process.terminate()
+        _, error = process.communicate(timeout=3)
+        self.assertEqual(process.returncode, 0, error)
+        log = self.capture.read_text()
+        self.assertIn("MDRIVE START", log)
+        self.assertIn("NODE 0101 05.00", log)
+        self.assertEqual(log.count(" MESSAGE "), 4)
+        self.assertIn("05.09.C72 op=C flags=0 tag=7 dropped=3 00FF", log)
+        self.assertIn("05.00.CF3 op=1 flags=0 tag=7 dropped=0 AB", log)
+        self.assertIn("05.00.D05 op=C flags=0 tag=7 dropped=0 \n", log)
+        self.assertNotIn("GET ", log)
+        tool = Path(__file__).resolve().parents[1] / "tools/mdrive_report.py"
+        report = subprocess.run([sys.executable, tool, "--changes", self.capture],
+                                capture_output=True, check=True, text=True)
+        self.assertIn("C72 M_DriveTwo messages=2 changes=0", report.stdout)
+        self.assertIn("D05 StateMDriveButtonMiko messages=1 changes=0", report.stdout)
+        self.assertIn("dropped_max=3", report.stdout)
+
+    def test_mdrive_saturates_display_only(self):
+        process, sock = self.launch(managed=True, mdrive="counts", status=True)
+        sock.send(self.state())
+        for fid in (0xC72, 0xCF3, 0xD05):
+            for _ in range(1001):
+                sock.send(self.message(fid))
+        self.wait_label(b"C72:1k+ CF3:1k+ D05:1k+")
+        process.terminate()
+        _, error = process.communicate(timeout=3)
+        self.assertEqual(process.returncode, 0, error)
+        self.assertEqual(self.capture.read_text().count(" MESSAGE "), 3003)
+
+    def test_mdrive_preview_full_log_and_reconnect(self):
+        process, sock = self.launch(managed=True, mdrive="cf3", status=True)
+        sock.send(self.state())
+        sock.send(self.message(0xC72, b"\x09"))
+        data = bytes(range(256)) * 16
+        sock.send(self.message(0xCF3, data, instance=1))
+        self.wait_label(b"CF3.01 C 00010203040506+")
+        self.assertIn(data.hex().upper(), self.capture.read_text())
+        sock.send(self.state(3))
+        self.wait_label(b"MOST link lost")
+        sock.send(self.state())
+        self.wait_label(b"CF3 waiting")
+        sock.send(self.message(0xCF3))
+        self.wait_label(b"CF3.00 C empty")
+        self.assertIsNone(process.poll())
+
+    def test_mdrive_health_and_missing_status(self):
+        check, _ = self.launch(managed=True, health=True, mdrive="c72")
+        self.assertTrue(select.select([self.ready], [], [], 2)[0])
+        self.assertFalse(self.capture.exists())
+        check.terminate()
+        check.communicate(timeout=3)
+        process, sock = self.launch(managed=True, mdrive="d05")
+        sock.send(self.state())
+        sock.send(self.message(0xD05, b"\x80"))
+        self.assertTrue(select.select([self.ready], [], [], 2)[0])
+        self.assertEqual(os.read(self.ready, 1), b"R")
+        self.assertTrue(select.select([self.ready], [], [], 2)[0])
+        self.assertIn("05.00.D05 op=C flags=0 tag=7 dropped=0 80", self.capture.read_text())
+        self.assertIsNone(process.poll())
+
+    def test_mdrive_rejects_get_unknown_view_and_truncated_message(self):
+        for view, get in (("bad", "off"), ("counts", "gear"), ("d05", "speed")):
+            process, _ = self.launch(get=get, mdrive=view)
+            process.communicate(timeout=3)
+            self.assertEqual(process.returncode, 2)
+        process, sock = self.launch(mdrive="counts")
+        sock.send(self.message(0xD05, b"\x03")[:-1])
+        output, _ = process.communicate(timeout=3)
+        self.assertEqual(process.returncode, 1)
+        self.assertEqual(output, b"")
 
     def test_passive_records_without_commands(self):
         process, sock = self.launch()

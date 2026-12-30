@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 /* Passive bridge recorder for the bench procedure. Captures can contain
  * location/VIN data; keep stdout outside the source tree. */
+#include "mdrive.hpp"
 #include "nbt/core/unique_fd.hpp"
 #include "nbt/most_wire.h"
 
@@ -74,9 +75,15 @@ bool captureOutput() {
            dup2(fd.get(), 1) == 1;
 }
 
+bool captureHasSpace() {
+    struct stat st;
+    return !fstat(1, &st) && st.st_size <= 16 * 1024 * 1024 - 65536;
+}
+
 class Recorder {
 public:
-    explicit Recorder(const char *get) : up_(false), present_(false), sent_(false), function_(0) {
+    Recorder(const char *get, MDriveView &view)
+        : view_(view), up_(false), present_(false), sent_(false), function_(0) {
         if (get && !strcmp(get, "speed")) {
             function_ = 0x621;
         } else if (get && !strcmp(get, "gear")) {
@@ -93,6 +100,7 @@ public:
             }
             printf("%llu STATE %u %04X dropped=%lu\n", (unsigned long long)now,
                    (unsigned)state.link, (unsigned)state.address, (unsigned long)state.dropped);
+            view_.state(state.link);
             up_ = state.link == NBT_MOST_LINK_UP;
             if (state.link == NBT_MOST_LINK_DETACHED) {
                 present_ = false;
@@ -104,9 +112,14 @@ public:
             if (count < 0) {
                 return false;
             }
-            printf("%llu REGISTRY %ld\n", (unsigned long long)now, count);
+            if (!view_.enabled()) {
+                printf("%llu REGISTRY %ld\n", (unsigned long long)now, count);
+            }
             present_ = false;
             for (long i = 0; i < count; ++i) {
+                if (view_.enabled() && (entries[i].key >> 8) != 0x05) {
+                    continue;
+                }
                 printf("%llu NODE %04X %02X.%02X\n", (unsigned long long)now,
                        (unsigned)entries[i].address, entries[i].key >> 8, entries[i].key & 255);
                 if (entries[i].key == 0x0500 && entries[i].address >= 0x100 &&
@@ -118,6 +131,9 @@ public:
             nbt_most_wire_message message;
             if (nbt_most_wire_decode_message(bytes, size, &message)) {
                 return false;
+            }
+            if (!view_.accept(message)) {
+                return true;
             }
             printf("%llu MESSAGE %04X>%04X %02X.%02X.%03X op=%X flags=%u tag=%lu dropped=%lu ",
                    (unsigned long long)now, (unsigned)message.src, (unsigned)message.dst,
@@ -158,6 +174,7 @@ public:
     }
 
 private:
+    MDriveView &view_;
     bool up_, present_, sent_;
     uint16_t function_;
 };
@@ -207,7 +224,18 @@ int main(int argc, char **argv) {
     if (get && strcmp(get, "off") && strcmp(get, "speed") && strcmp(get, "gear")) {
         return 2;
     }
-    Recorder recorder(get);
+    MDriveView view(getenv("NBT_SETTING_MDRIVE"));
+    if (!view.configure(get, health, ready, lease)) {
+        return 2;
+    }
+    if (capture && view.enabled()) {
+        uint64_t start = 0;
+        if (!captureHasSpace() || !clockMs(&start) ||
+            printf("%llu MDRIVE START\n", (unsigned long long)start) < 0 || fflush(stdout)) {
+            return 1;
+        }
+    }
+    Recorder recorder(get, view);
     uint64_t heartbeat = 0;
     while (!stopping) {
         uint64_t now = 0;
@@ -219,6 +247,7 @@ int main(int argc, char **argv) {
                 return 1;
             }
             heartbeat = now;
+            view.publish();
         }
         fd_set readers;
         FD_ZERO(&readers);
@@ -231,8 +260,7 @@ int main(int argc, char **argv) {
             return 1;
         }
         if (n > 0) {
-            struct stat st;
-            if (capture && (fstat(1, &st) || st.st_size > 16 * 1024 * 1024 - 65536)) {
+            if (capture && !captureHasSpace()) {
                 return 1; /* bounded private capture; retrieve/rename it before restarting */
             }
             uint8_t bytes[NBT_MOST_WIRE_RECORD_MAX + 1];

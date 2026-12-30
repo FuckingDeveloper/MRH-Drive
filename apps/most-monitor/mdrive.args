@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: MPL-2.0
+# tools/package.py @apps/most-monitor/mdrive.args ... build/most-monitor-qnx
+--app
+mdrive-monitor
+--name
+MDrive Monitor
+--compat
+nbt_6.5_armv7
+--bridge
+1.1
+--bridge-uses
+most
+--bridge-optional
+status
+--bridge-most
+rx:05.*.C72,rx:05.*.CF3,rx:05.*.D05
+--setting
+mdrive|MDrive view|counts|counts,c72,cf3,d05

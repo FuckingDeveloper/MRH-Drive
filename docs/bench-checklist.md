@@ -237,6 +237,10 @@ storage outside the repository; messages can contain VIN and positions. Publish
 only reviewed facts and addresses. The recorder exits before its private log
 reaches 16 MiB; retrieve and rename it before restarting for another run.
 
+For the [MDrive Monitor profile](../apps/most-monitor/MDRIVE.md), use its
+dedicated package arguments and capture procedure. Its three Vehicle receive
+rules replace the broad bench policy below. Do not mix it with the Get tests.
+
 `apps/test` does not consume the raw bridge. Use `apps/most-monitor`, built as
 `build/most-monitor` on the host and `build/most-monitor-qnx` by `qnx`.
 Provision it as a separate application following [README](../README.md), with

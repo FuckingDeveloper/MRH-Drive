@@ -69,3 +69,4 @@ gone; the last release's own tests run against every change (docs/manager-releas
 | Keeps Night vision order, pins and distinct recent apps across a restart with a full list | | `tests/test_app_menu.cpp: fullProfile` |
 | Keeps Night vision idle preferences and wakes the road with the first input | | `tests/test_app_menu.cpp: nightProfile`, `tests/test_app_menu.cpp: idleHome` |
 | Can run a Bridge 1.26 application with its preferences intact after an update | | `tests/test_transaction.py: test_bridge_126_package_keeps_number_keys_on_update` |
+| Sees live MDrive counts and saves the three Vehicle functions without issuing commands | | `tests/test_most_monitor.py: test_mdrive_counts_and_raw_capture_are_receive_only`, `tests/test_most_mdrive.py: test_signed_monitor_only_grants_the_three_receivers` |
