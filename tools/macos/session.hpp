@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
+#include "embedded.hpp"
 #include "navigation_demo.hpp"
 #include "nbt/gui/frame.hpp"
 #include "nbt/gui/ui_controller.hpp"
@@ -18,6 +19,10 @@ struct DisplaySettings {
 
 // The controller and both views are large. Allocate the session off the stack.
 struct Session {
+    std::shared_ptr<Embedded> guest;
+    bool inside() const {
+        return guest && guest->visible;
+    }
     nbt::gui::UiController ui;
     nbt::gui::UiView view{};
     nbt::gui::UiView shown{};

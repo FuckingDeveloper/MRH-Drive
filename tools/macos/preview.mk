@@ -26,10 +26,28 @@ preview_src += src/platform/unit src/storage/managed_root src/storage/path_open 
 preview_obj := $(ZSTD_HOST_OBJ) $(addprefix $(OBJ_DIR)/,dashboard.o artwork.o controls.o panoramas.o instruments.o cards.o window.o help.o cluster.o dials.o snapshot.o demo.o style.o \
  sdk-theme.o sdk-grid.o sdk-list.o sdk-decor.o) \
  $(addprefix $(OBJ_DIR)/testing/,$(addsuffix .o,$(preview_src)))
-.PHONY: preview
+MRH_ECOSYSTEM_DIR ?= ../MRH-Ecosystem
+eco_dir := $(BUILD_DIR)/ecosystem
+eco_obj := $(OBJ_DIR)/guest-off.o
+ifneq ($(wildcard $(MRH_ECOSYSTEM_DIR)/include/mrh/screen.hpp),)
+eco_obj := $(OBJ_DIR)/guest-on.o
+eco_libs := $(addprefix $(eco_dir)/libmrh_,panel.a session.a storage.a prototypes.a core.a)
+$(eco_obj): CPPFLAGS += -DMRH_WITH_ECOSYSTEM -I$(MRH_ECOSYSTEM_DIR)/include
+$(eco_obj): | guest-build
+.PHONY: guest-build
+guest-build:
+	@cmake -S "$(MRH_ECOSYSTEM_DIR)" -B "$(eco_dir)" -DCMAKE_BUILD_TYPE=Release \
+		-DBUILD_TESTING=OFF -DMRH_NBT_SDK="$(abspath $(NBT_SDK_DIR))" > /dev/null
+	@cmake --build "$(eco_dir)" --target mrh-service mrh_panel --parallel 4 > /dev/null
+endif
+$(eco_obj): tools/macos/embedded.mm $(call stamp,host)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(NBT_CXXFLAGS) -fobjc-arc -MMD -MP -c $< -o $@
+-include $(eco_obj:.o=.d)
+.PHONY: preview relink-guest
 preview: $(BUILD_DIR)/mrh-preview
-$(BUILD_DIR)/mrh-preview: $(preview_obj) $(GUI_LVGL_LIBS) $(SDK_TEXT_LIB)
-	$(CXX) -Wl,-dead_strip -framework Cocoa -o $@ $^ -lz
+$(BUILD_DIR)/mrh-preview: $(preview_obj) $(GUI_LVGL_LIBS) $(SDK_TEXT_LIB) $(eco_obj) relink-guest
+	$(CXX) -Wl,-dead_strip -framework Cocoa -o $@ $(filter-out relink-guest,$^) $(eco_libs) -lz
 -include $(preview_obj:.o=.d)
 # All objects sharing nbt_settings must agree on the preview-only choice capacity.
 CPPFLAGS += -DNBT_MACOS_PREVIEW -Itools/macos
@@ -63,6 +81,16 @@ check-home: $(BUILD_DIR)/home-test $(BUILD_DIR)/f82-test
 		NBT_SIM_FRAME=$$frame $< multiple; \
 	done
 test_preview_libs = $(filter-out $(OBJ_DIR)/window.o $(OBJ_DIR)/help.o,$(preview_obj)) $(GUI_LVGL_LIBS) $(SDK_TEXT_LIB)
+.PHONY: check-ecosystem
+check-ecosystem: $(BUILD_DIR)/ecosystem-test
+	@test -n "$(eco_libs)" || { echo "MRH-Ecosystem checkout required"; exit 1; }
+	@set -e; umask 077; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' EXIT; \
+	for frame in 720x270 1280x480 1440x540; do \
+	  mkdir -p "$$dir/$$frame/tools"; ln -s "$$PWD/tools/macos" "$$dir/$$frame/tools/macos"; \
+	  (cd "$$dir/$$frame"; mkdir -p build/preview/user-state/manager build/preview/user-state/state/manager; \
+	   NBT_SIM_FRAME=$$frame "$<"); done
+$(BUILD_DIR)/ecosystem-test: tests/test_ecosystem.mm $(test_preview_libs) $(eco_obj) relink-guest
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(NBT_CXXFLAGS) -fobjc-arc -Wl,-dead_strip -framework Cocoa -o $@ $(filter-out relink-guest,$^) $(eco_libs) -lz
 $(BUILD_DIR)/f82-test: tests/test_f82.mm $(test_preview_libs)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(NBT_CXXFLAGS) -fobjc-arc -Wl,-dead_strip -framework Cocoa -o $@ $^ -lz
 $(BUILD_DIR)/home-test: $(OBJ_DIR)/testing/tools/macos/test_home.o $(test_preview_libs)

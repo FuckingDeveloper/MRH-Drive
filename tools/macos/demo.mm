@@ -28,8 +28,8 @@ NSData *icon(int index) {
     [NSGraphicsContext saveGraphicsState];
     [NSGraphicsContext
         setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:image]];
-    const unsigned int top[] = {0x57e6ff, 0x55e6bd, 0xffbe55, 0xff7294, 0x535f83};
-    const unsigned int bottom[] = {0x0851fc, 0x00977d, 0xff5221, 0xf31752, 0x14192f};
+    const unsigned int top[] = {0x57e6ff, 0x55e6bd, 0xffbe55, 0xff7294, 0x535f83, 0x193e59};
+    const unsigned int bottom[] = {0x0851fc, 0x00977d, 0xff5221, 0xf31752, 0x14192f, 0x06121c};
     const auto rgb = [](unsigned int color) {
         return [NSColor colorWithDeviceRed:((color >> 16) & 255) / 255.0
                                      green:((color >> 8) & 255) / 255.0
@@ -51,6 +51,18 @@ NSData *icon(int index) {
     p.lineCapStyle = NSLineCapStyleRound;
     [NSColor.whiteColor set];
     switch (index) {
+    case 5: {
+        const unsigned int colors[] = {0x65f4cd, 0x5cd2e8, 0x6199ff};
+        for (int i = 0; i < 3; ++i) {
+            [rgb(colors[i]) set];
+            [p removeAllPoints];
+            p.lineWidth = 28;
+            move(p, 48+i*52, 71);
+            line(p, 104+i*52, 185);
+            [p stroke];
+        }
+        break;
+    }
     case 0:
         move(p, 54, 64);
         line(p, 128, 206);
@@ -150,9 +162,9 @@ bool writeText(NSString *path, NSString *text) {
 } // namespace
 
 // Called only for a newly-created, private temporary directory.
-bool makeDemo(NSString *root) {
-    const char *ids[] = {"android-auto", "diagnostics", "gauges", "media-player", "test"};
-    NSString *names[] = {@"Android Auto", @"Diagnostics", @"Gauges", @"Music", @"Test"};
+static bool populate(NSString *root, bool guest) {
+    const char *ids[] = {"android-auto", "diagnostics", "gauges", "media-player", "test", "mrh-ecosystem"};
+    NSString *names[] = {@"Android Auto", @"Diagnostics", @"Gauges", @"Music", @"Test", @"MRH Ecosystem"};
     NSString *record = [NSString
         stringWithFormat:@"NBTSTATE1\nsequence=%020d\nhighwater=%020d\nversion=v1\nsha256=%064d\n",
                          1, 1, 0];
@@ -160,7 +172,7 @@ bool makeDemo(NSString *root) {
         !folder([root stringByAppendingPathComponent:@"state/manager"])) {
         return false;
     }
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < (guest ? 6 : 5); ++i) {
         NSString *assets = [NSString stringWithFormat:@"%@/apps/%s/assets/nbt", root, ids[i]];
         NSString *state = [NSString stringWithFormat:@"%@/state/%s", root, ids[i]];
         if (!folder(assets) || !folder(state) ||
@@ -174,7 +186,9 @@ bool makeDemo(NSString *root) {
     return true;
 }
 
-bool prepareDemo() {
+bool makeDemo(NSString *root) { return populate(root, false); }
+
+bool prepareDemo(bool guest) {
     if (!getenv("NBT_SIM_ROOT") && !getenv("NBT_SIM_APPS")) {
         NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:@"mrh.XXXXXX"];
         char temp[PATH_MAX];
@@ -186,17 +200,20 @@ bool prepareDemo() {
           [[NSFileManager defaultManager] removeItemAtPath:root error:nil];
         });
         mode_t saved = umask(0077);
-        bool ok = makeDemo(root);
+        bool ok = populate(root, guest);
         umask(saved);
+        std::string apps = "android-auto|Connected,diagnostics,gauges,media-player,test";
+        if (guest) apps += ",mrh-ecosystem";
         if (!ok || setenv("NBT_SIM_ROOT", temp, 1) ||
-            setenv("NBT_SIM_APPS", "android-auto|Connected,diagnostics,gauges,media-player,test",
-                   1)) {
+            setenv("NBT_SIM_APPS", apps.c_str(), 1)) {
             fprintf(stderr, "Cannot prepare demo fixtures\n");
             return false;
         }
     }
     return true;
 }
+
+bool prepareDemo() { return prepareDemo(false); }
 
 namespace preview {
 namespace {

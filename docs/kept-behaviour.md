@@ -40,6 +40,7 @@ gone; the last release's own tests run against every change (docs/manager-releas
 | Goes to iDrive on purpose and stays there | | `tests/test_app_return.cpp: test_driver_choice` |
 | Keeps factory guidance and a direct CarPlay writer in control of the cluster, even on a stale update | | `tests/test_navigation.cpp: channel`, `tests/test_navigation.cpp: ownership` |
 | Sees white maneuver arrows inside the digital speed field at all three F82 preview scales | | `tests/test_f82.mm: main` |
+| Launches Ecosystem from List or Dock on Mac, returns to Drive while BlackBox records the same trip and explicitly stops the service | | `tests/test_ecosystem.mm: main` |
 | Sees distinct left and right U-turns on the 6WA vector output | | `tests/test_navigation.cpp: validation` |
 | Has the navigation hint of an application back after a pause | | `tests/test_app_host.py: test_display_guidance_returns_after_a_pause` |
 | Sees the volume bar over the manager and an application | | `tests/test_layer_manager.py: test_volume_osd_overlays_manager_and_app_and_auto_clears`, `tests/test_car_screen.py: test_the_volume_bar_is_drawn_over_the_menu` |

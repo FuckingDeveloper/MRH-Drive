@@ -268,11 +268,18 @@ NSTextField *label(NSView *view, CGFloat x, CGFloat y, CGFloat w, CGFloat h, CGF
         [NSString stringWithFormat:@"%@   ·   %d × %d", name, session.width, session.height];
     NSString *title = string(v.modal.shown ? v.modal.title : v.title);
     NSString *item = selection(v), *hint = tip(v);
+    if (session.inside()) {
+        title = @"MRH Ecosystem";
+        item = @"← → Разделы    ↑ ↓ Модули";
+        hint = @"Enter — выбрать. Esc — назад. M — в Drive без остановки записи.";
+    }
     if (!_car.hidden) {
         title = @"Симулятор поездки";
         item = @"Разгон, торможение и задний ход";
         hint = @"V запускает и останавливает цикл. Кнопки меняют демоданные, даже когда меню скрыто.";
     }
+    if (session.guest && session.guest->recording)
+        theme = [theme stringByAppendingFormat:@"   ·   ● REC %u", session.guest->buffered];
     if ([_theme.stringValue isEqual:theme] && [_title.stringValue isEqual:title] &&
         [_selection.stringValue isEqual:item] && [_tip.stringValue isEqual:hint]) {
         return;

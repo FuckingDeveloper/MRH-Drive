@@ -42,6 +42,9 @@ if [[ $(git -C third_party/zstd rev-parse HEAD) != "$(git rev-parse HEAD:third_p
     exit 1
 fi
 export NBT_SDK_DIR="$sdk"
+if [[ $# -eq 1 && "$1" == --check-ecosystem ]]; then
+    exec nice make -j "$jobs" -s -f tools/macos/preview.mk check-ecosystem
+fi
 if [[ $# -eq 1 && "$1" == --check-orbit ]]; then
     nice make -j "$jobs" -s -f tools/macos/core.mk check-core
     nice make -j "$jobs" -s -f tools/macos/preview.mk orbit-comparison

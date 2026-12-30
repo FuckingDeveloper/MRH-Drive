@@ -36,6 +36,11 @@ def revision(linked=None):
         paths.extend(p for p in folder.rglob("*")
                      if p.suffix in {".c", ".cpp", ".mm", ".h", ".hpp", ".inc", ".mk", ".png"})
     paths.extend(linked_inputs() if linked is None else linked)
+    guest = Path(os.environ.get("MRH_ECOSYSTEM_DIR", "../MRH-Ecosystem"))
+    if (guest / "include/mrh/screen.hpp").is_file():
+        paths.extend([guest / "CMakeLists.txt", guest / "apps/service.cpp", guest / "tools/font.py"])
+        for folder in ("include", "src"):
+            paths.extend(p for p in (guest / folder).rglob("*") if p.suffix in {".hpp", ".cpp"})
     paths.extend([Path("stamp.mk"), Path("tools/lvgl-neon.mk")])
     result = {}
     for path in set(paths):

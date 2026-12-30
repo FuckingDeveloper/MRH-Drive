@@ -737,6 +737,12 @@ void preview::Session::upload() {
 
 void preview::Session::click(int x, int y) {
     using namespace nbt::gui;
+    if (inside()) {
+        if (x >= 0 && x < width && y >= 0 && y < height) {
+            guest->tap(x * 1440 / width, y * 540 / height);
+        }
+        return;
+    }
     if (ui.appMenu.wake() || ui.screen != view.screen) {
         return;
     }
@@ -794,7 +800,17 @@ int preview::Session::tick(uint64_t now) {
     nbt::gui::Request request;
     char reply[nbt::gui::kReplyMax];
     while (ui.nextRequest(now, request) == 1) {
-        worker(request.command, reply, sizeof(reply), now, display);
+        if (guest && !strcmp(request.command, "START mrh-ecosystem")) {
+            const bool ok = guest->open(nbt::gui::currentLanguage() == nbt::model::LangRu);
+            snprintf(reply, sizeof(reply), "%s", ok ? "OK" : "ERR start");
+        } else if (guest && guest->running && !strcmp(request.command, "SERVICES")) {
+            snprintf(reply, sizeof(reply), "SERVICES\t1\tmrh-ecosystem");
+        } else {
+            if (guest && !strcmp(request.command, "STOP mrh-ecosystem")) {
+                guest->stop();
+            }
+            worker(request.command, reply, sizeof(reply), now, display);
+        }
         ui.reply(reply, now);
         dirty = true;
     }
@@ -819,6 +835,17 @@ int preview::Session::tick(uint64_t now) {
         instruments = drive.at(now);
     }
     navigation.tick(now, instruments.hasSpeed ? instruments.speed : 0);
+    if (guest) {
+        const bool active = inside();
+        const bool drawn = guest->tick(*this, now);
+        if (inside()) {
+            return drawn ? 1 : 0;
+        }
+        if (active) {
+            ui.appMenu.wake();
+            dirty = true;
+        }
+    }
     applyStyle(now);
     ui.appMenu.updateIdle(view, now, !ui.holding);
     nbt::gui::UiRenderer::prepare(view, now);

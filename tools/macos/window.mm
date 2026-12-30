@@ -3,7 +3,7 @@
 #import "cluster.hpp"
 #include "nbt/gui/text.hpp"
 #include "nbt/ui/motion.hpp"
-#include "session.hpp"
+#include "input.hpp"
 #import <Cocoa/Cocoa.h>
 #include <memory>
 #include <signal.h>
@@ -13,58 +13,6 @@ using namespace nbt::gui;
 
 NSBitmapImageRep *bitmap(const Session &);
 bool save(const Session &, NSString *);
-
-static bool input(Session &s, unichar key, bool down, bool repeated) {
-    if (s.navigation.key(key, down, repeated) || s.drive.key(key, down, repeated)) {
-        return true;
-    }
-    if (key == NSDownArrowFunctionKey || key == 'd' || key == NSRightArrowFunctionKey) {
-        if (down) {
-            s.ui.press(KeyDown);
-        }
-    } else if (key == NSUpArrowFunctionKey || key == 'a' || key == NSLeftArrowFunctionKey) {
-        if (down) {
-            s.ui.press(KeyUp);
-        }
-    } else if (key == 'o' || key == ' ' || key == '\r' || key == 3 || key == 'e') {
-        const Key button = key == 'o' ? KeyOption : KeySelect;
-        if (!repeated) {
-            if (down) {
-                s.ui.press(button);
-            } else {
-                s.ui.release(button);
-            }
-        }
-    } else if (key == 27 || key == NSDeleteCharacter || key == 'b') {
-        if (down && !repeated) {
-            // Let BACK cancel moves and dialogs without quitting from the launcher.
-            const bool atHome = s.ui.screen == Apps;
-            s.ui.press(KeyBack);
-            if (atHome) {
-                s.ui.exitRequested = 0;
-            }
-        }
-    } else if (key >= '0' && key <= '7') {
-        if (down && !repeated) {
-            s.switchTheme(key - '0');
-        }
-    } else if (key == 't') {
-        if (down && !repeated) {
-            s.toggleStyle();
-        }
-    } else if (key == 'm') {
-        if (down) {
-            s.ui.home();
-        }
-    } else if (key == 'u') {
-        if (down && !repeated) {
-            s.upload();
-        }
-    } else {
-        return false;
-    }
-    return true;
-}
 
 // Use a fixed clock so controller polling is reproducible between snapshots.
 static bool settle(Session &s, uint64_t &now) {
@@ -135,7 +83,8 @@ static void quitPreview(int) {
     }
     if (result == 1) {
         const Session &s = *self.session;
-        NSString *mode = !s.view.telemetry.simulated ? @"Preview"
+        NSString *mode = s.inside() ? @"MRH Ecosystem"
+                         : !s.view.telemetry.simulated ? @"Preview"
                          : currentLanguage() == nbt::model::LangRu ? @"ДЕМО" : @"DEMO";
         if (![self.mode isEqualToString:mode]) {
             self.mode = mode;
@@ -214,7 +163,10 @@ static void quitPreview(int) {
     }
     self.wheel += event.scrollingDeltaY / (event.hasPreciseScrollingDeltas ? 30.0 : 1.0);
     if (fabs(self.wheel) >= 1.0) {
-        self.session->ui.press(self.wheel > 0 ? KeyUp : KeyDown);
+        if (self.session->inside())
+            self.session->guest->key(self.wheel > 0 ? NSBackTabCharacter : '\t', false);
+        else
+            self.session->ui.press(self.wheel > 0 ? KeyUp : KeyDown);
         self.wheel = 0;
     }
 }
@@ -261,20 +213,22 @@ static int window(Session &s) {
     return 0;
 }
 
-bool prepareDemo();
+bool prepareDemo(bool guest);
 
 int main(int argc, char **argv) {
     @autoreleasepool {
+        signal(SIGPIPE, SIG_IGN);
         const bool cluster = argc >= 2 && !strcmp(argv[1], "--cluster-snapshot");
         if (argc != 1 && ((argc != 3 && argc != 4) || (!cluster && strcmp(argv[1], "--snapshot")))) {
             fprintf(stderr, "Usage: mrh-preview [--snapshot|--cluster-snapshot OUTPUT.png [KEYS]]\n");
             return 2;
         }
         const bool remember = argc == 1 && !getenv("NBT_SIM_ROOT") && !getenv("NBT_SIM_APPS");
-        if (!prepareDemo()) {
+        std::unique_ptr<Session> session(new Session());
+        if (remember) session->guest = preview::makeGuest();
+        if (!prepareDemo(!!session->guest)) {
             return 1;
         }
-        std::unique_ptr<Session> session(new Session());
         if (!session->start()) {
             return 1;
         }
